@@ -17,7 +17,7 @@ regions: [uk]
 # The bands of the 2024-26 manifest, chosen in #740, the far band ending at 4 d since the API
 # lists Championship fixtures only 125-172 h ahead (#787).
 coverage:
-  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 10}
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
   - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
   - {min_lead_minutes: 1441, max_lead_minutes: 5760, max_input_age_minutes: 360}
 # 5-minute snapshots, each about 38 s past its 5-minute mark (probed in #729).
