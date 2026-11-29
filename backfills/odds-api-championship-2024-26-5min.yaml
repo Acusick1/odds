@@ -17,8 +17,8 @@ probe:
   snapshots:
     - 2024-09-14T09:55:38Z
     - 2025-09-13T09:55:38Z
-  # Call sharing needs fixtures as far ahead as the earliest coverage, 4 d plus its 6 h max age.
-  min_fixture_lead_hours: 102
+  # Call sharing needs games as far ahead as the earliest coverage, 4 d plus its 6 h max age.
+  min_game_lead_hours: 102
   # Betfair Exchange is the scoring reference and close (ADR-0012); no current candidate or
   # model uses Pinnacle.
   required_bookmakers:

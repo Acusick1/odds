@@ -95,9 +95,9 @@ def fduk_session(
 
 @pytest.fixture
 async def live_twin_with_rows(pglite_async_session):
-    """An event owning a snapshot, bet and match brief."""
+    """An event owning a snapshot, bet and brief."""
     from odds_core.bet_models import Bet
-    from odds_core.match_brief_models import BriefDecision, MatchBrief
+    from odds_core.brief_models import Brief, BriefDecision
 
     session = pglite_async_session
     session.add(make_epl_event(TWIN_EVENT_ID))
@@ -124,7 +124,7 @@ async def live_twin_with_rows(pglite_async_session):
                 stake=10.0,
                 bankroll_before=100.0,
             ),
-            MatchBrief(
+            Brief(
                 event_id=TWIN_EVENT_ID,
                 decision=BriefDecision.WATCHING,
                 summary="s",
@@ -268,14 +268,14 @@ def add_cross_market_run(pglite_async_session: AsyncSession) -> CrossMarketRun:
     return add
 
 
-AddMatch = Callable[..., Awaitable[Event]]
-# When a test match was stored, before every decision and run time the tests use.
-MATCH_STORED_AT = datetime(2026, 1, 1, tzinfo=UTC)
+AddGame = Callable[..., Awaitable[Event]]
+# When a test game was stored, before every decision and run time the tests use.
+GAME_STORED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture
-def add_match(pglite_async_session: AsyncSession) -> AddMatch:
-    """Store an EPL match with the given kick-off. ``score=(home, away)`` makes it FINAL with
+def add_game(pglite_async_session: AsyncSession) -> AddGame:
+    """Store an EPL game with the given kick-off. ``score=(home, away)`` makes it FINAL with
     that result, completed at ``completed_at`` (the kick-off plus 2 hours by default);
     ``stored_at`` is its ``created_at`` and ``sport_key`` its league. Other fields go to ``make_epl_event``."""
 
@@ -287,7 +287,7 @@ def add_match(pglite_async_session: AsyncSession) -> AddMatch:
         *,
         score: tuple[int, int] | None = None,
         completed_at: datetime | None = None,
-        stored_at: datetime = MATCH_STORED_AT,
+        stored_at: datetime = GAME_STORED_AT,
         sport_key: str = "soccer_epl",
         **fields: object,
     ) -> Event:

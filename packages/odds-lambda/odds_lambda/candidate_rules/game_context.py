@@ -1,5 +1,5 @@
-"""What the stored events say about the fixtures around a match at a decision time: each team's
-previous result and the kick-offs near the match's own. Read-only input to a rule, loaded by
+"""What the stored events say about the other games around a game at a decision time: each team's
+previous result and the kick-offs near the game's own. Read-only input to a rule, loaded by
 the one query pair the runner, the replay backtest and the parity check share."""
 
 from __future__ import annotations
@@ -19,21 +19,21 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
-# Kick-offs at most this far from a match's own are concurrent with it, the boundary included.
+# Kick-offs at most this far from a game's own are concurrent with it, the boundary included.
 CONCURRENT_WINDOW = timedelta(minutes=10)
 # A result stored later than this after kick-off is overdue: the daily results jobs (08:00 UTC,
 # heartbeat expected within 26 hours) have had a run to store it, with margin (inferred).
 RESULT_STORE_LAG = timedelta(hours=36)
-# Events that are not a match to be played, or that was played, as far as their status says.
-NOT_A_MATCH: tuple[EventStatus, ...] = (
+# Events that are not a game to be played, or that was played, as far as their status says.
+NOT_A_GAME: tuple[EventStatus, ...] = (
     EventStatus.CANCELLED,
     EventStatus.POSTPONED,
     EventStatus.UNMATCHED,
 )
 
 
-class FixtureInput(StrEnum):
-    """A fixture input a rule reads."""
+class GameInput(StrEnum):
+    """A game input a rule reads."""
 
     PREVIOUS_RESULT = "previous_result"
     CONCURRENT_KICKOFFS = "concurrent_kickoffs"
@@ -47,7 +47,7 @@ class TeamResult(StrEnum):
 
 @dataclass(frozen=True)
 class PreviousResult:
-    """A team's previous league match, from the team's side."""
+    """A team's previous league game, from the team's side."""
 
     event_id: int
     kickoff: datetime
@@ -66,17 +66,17 @@ class PreviousResult:
 
 
 @dataclass(frozen=True)
-class FixtureContext:
-    """The fixture inputs a rule declared; what it did not declare stays empty or ``None``.
+class GameContext:
+    """The game inputs a rule declared; what it did not declare stays empty or ``None``.
 
     ``previous`` holds, for the home and the away team (``Outcome.HOME``, ``Outcome.AWAY``),
-    the previous league match of the match's season, or ``None`` for a team with no earlier
-    match that season. A team whose previous match exists but has no result known at the
-    decision time is in ``pending_results`` when the match kicked off less than
+    the previous league game of the game's season, or ``None`` for a team with no earlier
+    game that season. A team whose previous game exists but has no result known at the
+    decision time is in ``pending_results`` when the game kicked off less than
     ``RESULT_STORE_LAG`` before it, and in ``overdue_results`` otherwise; a decision with
-    either has no inputs. ``concurrent_kickoffs`` counts the match itself and every other
+    either has no inputs. ``concurrent_kickoffs`` counts the game itself and every other
     kick-off within ``CONCURRENT_WINDOW`` of its own. ``event_ids`` are the events read, the
-    match's own excluded, in id order.
+    game's own excluded, in id order.
     """
 
     previous: Mapping[Outcome, PreviousResult | None] = field(
@@ -113,7 +113,7 @@ class FixtureContext:
     @classmethod
     def from_record(
         cls, record: Mapping[str, Any] | None, event_ids: Collection[int] = ()
-    ) -> FixtureContext:
+    ) -> GameContext:
         """The context ``to_record`` recorded; an empty one for ``None``."""
         record = record or {}
         previous: dict[Outcome, PreviousResult | None] = {}
@@ -136,8 +136,8 @@ class FixtureContext:
 
 
 def _stored(known_at: datetime | None) -> list[object]:
-    """The conditions on which events count: a match, stored by ``known_at``."""
-    conditions: list[object] = [col(Event.status).not_in(NOT_A_MATCH)]
+    """The conditions on which events count: a game, stored by ``known_at``."""
+    conditions: list[object] = [col(Event.status).not_in(NOT_A_GAME)]
     if known_at is not None:
         conditions.append(col(Event.created_at) <= known_at)
     return conditions
@@ -152,7 +152,7 @@ def _known_result(
     ``known_at``.
 
     ``completed_at`` is when the database learnt the result, which bounds what a run knew; a
-    replay has no ``known_at`` because backfilled results were stored long after their matches,
+    replay has no ``known_at`` because backfilled results were stored long after their games,
     so it sees a score corrected after the decision as known at full time.
     """
     if (
@@ -176,23 +176,23 @@ def _known_result(
     )
 
 
-async def load_fixture_context(
+async def load_game_context(
     session: AsyncSession,
     event: Event,
     kickoff: datetime,
     decision_time: datetime,
-    inputs: frozenset[FixtureInput],
+    inputs: frozenset[GameInput],
     leagues: Collection[str],
     known_at: datetime | None = None,
-) -> FixtureContext:
-    """The fixture inputs ``inputs`` names, for ``event`` kicking off at ``kickoff``, as known
+) -> GameContext:
+    """The game inputs ``inputs`` names, for ``event`` kicking off at ``kickoff``, as known
     at ``decision_time``.
 
-    The previous match of a team is its latest earlier match of ``event``'s league in the
-    season of ``kickoff``, whatever its status but a match not played (``NOT_A_MATCH``); a
-    team with none has ``None``, and one whose match has no result known then (``_known_result``)
-    is pending or overdue, never replaced by an older match. The concurrent count is the
-    events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of ``kickoff`` plus the match
+    The previous game of a team is its latest earlier game of ``event``'s league in the
+    season of ``kickoff``, whatever its status but a game not played (``NOT_A_GAME``); a
+    team with none has ``None``, and one whose game has no result known then (``_known_result``)
+    is pending or overdue, never replaced by an older game. The concurrent count is the
+    events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of ``kickoff`` plus the game
     itself. With ``known_at``, an event stored (``created_at``) after it does not count.
     Kick-offs are the events' stored ones; an event keeps no history of them.
     """
@@ -200,7 +200,7 @@ async def load_fixture_context(
     pending: list[Outcome] = []
     overdue: list[Outcome] = []
     ids: set[int] = set()
-    if FixtureInput.PREVIOUS_RESULT in inputs:
+    if GameInput.PREVIOUS_RESULT in inputs:
         for side, team in ((Outcome.HOME, event.home_team), (Outcome.AWAY, event.away_team)):
             found = (
                 await session.execute(
@@ -228,7 +228,7 @@ async def load_fixture_context(
                 recent = found.commence_time + RESULT_STORE_LAG > decision_time
                 (pending if recent else overdue).append(side)
     concurrent: int | None = None
-    if FixtureInput.CONCURRENT_KICKOFFS in inputs:
+    if GameInput.CONCURRENT_KICKOFFS in inputs:
         near = (
             (
                 await session.execute(
@@ -246,7 +246,7 @@ async def load_fixture_context(
         )
         ids.update(i for i in near if i is not None)
         concurrent = len(near) + 1
-    return FixtureContext(
+    return GameContext(
         previous=MappingProxyType(previous),
         pending_results=tuple(pending),
         overdue_results=tuple(overdue),
