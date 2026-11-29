@@ -1,0 +1,24 @@
+# Odds API historical backfill of soccer_turkey_super_league, 2024-25 to 2025-26 (#859): a backfill-only league.
+# The exchange prices its games near kick-off (probes 2024-10-05 and 2025-10-04, 13:58Z).
+sport: soccer_turkey_super_league
+seasons:
+  2024-25: {start: 2024-07-01T00:00:00Z, end: 2025-07-01T00:00:00Z}
+  2025-26: {start: 2025-07-01T00:00:00Z, end: 2026-07-01T00:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
+  - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
+  - {min_lead_minutes: 1441, max_lead_minutes: 10080, max_input_age_minutes: 360}
+snapshot_grid:
+  - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2024-10-05T13:55:38Z
+    - 2025-10-04T13:55:38Z
+  # Call sharing needs fixtures as far ahead as the earliest coverage, 7 d plus its 6 h max age.
+  min_fixture_lead_hours: 174
+  # Betfair Exchange is the scoring reference and close (ADR-0012); no current candidate or
+  # model uses Pinnacle.
+  required_bookmakers:
+    h2h: [betfair_ex_uk]
