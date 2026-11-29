@@ -20,7 +20,7 @@ Design principles `(inferred)`: robust collection and storage before analysis; a
 
 ## Sports
 
-`odds_core.sports.SportKey` allows the EPL, MLB and NBA, and five more football leagues (the Championship, La Liga, Serie A, the Bundesliga and Ligue 1) registered for historical loading only. The [deployment matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) is authoritative for current collection and agent operation. NBA injury reports are scheduled; game logs and player stats use manual commands ([NBA collection](../collection/nba-injuries-and-stats.md#injury-reports)). Sport and market keys are listed in [Sport, market and book keys](../collection/sport-and-market-keys.md#market-key-dialects).
+`odds_core.sports.SportKey` allows the EPL, MLB and NBA, and seventeen more football leagues registered for historical loading only: the Championship, La Liga, Serie A, the Bundesliga and Ligue 1, and League One and Two, the Scottish Premiership, the 2. Bundesliga, Serie B, the Segunda, Ligue 2 and the Dutch, Belgian, Portuguese, Turkish and Greek top flights. The [deployment matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) is authoritative for current collection and agent operation. NBA injury reports are scheduled; game logs and player stats use manual commands ([NBA collection](../collection/nba-injuries-and-stats.md#injury-reports)). Sport and market keys are listed in [Sport, market and book keys](../collection/sport-and-market-keys.md#market-key-dialects).
 
 ## Goal
 

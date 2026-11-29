@@ -38,6 +38,7 @@ class TestKickoffAuthorityOrder:
                 "soccer_france_ligue_one",
                 (Source.ODDSPORTAL, Source.ODDS_API, Source.FOOTBALL_DATA_UK, Source.ESPN),
             ),
+            ("soccer_england_league1", (Source.ODDS_API, Source.FOOTBALL_DATA_UK)),
             ("basketball_nba", (Source.ESPN, Source.ODDSPORTAL, Source.ODDS_API)),
         ],
     )
