@@ -27,6 +27,9 @@ _FOOTBALL_ORDER = (Source.ODDSPORTAL, Source.ODDS_API, Source.FOOTBALL_DATA_UK)
 # ESPN ranks last: its kick-offs equalled OddsPortal's and Betfair's when probed, so it adds a
 # source for a postponement only it reports (accepted after kick-off from any source in the order).
 _ESPN_SCHEDULED_FOOTBALL_ORDER = (*_FOOTBALL_ORDER, Source.ESPN)
+# The leagues loaded only from the Odds API's historical backfill and football-data.co.uk, with
+# no OddsPortal or ESPN feed.
+_BACKFILL_FOOTBALL_ORDER = (Source.ODDS_API, Source.FOOTBALL_DATA_UK)
 
 # Per sport, the sources whose kick-off times an event follows, best first. A source moves an
 # event only when no source ranked above it holds an id on the event. An empty order means no
@@ -40,6 +43,18 @@ KICKOFF_AUTHORITY: Mapping[SportKey, tuple[Source, ...]] = MappingProxyType(
         "soccer_italy_serie_a": _ESPN_SCHEDULED_FOOTBALL_ORDER,
         "soccer_germany_bundesliga": _ESPN_SCHEDULED_FOOTBALL_ORDER,
         "soccer_france_ligue_one": _ESPN_SCHEDULED_FOOTBALL_ORDER,
+        "soccer_england_league1": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_england_league2": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_spl": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_germany_bundesliga2": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_italy_serie_b": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_spain_segunda_division": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_france_ligue_two": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_netherlands_eredivisie": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_belgium_first_div": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_portugal_primeira_liga": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_turkey_super_league": _BACKFILL_FOOTBALL_ORDER,
+        "soccer_greece_super_league": _BACKFILL_FOOTBALL_ORDER,
         "basketball_nba": (Source.ESPN, Source.ODDSPORTAL, Source.ODDS_API),
     }
 )

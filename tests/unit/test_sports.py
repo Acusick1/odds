@@ -21,6 +21,11 @@ class TestLeagueCalendars:
             ("soccer_italy_serie_a", datetime(2025, 1, 2, 23, 0, tzinfo=UTC)),
             ("soccer_germany_bundesliga", datetime(2025, 1, 2, 23, 0, tzinfo=UTC)),
             ("soccer_france_ligue_one", datetime(2025, 1, 2, 23, 0, tzinfo=UTC)),
+            ("soccer_england_league1", datetime(2025, 1, 3, 0, 0, tzinfo=UTC)),
+            ("soccer_spl", datetime(2025, 1, 3, 0, 0, tzinfo=UTC)),
+            ("soccer_netherlands_eredivisie", datetime(2025, 1, 2, 23, 0, tzinfo=UTC)),
+            ("soccer_turkey_super_league", datetime(2025, 1, 2, 21, 0, tzinfo=UTC)),
+            ("soccer_greece_super_league", datetime(2025, 1, 2, 22, 0, tzinfo=UTC)),
             ("basketball_nba", datetime(2025, 1, 3, 5, 0, tzinfo=UTC)),
         ],
     )

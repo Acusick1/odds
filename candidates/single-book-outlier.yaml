@@ -9,7 +9,7 @@ issue: 833
 start_date: 2026-11-13
 status: active
 rule: single_book_outlier
-rule_sha256: 78f513738e0e46735de65ac565b6b2cf5f3cff5c7c4baae3150fc488a3dba982
+rule_sha256: bc5d7980bc8f2d66d85d9ecf7e87ef8fbad62ee9c825e9407254aa353036e470
 params:
   min_ratio: 1.05
   gap: 0.01

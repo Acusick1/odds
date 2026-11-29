@@ -89,14 +89,31 @@ FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
     "soccer_france_ligue_one",
 )
 
+# The football leagues loaded only for the Odds API backfill, whose three-way market has no close.
+BACKFILL_FOOTBALL_LEAGUES: tuple[str, ...] = (
+    "soccer_england_league1",
+    "soccer_england_league2",
+    "soccer_spl",
+    "soccer_germany_bundesliga2",
+    "soccer_italy_serie_b",
+    "soccer_spain_segunda_division",
+    "soccer_france_ligue_two",
+    "soccer_netherlands_eredivisie",
+    "soccer_belgium_first_div",
+    "soccer_portugal_primeira_liga",
+    "soccer_turkey_super_league",
+    "soccer_greece_super_league",
+)
+
 # Every (sport, market) a candidate can decide, and its close; None where it has none (MLB,
-# ADR-0019).
+# the backfill-only football leagues, ADR-0019).
 CLOSES: dict[tuple[str, Market], CloseSpec | None] = {
     **{
         (league, market): CloseSpec(FDUK_CLOSE)
         for league in FDUK_CLOSED_LEAGUES
         for market in (Market.ONE_X_TWO, Market.TOTALS)
     },
+    **{(league, Market.ONE_X_TWO): None for league in BACKFILL_FOOTBALL_LEAGUES},
     ("basketball_nba", Market.H2H): CloseSpec(POLYMARKET_CLOSE),
     ("baseball_mlb", Market.H2H): None,
     ("baseball_mlb", Market.TOTALS): None,
