@@ -94,7 +94,7 @@ class FakeMlbStatsFetcher:
 
 @dataclass(frozen=True)
 class LeagueFixture:
-    """One 2024-25 match as football-data.co.uk and the Odds API spell it."""
+    """One match of a league as football-data.co.uk and the Odds API spell it."""
 
     sport: SportKey
     sport_title: str
@@ -105,8 +105,8 @@ class LeagueFixture:
     kickoff: datetime
 
 
-# Kick-offs are the FDUK files' UK times in UTC. The backfill-only leagues use the canonical club names
-# on both sides.
+# The FDUK-closed leagues' entries are played 2024-25 matches, at the FDUK files' UK times in UTC. The
+# backfill-only leagues' entries are synthetic, with canonical club names on both sides.
 LEAGUE_FIXTURES = [
     LeagueFixture(
         "soccer_efl_champ",

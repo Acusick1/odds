@@ -14,8 +14,9 @@ markets: [h2h]
 # sport, Pinnacle not among them (wiki/collection/odds-api-facts.md#coverage).
 regions: [uk]
 # A decision at any whole minute in a band finds a snapshot at most its max age old.
-# The bands of the 2024-26 manifest, chosen in #740, the far band ending at 4 d since the API
-# lists Championship fixtures only 125-172 h ahead (#787).
+# The bands of the 2024-26 manifest, chosen in #740, the first at the 5-minute snapshot interval
+# (#859) and the far band ending at 4 d since the API lists Championship fixtures only 125-172 h
+# ahead (#787).
 coverage:
   - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
   - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
