@@ -262,6 +262,59 @@ class TestPromotedClubOddsApiSpellings:
             assert canonical in LEAGUE_TEAMS[sport]
 
 
+# The Odds API's and football-data.co.uk's spellings of the clubs of the 2022-23 season from
+# April 2023 and the 2023-24 season that the lists lacked, from the Odds API's historical
+# events responses on 2026-11-28 for 2023-03-25 to 2024-06-01, by league.
+SEASONS_2022_24_SPELLINGS: dict[str, dict[str, str]] = {
+    "soccer_efl_champ": {
+        "Blackpool": "Blackpool",
+        "Huddersfield Town": "Huddersfield",
+        "Luton Town": "Luton",
+        "Reading": "Reading",
+        "Rotherham United": "Rotherham United",
+        "West Bromwich": "West Brom",
+        "Wigan Athletic": "Wigan Athletic",
+        "Huddersfield": "Huddersfield",
+        "Rotherham": "Rotherham United",
+        "Wigan": "Wigan Athletic",
+    },
+    "soccer_france_ligue_one": {
+        "AC Ajaccio": "AC Ajaccio",
+        "Clermont": "Clermont",
+        "Ajaccio": "AC Ajaccio",
+    },
+    "soccer_germany_bundesliga": {
+        "FC Heidenheim": "1. FC Heidenheim",
+        "Hertha Berlin": "Hertha Berlin",
+        "SV Darmstadt 98": "SV Darmstadt 98",
+        "Darmstadt": "SV Darmstadt 98",
+        "Hertha": "Hertha Berlin",
+    },
+    "soccer_italy_serie_a": {
+        "Hellas Verona FC": "Hellas Verona",
+        "Salernitana": "Salernitana",
+        "Sampdoria": "Sampdoria",
+        "Spezia": "Spezia",
+    },
+    "soccer_spain_la_liga": {
+        "Almería": "Almería",
+        "Cádiz CF": "Cádiz CF",
+        "Granada CF": "Granada CF",
+        "Almeria": "Almería",
+        "Cadiz": "Cádiz CF",
+        "Granada": "Granada CF",
+    },
+}
+
+
+class TestSeasons2022To24Spellings:
+    @pytest.mark.parametrize("sport", list(SEASONS_2022_24_SPELLINGS))
+    def test_each_spelling_maps_to_a_league_team(self, sport: str) -> None:
+        for spelling, canonical in SEASONS_2022_24_SPELLINGS[sport].items():
+            assert normalize_team_name(spelling) == canonical
+            assert canonical in LEAGUE_TEAMS[sport]
+
+
 class TestEventFieldValidator:
     """Test that Event model normalizes team names on construction."""
 

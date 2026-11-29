@@ -17,7 +17,8 @@ from __future__ import annotations
 # ("Girona FC" in its second division). A club promoted since keeps the spelling of the source
 # that first stored it: OddsPortal's ("Bolton", "Schalke"), or in La Liga ESPN's ("Racing
 # Santander"). ESPN's, Betfair's and the Odds API's spellings of every club in the 2026-27
-# seasons are aliases.
+# seasons are aliases, as are the football-data.co.uk and Odds API spellings of every club in
+# the 2022-23 season from April 2023 and the 2023-24 season.
 #
 # Pipeline canonical NBA names are The Odds API's full names ("Boston Celtics"). OddsPortal and
 # Betfair already use them, so only the "LA" spellings of the two Los Angeles
@@ -74,6 +75,10 @@ _TEAM_ALIASES: dict[str, str] = {
     "wrexham": "Wrexham AFC",
     "bolton wanderers": "Bolton",
     "lincoln city": "Lincoln",
+    "rotherham": "Rotherham United",
+    "wigan": "Wigan Athletic",
+    "luton town": "Luton",
+    "west bromwich": "West Brom",
     # ---- La Liga
     "alaves": "Alavés",
     "ath bilbao": "Athletic Bilbao",
@@ -100,6 +105,9 @@ _TEAM_ALIASES: dict[str, str] = {
     "deportivo": "Deportivo La Coruña",
     "la coruna": "Deportivo La Coruña",
     "malaga": "Málaga",
+    "almeria": "Almería",
+    "cadiz": "Cádiz CF",
+    "granada": "Granada CF",
     "real racing club de santander": "Racing Santander",
     "santander": "Racing Santander",
     # ---- Serie A
@@ -109,6 +117,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "milan": "AC Milan",
     "roma": "AS Roma",
     "verona": "Hellas Verona",
+    "hellas verona fc": "Hellas Verona",
     "internazionale": "Inter Milan",
     # ---- Bundesliga
     "bochum": "VfL Bochum",
@@ -118,6 +127,9 @@ _TEAM_ALIASES: dict[str, str] = {
     "freiburg": "SC Freiburg",
     "hamburg": "Hamburger SV",
     "heidenheim": "1. FC Heidenheim",
+    "fc heidenheim": "1. FC Heidenheim",
+    "hertha": "Hertha Berlin",
+    "darmstadt": "SV Darmstadt 98",
     "hoffenheim": "TSG Hoffenheim",
     "leverkusen": "Bayer Leverkusen",
     "m'gladbach": "Borussia Monchengladbach",
@@ -146,6 +158,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "reims": "Stade de Reims",
     "st etienne": "Saint Etienne",
     "aj auxerre": "Auxerre",
+    "ajaccio": "AC Ajaccio",
     "estac troyes": "Troyes",
     "le havre ac": "Le Havre",
     "le mans fc": "Le Mans",
