@@ -1,5 +1,5 @@
 """Store a snapshot and its prices under the snapshot key, keeping the first on a conflict, with
-its corrupt prices quarantined."""
+its corrupt prices quarantined beside the ones its writer quarantined."""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ class PriceRow:
     size: Decimal | None
     matched: Decimal | None
     changed_at: datetime | None
+    pulled: bool = False
 
 
 @dataclass(frozen=True)
@@ -64,14 +65,16 @@ class SnapshotWrite:
 
 
 async def store_snapshot(
-    session: AsyncSession, snapshot: OddsSnapshot, prices: Sequence[Price]
+    session: AsyncSession, snapshot: OddsSnapshot, prices: Sequence[Price | QuarantinedPrice]
 ) -> SnapshotWrite:
     """Insert ``snapshot`` with ``prices`` unless a snapshot already holds its key (event, source,
     market, snapshot time). The stored one is kept: an identical incoming snapshot is skipped,
     and a differing one is logged to ``data_quality_logs``. Flushes; the caller commits.
 
-    Each of ``prices`` that ``odds_lambda.storage.retail_outliers.long_retail_outliers`` finds is
-    stored in ``quarantined_prices`` instead of ``prices``. A snapshot's content is its prices
+    A ``QuarantinedPrice`` of ``prices``, which its writer quarantined (a pulled price), is stored
+    in ``quarantined_prices``. Each ``Price`` of them that
+    ``odds_lambda.storage.retail_outliers.long_retail_outliers`` finds is stored there too, with
+    reason ``long_retail_outlier``, instead of in ``prices``. A snapshot's content is its prices
     and its quarantined prices together.
 
     Raises:
@@ -116,11 +119,12 @@ async def _holder(session: AsyncSession, snapshot: OddsSnapshot) -> OddsSnapshot
 
 
 def _split(
-    snapshot: OddsSnapshot, prices: Sequence[Price]
+    snapshot: OddsSnapshot, prices: Sequence[Price | QuarantinedPrice]
 ) -> tuple[list[Price], list[QuarantinedPrice]]:
-    outliers = set(long_retail_outliers(snapshot.market, prices))
-    quarantined = [_quarantine(prices[i]) for i in sorted(outliers)]
-    for row in quarantined:
+    live = [p for p in prices if isinstance(p, Price)]
+    outliers = set(long_retail_outliers(snapshot.market, live))
+    corrupt = [_quarantine(live[i]) for i in sorted(outliers)]
+    for row in corrupt:
         logger.warning(
             "price_quarantined",
             event_id=snapshot.event_id,
@@ -132,7 +136,8 @@ def _split(
             price=str(row.price),
             reason=str(row.reason),
         )
-    return [p for i, p in enumerate(prices) if i not in outliers], quarantined
+    held = [p for p in prices if isinstance(p, QuarantinedPrice)]
+    return [p for i, p in enumerate(live) if i not in outliers], held + corrupt
 
 
 def _quarantine(price: Price) -> QuarantinedPrice:
@@ -173,6 +178,7 @@ def price_row(price: Price | QuarantinedPrice) -> PriceRow:
         size=_decimal(price.size),
         matched=_decimal(price.matched),
         changed_at=_optional_utc(price.changed_at),
+        pulled=isinstance(price, QuarantinedPrice) and price.reason is QuarantineReason.PULLED,
     )
 
 
@@ -187,7 +193,10 @@ def _market_state(snapshot: OddsSnapshot) -> SnapshotMarketState:
 
 
 async def _same_content(
-    session: AsyncSession, held: OddsSnapshot, snapshot: OddsSnapshot, prices: Sequence[Price]
+    session: AsyncSession,
+    held: OddsSnapshot,
+    snapshot: OddsSnapshot,
+    prices: Sequence[Price | QuarantinedPrice],
 ) -> bool:
     if _market_state(held) != _market_state(snapshot):
         return False

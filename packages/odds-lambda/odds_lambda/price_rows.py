@@ -31,6 +31,8 @@ ODDS_API_LAY_MARKET = "h2h_lay"
 # One envelope's markets in the order its snapshots are stored; the first is the row the
 # envelope itself is stored on.
 MARKET_ORDER: tuple[Market, ...] = (Market.ONE_X_TWO, Market.H2H, Market.SPREADS, Market.TOTALS)
+# Set true on an envelope market element whose prices the source shows struck through.
+PULLED_KEY = "pulled"
 # Sources whose bookmaker ``last_update`` is the book's own last change, not our fetch time.
 CHANGE_STAMPED_SOURCES: frozenset[Source] = frozenset({Source.ODDS_API, Source.ODDSPORTAL})
 
@@ -48,6 +50,8 @@ class PriceSpec:
     size: Decimal | None = None
     matched: Decimal | None = None
     changed_at: datetime | None = None
+    # Quoted but struck through by the source, so not open to bets.
+    pulled: bool = False
 
     @property
     def key(self) -> tuple[str, PriceOutcome, Decimal | None, Side]:
@@ -304,6 +308,7 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
             continue
         changed = _changed_at(reader.source, raw_market.get("last_update")) or entry_changed
         matched = raw_market.get("betfair_matched") or entry_matched
+        pulled = raw_market.get(PULLED_KEY) is True
         for raw_outcome in raw_market.get("outcomes") or []:
             name = str(raw_outcome.get("name") or "")
             outcome = reader.outcome_of(name, market)
@@ -327,6 +332,7 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
                     price=price,
                     matched=_decimal(_finite(matched.get(outcome.value))) if matched else None,
                     changed_at=changed,
+                    pulled=pulled,
                 ),
             )
 

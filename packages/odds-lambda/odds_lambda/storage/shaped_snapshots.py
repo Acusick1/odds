@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from odds_core.models import Event, OddsSnapshot, Price, SnapshotPayload
+from odds_core.quarantined_price_models import QuarantinedPrice, QuarantineReason
 from odds_core.vocabulary import Source, TimeBasis
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -118,17 +119,21 @@ def _set_market(snapshot: OddsSnapshot, market: MarketSnapshot) -> None:
     snapshot.market_start_time = market.meta.market_start_time
 
 
-def _prices(specs: Sequence[PriceSpec]) -> list[Price]:
-    return [
-        Price(
-            bookmaker=spec.bookmaker,
-            outcome=spec.outcome,
-            line=spec.line,
-            side=spec.side,
-            price=spec.price,
-            size=spec.size,
-            matched=spec.matched,
-            changed_at=spec.changed_at,
-        )
-        for spec in specs
-    ]
+def _prices(specs: Sequence[PriceSpec]) -> list[Price | QuarantinedPrice]:
+    return [_price(spec) for spec in specs]
+
+
+def _price(spec: PriceSpec) -> Price | QuarantinedPrice:
+    fields = {
+        "bookmaker": spec.bookmaker,
+        "outcome": spec.outcome,
+        "line": spec.line,
+        "side": spec.side,
+        "price": spec.price,
+        "size": spec.size,
+        "matched": spec.matched,
+        "changed_at": spec.changed_at,
+    }
+    if spec.pulled:
+        return QuarantinedPrice(**fields, reason=QuarantineReason.PULLED)
+    return Price(**fields)

@@ -75,6 +75,18 @@ class TestOddsPortalLive:
         }
         assert {p.changed_at for p in market.prices} == {datetime(2026, 10, 24, 12, tzinfo=UTC)}
 
+    def test_a_pulled_market_gives_pulled_rows(self) -> None:
+        pulled = _three_way("10bet", (2.2, 3.3, 3.4))
+        pulled["markets"][0]["pulled"] = True
+        raw = {"bookmakers": [_three_way("bet365", (2.1, 3.4, 3.5)), pulled]}
+
+        [market] = _expand(raw, Source.ODDSPORTAL).markets
+
+        assert {(p.bookmaker, p.pulled) for p in market.prices} == {
+            ("bet365", False),
+            ("10bet", True),
+        }
+
     def test_betfair_matched_volume_goes_on_the_exchange_rows(self) -> None:
         raw = {
             "bookmakers": [

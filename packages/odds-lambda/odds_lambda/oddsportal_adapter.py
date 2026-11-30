@@ -22,6 +22,7 @@ from odds_lambda.oddsportal_common import (
     DRAW_OUTCOME,
     normalize_bookmaker_key,
 )
+from odds_lambda.price_rows import PULLED_KEY
 
 
 @dataclass
@@ -36,6 +37,13 @@ class MatchOdds:
     scraped_date: datetime
     envelope: dict[str, Any]
     bookmaker_count: int
+
+
+def _market(spec: FeedMarketSpec, outcomes: list[dict[str, Any]], pulled: bool) -> dict[str, Any]:
+    market: dict[str, Any] = {"key": spec.pipeline_key, "outcomes": outcomes}
+    if pulled:
+        market[PULLED_KEY] = True
+    return market
 
 
 def _outcomes(
@@ -63,11 +71,8 @@ def _outcomes(
 def _line_market(
     event: ListingEvent, spec: FeedMarketSpec, row: BookmakerPrices, updated: datetime
 ) -> dict[str, Any]:
-    market: dict[str, Any] = {
-        "key": spec.pipeline_key,
-        "last_update": _iso_z(updated),
-        "outcomes": _outcomes(event, spec, row),
-    }
+    market = _market(spec, _outcomes(event, spec, row), row.pulled)
+    market["last_update"] = _iso_z(updated)
     if row.volumes is not None:
         market["betfair_matched"] = dict(zip(spec.outcomes, row.volumes, strict=True))
     return market
@@ -92,7 +97,8 @@ def convert_market(
         scraped_at: Time the feed was read; stamps the snapshot.
 
     Returns:
-        ``MatchOdds``, or ``None`` when no bookmaker has prices.
+        ``MatchOdds``, or ``None`` when no bookmaker has a price that is not pulled. A pulled
+        price's market element carries ``pulled: true``.
     """
     spec = FEED_MARKETS.get(market)
     if spec is None:
@@ -119,14 +125,13 @@ def convert_market(
             # Each line is its own market element with its own change time and volumes.
             entry["markets"] = [_line_market(event, spec, r, stamp(r)) for r in rows]
         else:
-            entry["markets"] = [
-                {"key": spec.pipeline_key, "outcomes": _outcomes(event, spec, first)}
-            ]
+            entry["markets"] = [_market(spec, _outcomes(event, spec, first), first.pulled)]
             if first.volumes is not None:
                 entry["betfair_matched"] = dict(zip(spec.outcomes, first.volumes, strict=True))
         entries.append(entry)
 
-    if not entries:
+    live_books = {bk.bookmaker_id for bk in bookmakers if not bk.pulled}
+    if not live_books:
         return None
 
     return MatchOdds(
@@ -141,5 +146,5 @@ def convert_market(
             "source": "oddsportal_live",
             "oddsportal_event_id": event.event_id,
         },
-        bookmaker_count=len(entries),
+        bookmaker_count=len(live_books),
     )

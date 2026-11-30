@@ -28,6 +28,8 @@ from odds_core.vocabulary import PriceOutcome, Side, StrEnumText, closed_set_che
 class QuarantineReason(StrEnum):
     # Found by odds_lambda.storage.retail_outliers.long_retail_outliers.
     LONG_RETAIL_OUTLIER = "long_retail_outlier"
+    # A price the source shows struck through: quoted but not open to bets.
+    PULLED = "pulled"
 
 
 class QuarantinedPrice(SQLModel, table=True):
