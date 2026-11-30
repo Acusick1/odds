@@ -16,6 +16,35 @@ sources:
   - backfills/odds-api-championship-2024-26.yaml
   - backfills/odds-api-nba-2024-26.yaml
   - backfills/odds-api-mlb-2024-26.yaml
+  - backfills/odds-api-belgian-pro-league-2024-26.yaml
+  - backfills/odds-api-bundesliga-2-2024-26.yaml
+  - backfills/odds-api-bundesliga-2022-24.yaml
+  - backfills/odds-api-bundesliga-2024-26-5min.yaml
+  - backfills/odds-api-championship-2022-24.yaml
+  - backfills/odds-api-championship-2024-26-5min.yaml
+  - backfills/odds-api-epl-2022-26-5min.yaml
+  - backfills/odds-api-eredivisie-2023-26.yaml
+  - backfills/odds-api-greek-super-league-2024-26.yaml
+  - backfills/odds-api-la-liga-2022-24.yaml
+  - backfills/odds-api-la-liga-2024-26-5min.yaml
+  - backfills/odds-api-league-one-2024-26.yaml
+  - backfills/odds-api-league-two-2024-26.yaml
+  - backfills/odds-api-ligue-1-2022-24.yaml
+  - backfills/odds-api-ligue-1-2024-26-5min.yaml
+  - backfills/odds-api-ligue-2-2024-26.yaml
+  - backfills/odds-api-mlb-2023.yaml
+  - backfills/odds-api-mlb-2024-26-5min.yaml
+  - backfills/odds-api-nba-2022-23.yaml
+  - backfills/odds-api-nba-2023-24.yaml
+  - backfills/odds-api-nba-2024-26-5min.yaml
+  - backfills/odds-api-nba-close-sample-2026-27.yaml
+  - backfills/odds-api-primeira-liga-2024-26.yaml
+  - backfills/odds-api-scottish-premiership-2024-26.yaml
+  - backfills/odds-api-segunda-2024-26.yaml
+  - backfills/odds-api-serie-a-2022-24.yaml
+  - backfills/odds-api-serie-a-2024-26-5min.yaml
+  - backfills/odds-api-serie-b-2024-26.yaml
+  - backfills/odds-api-super-lig-2024-26.yaml
   - odds_analytics.backfill_executor.BackfillExecutor
   - odds_analytics.backfill_executor.BackfillExecutor.execute
   - odds_analytics.backfill_executor.BackfillExecutor.probe
@@ -38,9 +67,12 @@ A manifest in `backfills/` fixes what a historical purchase requests, validated 
 
 - `odds-api-epl-2022-26.yaml`: EPL from 1 April 2023, the first date the probes found `betfair_ex_uk` on EPL `h2h` ([#729](https://github.com/Acusick1/odds/issues/729)), to the end of 2025-26; its 2022-23 window holds only that season's last months.
 - `odds-api-la-liga-2024-26.yaml`, `odds-api-serie-a-2024-26.yaml`, `odds-api-bundesliga-2024-26.yaml`, `odds-api-ligue-1-2024-26.yaml`: each league's 2024-25 and 2025-26.
+- `odds-api-la-liga-2022-24.yaml`, `odds-api-serie-a-2022-24.yaml`, `odds-api-bundesliga-2022-24.yaml`, `odds-api-ligue-1-2022-24.yaml`, `odds-api-championship-2022-24.yaml`: each league's 2022-23 from 1 April 2023 and its 2023-24, with a 5-minute first band.
 - `odds-api-championship-2024-26.yaml`: the Championship's 2024-25 and 2025-26 league seasons, which holds no play-off events.
-- `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded.
-- `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years.
+- `odds-api-<league>-2024-26.yaml` for League One, League Two, the Scottish Premiership, the 2. Bundesliga, Serie B, the Segunda, Ligue 2, Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2024-25 and 2025-26. `odds-api-eredivisie-2023-26.yaml` adds the Dutch top flight's 2023-24, which is partly bought (its run stopped at a 70,000-unit cap).
+- `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded. `odds-api-nba-2022-23.yaml` and `odds-api-nba-2023-24.yaml` add the two earlier seasons.
+- `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years. `odds-api-mlb-2023.yaml` adds 2023.
+- `odds-api-<league>-2024-26-5min.yaml` for the EPL (`odds-api-epl-2022-26-5min.yaml`), La Liga, Serie A, the Bundesliga, Ligue 1, the Championship, NBA and MLB: a top-up of the league's 2024-26 manifest that tightens the first band's max age from 10 to 5 minutes, the provider's snapshot interval ([#859](https://github.com/Acusick1/odds/issues/859)). Calls the 10-minute run stored are skipped.
 
 Manifests not bought are in `backfills/proposed/`, costed with a recommendation each in [extra purchases](../../backfills/extra-purchases-2026-11.md).
 
@@ -53,13 +85,14 @@ Each manifest holds:
 - **Snapshot grid:** steps by date, each a snapshot interval from its start until the next step's start. A step's start carries the provider's phase to the second, so the grid's times are the snapshots' own: every manifest has 5-minute snapshots from `2022-09-01T00:00:38Z`, since the probes found each 5-minute snapshot 37 to 42 s past its 5-minute mark, varying by date ([#729](https://github.com/Acusick1/odds/issues/729)). The 10-minute snapshots before September 2022 fall at 5, 15, 25 minutes past the hour and so on, with no seconds; no manifest reaches back to them.
 - **Probe:** the snapshot times to request before the full run and what each must return: events at least `min_fixture_lead_hours` ahead, the `required_bookmakers` on each market, and an `x-requests-last` of the manifest's `odds_analytics.backfill_plan.Manifest.units_per_call`. Validation rejects a lead shorter than the earliest band's farthest lead plus its max age, required markets the manifest does not request, required books its named books leave out (a region's books are known only from a response), and a snapshot outside every season or off the grid. `odds backfill probe` makes these calls and checks each response against the manifest ([probe](#probing-a-manifest)).
 
-The history manifests' bands are a 10-minute max age to KO−2h, 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the fixture horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
+The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in the football 2022-24, backfill-only and 5-minute top-up manifests; NBA 2022-23, NBA 2023-24 and MLB 2023 keep 10), 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the fixture horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
 
 | Manifests | Bands | `min_fixture_lead_hours` | Farthest event listed |
 | --- | --- | --- | --- |
 | EPL, La Liga, Serie A, Bundesliga, Ligue 1 | to KO−2h, KO−1d, KO−7d | 174 | La Liga 154 to 346 h |
 | Championship | to KO−2h, KO−1d, KO−4d | 102 | 125 to 172 h |
 | NBA, MLB | to KO−2h, KO−8h | 9 | NBA 604 to 674 min, MLB 584 to 612 min |
+| Backfill-only leagues | to KO−2h, KO−1d, KO−7d | 174 | not probed; each audit gives the leads at which fixtures were first stored |
 
 The NBA close sample (`backfills/odds-api-nba-close-sample-2026-27.yaml`) has one band, from KO−6 to KO−1 minutes with a 5-minute max age, for the two grid snapshots before tip-off.
 

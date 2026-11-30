@@ -7,8 +7,17 @@ from odds_core.league_teams import LEAGUE_TEAMS, UnknownTeam, league_team
 from odds_core.sports import SUPPORTED_SPORTS
 from odds_core.team import _TEAM_ALIASES, normalize_team_name
 
-# A relegated EPL club plays in the Championship; no other club is in two leagues.
-SHARED_LEAGUES = {"soccer_epl", "soccer_efl_champ"}
+# A club promoted or relegated between a country's divisions is in both leagues' lists; no
+# club is in the leagues of two countries.
+COUNTRY_LEAGUES: dict[str, frozenset[str]] = {
+    "england": frozenset(
+        {"soccer_epl", "soccer_efl_champ", "soccer_england_league1", "soccer_england_league2"}
+    ),
+    "germany": frozenset({"soccer_germany_bundesliga", "soccer_germany_bundesliga2"}),
+    "italy": frozenset({"soccer_italy_serie_a", "soccer_italy_serie_b"}),
+    "spain": frozenset({"soccer_spain_la_liga", "soccer_spain_segunda_division"}),
+    "france": frozenset({"soccer_france_ligue_one", "soccer_france_ligue_two"}),
+}
 
 
 class TestLeagueTeams:
@@ -25,12 +34,12 @@ class TestLeagueTeams:
             set()
         )
 
-    def test_only_the_epl_and_championship_share_clubs(self) -> None:
+    def test_only_the_leagues_of_one_country_share_clubs(self) -> None:
         overlap = {
             (a, b, team)
             for a in LEAGUE_TEAMS
             for b in LEAGUE_TEAMS
-            if a < b and {a, b} != SHARED_LEAGUES
+            if a < b and not any({a, b} <= leagues for leagues in COUNTRY_LEAGUES.values())
             for team in LEAGUE_TEAMS[a] & LEAGUE_TEAMS[b]
         }
         assert overlap == set()

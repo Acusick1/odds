@@ -1,0 +1,24 @@
+# Top-up of odds-api-nba-2024-26.yaml (#859): its first band at a 5-minute max age, the provider's
+# snapshot interval, since 21% of retail and 41% of exchange prices change within 10 min of
+# each other in the last two hours (EPL 2025-01..02). Calls the 10-minute run stored are skipped.
+sport: basketball_nba
+seasons:
+  2024-25: {start: 2024-10-22T00:00:00Z, end: 2025-07-01T00:00:00Z}
+  2025-26: {start: 2025-10-21T00:00:00Z, end: 2026-07-01T00:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
+  - {min_lead_minutes: 121, max_lead_minutes: 480, max_input_age_minutes: 60}
+snapshot_grid:
+  - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2025-01-18T15:55:38Z
+    - 2025-12-13T15:55:38Z
+  # Call sharing needs fixtures as far ahead as the earliest coverage, 8 h plus its 1 h max age.
+  min_fixture_lead_hours: 9
+  # Betfair Exchange is the scoring reference and close (ADR-0012); no current candidate or
+  # model uses Pinnacle.
+  required_bookmakers:
+    h2h: [betfair_ex_uk]

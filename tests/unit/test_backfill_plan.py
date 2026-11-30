@@ -217,7 +217,13 @@ class TestManifest:
 
     @pytest.mark.parametrize("path", FULL_GRIDS, ids=lambda p: p.stem)
     def test_a_full_grid_manifest_starts_with_the_reference_close_band(self, path: Path) -> None:
-        assert Manifest.load(path).coverage[0] == REFERENCE.coverage[0]
+        # The 5-minute top-ups and later manifests tighten the reference's 10-minute max age to 5.
+        first, reference = Manifest.load(path).coverage[0], REFERENCE.coverage[0]
+        assert (first.min_lead_minutes, first.max_lead_minutes) == (
+            reference.min_lead_minutes,
+            reference.max_lead_minutes,
+        )
+        assert first.max_input_age_minutes in {5, reference.max_input_age_minutes}
 
     @pytest.mark.parametrize(
         ("bands", "full"),
