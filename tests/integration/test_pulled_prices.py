@@ -139,3 +139,24 @@ class TestReadersSkipPulledPrices:
         assert state.has_input
         assert "10bet" not in state.retail[None]
         assert "bet365" in state.retail[None]
+
+
+class TestAMarketWithEveryBookPulled:
+    async def test_is_stored_with_only_quarantined_prices(
+        self, pglite_async_session: AsyncSession
+    ) -> None:
+        event = make_epl_event(1, KICKOFF)
+        pglite_async_session.add(event)
+        await pglite_async_session.flush()
+        pulled = [replace(b, pulled=True) for b in _recorded_books()]
+
+        write = await _store(pglite_async_session, event, pulled)
+
+        assert write.first.outcome is SnapshotWriteOutcome.INSERTED
+        assert (await pglite_async_session.execute(select(Price))).scalars().all() == []
+        reasons = {
+            r.reason
+            for r in (await pglite_async_session.execute(select(QuarantinedPrice))).scalars()
+        }
+        assert reasons == {QuarantineReason.PULLED}
+        assert await quotes(pglite_async_session, [event.id], Market.ONE_X_TWO, until=T) == []

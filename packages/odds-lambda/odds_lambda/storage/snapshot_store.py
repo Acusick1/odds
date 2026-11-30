@@ -123,7 +123,7 @@ def _split(
 ) -> tuple[list[Price], list[QuarantinedPrice]]:
     live = [p for p in prices if isinstance(p, Price)]
     outliers = set(long_retail_outliers(snapshot.market, live))
-    corrupt = [_quarantine(live[i]) for i in sorted(outliers)]
+    corrupt = [quarantine(live[i], QuarantineReason.LONG_RETAIL_OUTLIER) for i in sorted(outliers)]
     for row in corrupt:
         logger.warning(
             "price_quarantined",
@@ -140,7 +140,7 @@ def _split(
     return [p for i, p in enumerate(live) if i not in outliers], held + corrupt
 
 
-def _quarantine(price: Price) -> QuarantinedPrice:
+def quarantine(price: Price, reason: QuarantineReason) -> QuarantinedPrice:
     return QuarantinedPrice(
         bookmaker=price.bookmaker,
         outcome=price.outcome,
@@ -150,7 +150,7 @@ def _quarantine(price: Price) -> QuarantinedPrice:
         size=price.size,
         matched=price.matched,
         changed_at=price.changed_at,
-        reason=QuarantineReason.LONG_RETAIL_OUTLIER,
+        reason=reason,
     )
 
 

@@ -165,7 +165,7 @@ class _Reader:
         )
         return None
 
-    def add(self, market: Market, spec: PriceSpec, pulled: bool = False) -> None:
+    def add(self, market: Market, spec: PriceSpec, *, pulled: bool = False) -> None:
         rows = self.markets.setdefault(market, _MarketRows())
         if spec.key in rows.prices:
             self.log_issue(
@@ -338,7 +338,7 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
                     matched=_decimal(_finite(matched.get(outcome.value))) if matched else None,
                     changed_at=changed,
                 ),
-                pulled,
+                pulled=pulled,
             )
 
 

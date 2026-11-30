@@ -15,7 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from odds_lambda.price_rows import MarketSnapshot, PriceSpec, expand_envelope
 from odds_lambda.storage.data_quality import record_issue
-from odds_lambda.storage.snapshot_store import SnapshotWrite, SnapshotWriteOutcome, store_snapshot
+from odds_lambda.storage.snapshot_store import (
+    SnapshotWrite,
+    SnapshotWriteOutcome,
+    quarantine,
+    store_snapshot,
+)
 
 
 @dataclass(frozen=True)
@@ -124,16 +129,14 @@ def _prices(market: MarketSnapshot) -> list[Price | QuarantinedPrice]:
 
 
 def _price(spec: PriceSpec, pulled: bool) -> Price | QuarantinedPrice:
-    fields = {
-        "bookmaker": spec.bookmaker,
-        "outcome": spec.outcome,
-        "line": spec.line,
-        "side": spec.side,
-        "price": spec.price,
-        "size": spec.size,
-        "matched": spec.matched,
-        "changed_at": spec.changed_at,
-    }
-    if pulled:
-        return QuarantinedPrice(**fields, reason=QuarantineReason.PULLED)
-    return Price(**fields)
+    price = Price(
+        bookmaker=spec.bookmaker,
+        outcome=spec.outcome,
+        line=spec.line,
+        side=spec.side,
+        price=spec.price,
+        size=spec.size,
+        matched=spec.matched,
+        changed_at=spec.changed_at,
+    )
+    return quarantine(price, QuarantineReason.PULLED) if pulled else price

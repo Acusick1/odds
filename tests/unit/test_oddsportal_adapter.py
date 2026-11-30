@@ -167,10 +167,14 @@ class TestConvertMarket:
         assert [m.get("pulled") for m in markets["bet365"]] == [None]
         assert [m.get("pulled") for m in markets["10bet"]] == [True]
 
-    def test_only_pulled_books_returns_none(self, event: ListingEvent) -> None:
+    def test_only_pulled_books_still_convert(self, event: ListingEvent) -> None:
         rows = [BookmakerPrices("2", "10bet", (2.1, 3.4, 1.6), None, None, pulled=True)]
 
-        assert convert_market(event, "1x2", rows, SCRAPED_AT) is None
+        match = convert_market(event, "1x2", rows, SCRAPED_AT)
+
+        assert match is not None
+        assert match.bookmaker_count == 0
+        assert match.envelope["bookmakers"][0]["markets"][0]["pulled"] is True
 
     def test_unsupported_market_raises(self, event: ListingEvent) -> None:
         with pytest.raises(ValueError, match="Unsupported market"):

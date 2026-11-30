@@ -39,7 +39,9 @@ class MatchOdds:
     bookmaker_count: int
 
 
-def _market(spec: FeedMarketSpec, outcomes: list[dict[str, Any]], pulled: bool) -> dict[str, Any]:
+def _market_element(
+    spec: FeedMarketSpec, outcomes: list[dict[str, Any]], pulled: bool
+) -> dict[str, Any]:
     market: dict[str, Any] = {"key": spec.pipeline_key, "outcomes": outcomes}
     if pulled:
         market[PULLED_KEY] = True
@@ -71,7 +73,7 @@ def _outcomes(
 def _line_market(
     event: ListingEvent, spec: FeedMarketSpec, row: BookmakerPrices, updated: datetime
 ) -> dict[str, Any]:
-    market = _market(spec, _outcomes(event, spec, row), row.pulled)
+    market = _market_element(spec, _outcomes(event, spec, row), row.pulled)
     market["last_update"] = _iso_z(updated)
     if row.volumes is not None:
         market["betfair_matched"] = dict(zip(spec.outcomes, row.volumes, strict=True))
@@ -97,8 +99,8 @@ def convert_market(
         scraped_at: Time the feed was read; stamps the snapshot.
 
     Returns:
-        ``MatchOdds``, or ``None`` when no bookmaker has a price that is not pulled. A pulled
-        price's market element carries ``pulled: true``.
+        ``MatchOdds``, or ``None`` when no bookmaker has prices. A pulled price's market
+        element carries ``pulled: true``.
     """
     spec = FEED_MARKETS.get(market)
     if spec is None:
@@ -125,13 +127,12 @@ def convert_market(
             # Each line is its own market element with its own change time and volumes.
             entry["markets"] = [_line_market(event, spec, r, stamp(r)) for r in rows]
         else:
-            entry["markets"] = [_market(spec, _outcomes(event, spec, first), first.pulled)]
+            entry["markets"] = [_market_element(spec, _outcomes(event, spec, first), first.pulled)]
             if first.volumes is not None:
                 entry["betfair_matched"] = dict(zip(spec.outcomes, first.volumes, strict=True))
         entries.append(entry)
 
-    live_books = {bk.bookmaker_id for bk in bookmakers if not bk.pulled}
-    if not live_books:
+    if not entries:
         return None
 
     return MatchOdds(
@@ -146,5 +147,5 @@ def convert_market(
             "source": "oddsportal_live",
             "oddsportal_event_id": event.event_id,
         },
-        bookmaker_count=len(live_books),
+        bookmaker_count=len({bk.bookmaker_id for bk in bookmakers if not bk.pulled}),
     )
