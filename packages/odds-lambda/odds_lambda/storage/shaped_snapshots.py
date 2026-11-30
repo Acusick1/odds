@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -91,7 +91,7 @@ async def store_shaped_snapshot(
     for market in expanded.markets:
         snapshot = _snapshot(event, snapshot_time, shape, created_at)
         _set_market(snapshot, market)
-        writes.append(await store_snapshot(session, snapshot, _prices(market.prices)))
+        writes.append(await store_snapshot(session, snapshot, _prices(market)))
     first, *others = writes
     return ShapedWrite(first.snapshot, first, tuple(others))
 
@@ -119,11 +119,11 @@ def _set_market(snapshot: OddsSnapshot, market: MarketSnapshot) -> None:
     snapshot.market_start_time = market.meta.market_start_time
 
 
-def _prices(specs: Sequence[PriceSpec]) -> list[Price | QuarantinedPrice]:
-    return [_price(spec) for spec in specs]
+def _prices(market: MarketSnapshot) -> list[Price | QuarantinedPrice]:
+    return [_price(spec, spec.key in market.pulled) for spec in market.prices]
 
 
-def _price(spec: PriceSpec) -> Price | QuarantinedPrice:
+def _price(spec: PriceSpec, pulled: bool) -> Price | QuarantinedPrice:
     fields = {
         "bookmaker": spec.bookmaker,
         "outcome": spec.outcome,
@@ -134,6 +134,6 @@ def _price(spec: PriceSpec) -> Price | QuarantinedPrice:
         "matched": spec.matched,
         "changed_at": spec.changed_at,
     }
-    if spec.pulled:
+    if pulled:
         return QuarantinedPrice(**fields, reason=QuarantineReason.PULLED)
     return Price(**fields)

@@ -82,10 +82,9 @@ class TestOddsPortalLive:
 
         [market] = _expand(raw, Source.ODDSPORTAL).markets
 
-        assert {(p.bookmaker, p.pulled) for p in market.prices} == {
-            ("bet365", False),
-            ("10bet", True),
-        }
+        assert {p.bookmaker for p in market.prices} == {"bet365", "10bet"}
+        assert {key[0] for key in market.pulled} == {"10bet"}
+        assert len(market.pulled) == 3
 
     def test_betfair_matched_volume_goes_on_the_exchange_rows(self) -> None:
         raw = {
