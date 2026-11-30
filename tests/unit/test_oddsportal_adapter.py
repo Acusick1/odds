@@ -153,6 +153,29 @@ class TestConvertMarket:
     def test_no_bookmakers_returns_none(self, event: ListingEvent) -> None:
         assert convert_market(event, "1x2", [], SCRAPED_AT) is None
 
+    def test_a_pulled_book_is_marked_and_not_counted(self, event: ListingEvent) -> None:
+        rows = [
+            _bk("bet365", (2.0, 3.5, 1.5)),
+            BookmakerPrices("2", "10bet", (2.1, 3.4, 1.6), None, None, pulled=True),
+        ]
+
+        match = convert_market(event, "1x2", rows, SCRAPED_AT)
+
+        assert match is not None
+        assert match.bookmaker_count == 1
+        markets = {e["key"]: e["markets"] for e in match.envelope["bookmakers"]}
+        assert [m.get("pulled") for m in markets["bet365"]] == [None]
+        assert [m.get("pulled") for m in markets["10bet"]] == [True]
+
+    def test_only_pulled_books_still_convert(self, event: ListingEvent) -> None:
+        rows = [BookmakerPrices("2", "10bet", (2.1, 3.4, 1.6), None, None, pulled=True)]
+
+        match = convert_market(event, "1x2", rows, SCRAPED_AT)
+
+        assert match is not None
+        assert match.bookmaker_count == 0
+        assert match.envelope["bookmakers"][0]["markets"][0]["pulled"] is True
+
     def test_unsupported_market_raises(self, event: ListingEvent) -> None:
         with pytest.raises(ValueError, match="Unsupported market"):
             convert_market(event, "spreads", [_bk("bet365", (2.0, 2.0))], SCRAPED_AT)
@@ -221,6 +244,21 @@ class TestLadderMarkets:
             (-5.5, 20.0),
             (5.5, 10.0),
             (6.5, 30.0),
+        ]
+
+    def test_a_pulled_ladder_line_is_marked_on_its_own_market(self, event: ListingEvent) -> None:
+        rows = [
+            BookmakerPrices("1", "bet365", (1.9, 1.95), None, None, 220.5),
+            BookmakerPrices("1", "bet365", (1.7, 2.2), None, None, 219.5, pulled=True),
+        ]
+
+        match = convert_market(event, "totals_ladder", rows, SCRAPED_AT)
+
+        assert match is not None
+        (entry,) = match.envelope["bookmakers"]
+        assert [(m["outcomes"][0]["point"], m.get("pulled")) for m in entry["markets"]] == [
+            (220.5, None),
+            (219.5, True),
         ]
 
     def test_fixed_totals_keep_the_spec_point(self, event: ListingEvent) -> None:

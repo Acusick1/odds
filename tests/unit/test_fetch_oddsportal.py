@@ -45,9 +45,13 @@ def _event(event_id: str, start: datetime) -> ListingEvent:
 class FakeOddsPortalClient:
     """Stands in for OddsPortalClient: scripted listing and per-event feed results."""
 
-    def __init__(self, events: list[ListingEvent], failing: set[tuple[str, str]]) -> None:
+    def __init__(
+        self, events: list[ListingEvent], failing: set[tuple[str, str]], pulled: bool = False
+    ) -> None:
         self.events = events
         self.failing = failing
+        self.pulled = pulled
+        self.live: set[tuple[str, str]] = set()
         self.context_fetches = 0
         self.prioritised = False
 
@@ -73,15 +77,18 @@ class FakeOddsPortalClient:
         if (event.event_id, market) in self.failing:
             raise OddsPortalError("boom")
         prices = (2.0, 3.0, 4.0) if market == "1x2" else (2.0, 1.8)
-        return [BookmakerPrices("16", "bet365", prices, None, None)]
+        pulled = self.pulled and (event.event_id, market) not in self.live
+        return [BookmakerPrices("16", "bet365", prices, None, None, pulled=pulled)]
 
 
 @pytest.fixture
 def fake_client(monkeypatch: pytest.MonkeyPatch) -> Any:
     def install(
-        events: list[ListingEvent], failing: set[tuple[str, str]] | None = None
+        events: list[ListingEvent],
+        failing: set[tuple[str, str]] | None = None,
+        pulled: bool = False,
     ) -> FakeOddsPortalClient:
-        client = FakeOddsPortalClient(events, failing or set())
+        client = FakeOddsPortalClient(events, failing or set(), pulled)
         monkeypatch.setattr("odds_lambda.jobs.fetch_oddsportal.OddsPortalClient", lambda: client)
         return client
 
@@ -172,6 +179,30 @@ class TestScrapeLeague:
 
         with pytest.raises(OddsPortalError, match="every market fetch failed.*boom"):
             await scrape_league(EPL)
+
+    async def test_every_book_pulled_raises(self, fake_client: Any) -> None:
+        future = datetime.now(UTC) + timedelta(days=1)
+        fake_client([_event("a", future), _event("b", future)], pulled=True)
+
+        with pytest.raises(OddsPortalError, match="every book of 4 markets for 2 events"):
+            await scrape_league(EPL)
+
+    async def test_one_event_with_every_book_pulled_is_stored(self, fake_client: Any) -> None:
+        future = datetime.now(UTC) + timedelta(days=1)
+        fake_client([_event("a", future)], pulled=True)
+
+        scrape = await scrape_league(EPL)
+
+        assert [m.bookmaker_count for m in scrape.matches] == [0, 0]
+
+    async def test_a_live_book_anywhere_passes(self, fake_client: Any) -> None:
+        future = datetime.now(UTC) + timedelta(days=1)
+        client = fake_client([_event("a", future), _event("b", future)], pulled=True)
+        client.live = {("b", "1x2")}
+
+        scrape = await scrape_league(EPL)
+
+        assert sorted(m.bookmaker_count for m in scrape.matches) == [0, 0, 0, 1]
 
 
 class TestIngestLeague:

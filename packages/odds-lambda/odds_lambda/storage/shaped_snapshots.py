@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from odds_core.models import Event, OddsSnapshot, Price, SnapshotPayload
+from odds_core.quarantined_price_models import QuarantinedPrice, QuarantineReason
 from odds_core.vocabulary import Source, TimeBasis
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from odds_lambda.price_rows import MarketSnapshot, PriceSpec, expand_envelope
 from odds_lambda.storage.data_quality import record_issue
-from odds_lambda.storage.snapshot_store import SnapshotWrite, SnapshotWriteOutcome, store_snapshot
+from odds_lambda.storage.snapshot_store import (
+    SnapshotWrite,
+    SnapshotWriteOutcome,
+    quarantine,
+    store_snapshot,
+)
 
 
 @dataclass(frozen=True)
@@ -90,7 +96,7 @@ async def store_shaped_snapshot(
     for market in expanded.markets:
         snapshot = _snapshot(event, snapshot_time, shape, created_at)
         _set_market(snapshot, market)
-        writes.append(await store_snapshot(session, snapshot, _prices(market.prices)))
+        writes.append(await store_snapshot(session, snapshot, _prices(market)))
     first, *others = writes
     return ShapedWrite(first.snapshot, first, tuple(others))
 
@@ -118,17 +124,19 @@ def _set_market(snapshot: OddsSnapshot, market: MarketSnapshot) -> None:
     snapshot.market_start_time = market.meta.market_start_time
 
 
-def _prices(specs: Sequence[PriceSpec]) -> list[Price]:
-    return [
-        Price(
-            bookmaker=spec.bookmaker,
-            outcome=spec.outcome,
-            line=spec.line,
-            side=spec.side,
-            price=spec.price,
-            size=spec.size,
-            matched=spec.matched,
-            changed_at=spec.changed_at,
-        )
-        for spec in specs
-    ]
+def _prices(market: MarketSnapshot) -> list[Price | QuarantinedPrice]:
+    return [_price(spec, spec.key in market.pulled) for spec in market.prices]
+
+
+def _price(spec: PriceSpec, pulled: bool) -> Price | QuarantinedPrice:
+    price = Price(
+        bookmaker=spec.bookmaker,
+        outcome=spec.outcome,
+        line=spec.line,
+        side=spec.side,
+        price=spec.price,
+        size=spec.size,
+        matched=spec.matched,
+        changed_at=spec.changed_at,
+    )
+    return quarantine(price, QuarantineReason.PULLED) if pulled else price

@@ -184,6 +184,8 @@ class BookmakerPrices:
     volumes: tuple[int, ...] | None
     last_change: datetime | None
     line: float | None = None
+    # The site shows the price struck through (the feed's ``act`` false).
+    pulled: bool = False
 
 
 # Keys are the LeagueSpec market keys.
@@ -440,7 +442,8 @@ def extract_market(
 ) -> list[BookmakerPrices]:
     """Read per-bookmaker prices for one market from a decrypted feed.
 
-    Skips suspended bookmakers (``act`` false), unknown bookmaker ids and rows
+    A bookmaker whose ``act`` flag is false, a price the site shows struck through, is
+    returned with ``pulled`` set. Skips unknown bookmaker ids and rows
     with missing, wrongly sized or non-decimal (at or below 1.0) prices. A ladder
     market returns one row per bookmaker and line, each carrying its ``line``; a fixed
     market carries the spec's ``point``. ``scope`` defaults to the spec's first.
@@ -501,8 +504,6 @@ def _market_prices(
     result: list[BookmakerPrices] = []
     for bookmaker_id, raw_prices in odds.items():
         bookmaker_id = str(bookmaker_id)
-        if active.get(bookmaker_id) is False:
-            continue
         name = names.get(bookmaker_id)
         if name is None:
             logger.debug("oddsportal_unknown_bookmaker", bookmaker_id=bookmaker_id)
@@ -519,6 +520,7 @@ def _market_prices(
                 volumes=_volumes(raw_volume, len(spec.outcomes)) if raw_volume else None,
                 last_change=_last_change(change_time.get(bookmaker_id)),
                 line=line,
+                pulled=active.get(bookmaker_id) is False,
             )
         )
     return result
@@ -529,21 +531,23 @@ def select_main_line_window(prices: list[BookmakerPrices], window: float) -> lis
 
     The main line is the one quoted by the most bookmakers (OddsPortal's own marker),
     and among equals the one whose two prices are closest in implied probability,
-    taking the median across bookmakers. No line, or no two-way price, selects nothing.
+    taking the median across bookmakers; pulled prices do not count. No line, or no
+    two-way price that is not pulled, selects nothing.
     """
     by_line: dict[float, list[BookmakerPrices]] = {}
     for row in prices:
         if row.line is not None and len(row.prices) == 2:
             by_line.setdefault(row.line, []).append(row)
-    if not by_line:
+    live = {line for line, rows in by_line.items() if any(not r.pulled for r in rows)}
+    if not live:
         return []
 
     def rank(line: float) -> tuple[int, float]:
-        rows = by_line[line]
+        rows = [r for r in by_line[line] if not r.pulled]
         gaps = sorted(abs(1 / r.prices[0] - 1 / r.prices[1]) for r in rows)
         return (-len({r.bookmaker_id for r in rows}), gaps[len(gaps) // 2])
 
-    main = min(by_line, key=lambda line: (rank(line), abs(line)))
+    main = min(live, key=lambda line: (rank(line), abs(line)))
     return [r for line in sorted(by_line) if abs(line - main) <= window for r in by_line[line]]
 
 
@@ -784,8 +788,7 @@ class OddsPortalClient:
         if spec is None:
             raise OddsPortalError(f"unsupported market '{market_key}'")
         headers = {**_XHR_HEADERS, "Referer": urldefrag(event.url).url}
-        prices: list[BookmakerPrices] = []
-        seen: set[tuple[str, float | None]] = set()
+        by_book_line: dict[tuple[str, float | None], BookmakerPrices] = {}
         for scope in spec.scopes:
             url = (
                 f"{BASE_URL}/proxy/match-event/1-{event.sport_id}-{event.event_id}-"
@@ -794,10 +797,12 @@ class OddsPortalClient:
             )
             feed = await self._fetch_feed(url, headers, event, market_key)
             for row in extract_market(feed, spec, context.names, scope):
-                # A bookmaker quoted in two scopes keeps its first scope's price.
-                if (row.bookmaker_id, row.line) not in seen:
-                    seen.add((row.bookmaker_id, row.line))
-                    prices.append(row)
+                # A bookmaker quoted in two scopes keeps its first scope's price that is not
+                # pulled, else its first scope's.
+                held = by_book_line.get((row.bookmaker_id, row.line))
+                if held is None or (held.pulled and not row.pulled):
+                    by_book_line[(row.bookmaker_id, row.line)] = row
+        prices = list(by_book_line.values())
         return select_main_line_window(prices, spec.line_window) if spec.ladder else prices
 
     async def _fetch_feed(

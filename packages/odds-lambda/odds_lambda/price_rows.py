@@ -31,11 +31,16 @@ ODDS_API_LAY_MARKET = "h2h_lay"
 # One envelope's markets in the order its snapshots are stored; the first is the row the
 # envelope itself is stored on.
 MARKET_ORDER: tuple[Market, ...] = (Market.ONE_X_TWO, Market.H2H, Market.SPREADS, Market.TOTALS)
+# Set true on an envelope market element whose prices the source shows struck through.
+PULLED_KEY = "pulled"
 # Sources whose bookmaker ``last_update`` is the book's own last change, not our fetch time.
 CHANGE_STAMPED_SOURCES: frozenset[Source] = frozenset({Source.ODDS_API, Source.ODDSPORTAL})
 
 _LINED_MARKETS: frozenset[Market] = frozenset({Market.SPREADS, Market.TOTALS})
 _OUTCOME_LABELS: Mapping[str, PriceOutcome] = {o.value: o for o in PriceOutcome}
+
+
+PriceKey = tuple[str, PriceOutcome, Decimal | None, Side]
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,7 @@ class PriceSpec:
     changed_at: datetime | None = None
 
     @property
-    def key(self) -> tuple[str, PriceOutcome, Decimal | None, Side]:
+    def key(self) -> PriceKey:
         return (self.bookmaker, self.outcome, self.line, self.side)
 
 
@@ -71,6 +76,8 @@ class MarketSnapshot:
     market: Market
     prices: tuple[PriceSpec, ...]
     meta: MarketMeta = MarketMeta()
+    # The keys of the prices the source quoted struck through, so not open to bets.
+    pulled: frozenset[PriceKey] = frozenset()
 
 
 class RowIssueType(StrEnum):
@@ -106,9 +113,8 @@ class ExpandedEnvelope:
 
 @dataclass
 class _MarketRows:
-    prices: dict[tuple[str, PriceOutcome, Decimal | None, Side], PriceSpec] = field(
-        default_factory=dict
-    )
+    prices: dict[PriceKey, PriceSpec] = field(default_factory=dict)
+    pulled: set[PriceKey] = field(default_factory=set)
     # The raw book key each canonical book was first read from, per market.
     first_keys: dict[str, str] = field(default_factory=dict)
 
@@ -159,7 +165,7 @@ class _Reader:
         )
         return None
 
-    def add(self, market: Market, spec: PriceSpec) -> None:
+    def add(self, market: Market, spec: PriceSpec, *, pulled: bool = False) -> None:
         rows = self.markets.setdefault(market, _MarketRows())
         if spec.key in rows.prices:
             self.log_issue(
@@ -174,6 +180,8 @@ class _Reader:
             )
             return
         rows.prices[spec.key] = spec
+        if pulled:
+            rows.pulled.add(spec.key)
 
     def decimal_price(
         self, value: Any, market: Market, bookmaker: str, outcome: str, side: Side
@@ -257,6 +265,7 @@ def expand_envelope(
             market=market,
             prices=tuple(reader.markets[market].prices.values()),
             meta=reader.meta.get(market, MarketMeta()),
+            pulled=frozenset(reader.markets[market].pulled),
         )
         for market in MARKET_ORDER
         if market in reader.markets
@@ -304,6 +313,7 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
             continue
         changed = _changed_at(reader.source, raw_market.get("last_update")) or entry_changed
         matched = raw_market.get("betfair_matched") or entry_matched
+        pulled = raw_market.get(PULLED_KEY) is True
         for raw_outcome in raw_market.get("outcomes") or []:
             name = str(raw_outcome.get("name") or "")
             outcome = reader.outcome_of(name, market)
@@ -328,6 +338,7 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
                     matched=_decimal(_finite(matched.get(outcome.value))) if matched else None,
                     changed_at=changed,
                 ),
+                pulled=pulled,
             )
 
 

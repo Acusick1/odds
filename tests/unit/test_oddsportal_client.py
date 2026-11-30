@@ -8,6 +8,7 @@ import json
 import math
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -117,6 +118,18 @@ class TestFixtures:
             assert len(bk.prices) == outcomes
             assert all(p > 1.0 for p in bk.prices)
 
+    def test_recorded_struck_through_book_is_pulled(self, oddsportal_fixtures: Path) -> None:
+        # In this recorded feed 10bet (id 14) is the one book with ``act`` false, the row the
+        # match page shows struck through.
+        names = decrypt_payload(_read(oddsportal_fixtures, "providers.enc"))["d"]["providersNames"]
+        feed = decrypt_payload(_read(oddsportal_fixtures, "feed_epl_1x2.enc"))
+
+        bookmakers = extract_market(feed, FEED_MARKETS["1x2"], names)
+
+        pulled = [(b.name, b.prices) for b in bookmakers if b.pulled]
+        assert pulled == [("10bet", (2.66, 3.35, 2.52))]
+        assert len([b for b in bookmakers if not b.pulled]) > 10
+
     def test_epl_listing(self, oddsportal_fixtures: Path) -> None:
         events = parse_listing(_read(oddsportal_fixtures, "epl_listing.html"))
 
@@ -179,7 +192,7 @@ class TestExtractMarket:
             "Betway": (2.1, 3.1, 4.1),
         }
 
-    def test_inactive_bookmaker_skipped(self) -> None:
+    def test_inactive_bookmaker_is_pulled(self) -> None:
         feed = _feed(
             {
                 "odds": {"16": [2.0, 3.0, 4.0], "417": [2.1, 3.1, 4.1]},
@@ -187,7 +200,12 @@ class TestExtractMarket:
             }
         )
 
-        assert [b.name for b in extract_market(feed, FEED_MARKETS["1x2"], NAMES)] == ["Betway"]
+        result = extract_market(feed, FEED_MARKETS["1x2"], NAMES)
+
+        assert {b.name: (b.prices, b.pulled) for b in result} == {
+            "bet365": ((2.0, 3.0, 4.0), True),
+            "Betway": ((2.1, 3.1, 4.1), False),
+        }
 
     def test_unknown_bookmaker_skipped(self) -> None:
         feed = _feed({"odds": {"9999": [2.0, 3.0, 4.0]}, "act": {"9999": True}})
@@ -941,6 +959,18 @@ class TestSelectMainLineWindow:
 
         assert {r.line for r in select_main_line_window(rows, 0.0)} == {221.5}
 
+    def test_pulled_prices_do_not_choose_the_main_line_but_are_kept(self) -> None:
+        rows = [_prices_at(b, 220.5) for b in "ab"]
+        rows += [replace(_prices_at(b, 225.5), pulled=True) for b in "abc"]
+        rows += [replace(_prices_at("c", 221.5), pulled=True)]
+
+        kept = select_main_line_window(rows, 1.0)
+
+        assert {(r.line, r.pulled) for r in kept} == {(220.5, False), (221.5, True)}
+
+    def test_only_pulled_lines_select_nothing(self) -> None:
+        assert select_main_line_window([replace(_prices_at("a", 220.5), pulled=True)], 2.0) == []
+
     def test_no_lines_selects_nothing(self) -> None:
         assert select_main_line_window([], 2.0) == []
         assert select_main_line_window([_prices_at("a", None)], 2.0) == []
@@ -960,7 +990,7 @@ class TestSelectMainLineWindow:
         kept = select_main_line_window(rows, spec.line_window)
 
         assert {r.line for r in kept} == {6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5}
-        assert len({r.bookmaker_id for r in kept if r.line == 8.5}) == 16
+        assert len({r.bookmaker_id for r in kept if r.line == 8.5 and not r.pulled}) == 16
 
 
 class TestLadderFetch:
@@ -1000,6 +1030,28 @@ class TestLadderFetch:
         rows = await client.fetch_market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
 
         assert [(r.name, r.prices) for r in rows] == [("bet365", (1.9, 1.9))]
+
+    async def test_a_book_pulled_in_the_first_scope_keeps_the_live_one(
+        self, encrypt_payload: Encrypt, sleeps: list[float]
+    ) -> None:
+        def feed(scope: int, price: float, active: bool) -> dict[str, Any]:
+            market = {
+                "odds": {"16": [price, price]},
+                "act": {"16": active},
+                "handicapValue": "220.50",
+            }
+            return _feed(market, key=f"E-2-{scope}-0-220.5-0")
+
+        client = FakeClient(
+            [
+                (200, encrypt_payload(feed(1, 1.9, False))),
+                (200, encrypt_payload(feed(2, 2.0, True))),
+            ]
+        )
+
+        rows = await client.fetch_market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
+
+        assert [(r.name, r.prices, r.pulled) for r in rows] == [("bet365", (2.0, 2.0), False)]
 
 
 class TestLadderLineIsTheHandicapValue:

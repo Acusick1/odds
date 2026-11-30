@@ -7,6 +7,7 @@ sources:
   - odds_core.quarantined_price_models
   - odds_lambda.storage.retail_outliers.long_retail_outliers
   - migrations/versions/d4b7e2a9c1f3_quarantine_long_retail_outliers.py
+  - migrations/versions/e1c5a8f3b6d2_quarantine_pulled_prices.py
   - odds_core.models.SnapshotPayload
   - odds_core.vocabulary
   - odds_lambda.storage.snapshot_store
@@ -23,7 +24,7 @@ status: stable
 
 # Prices and snapshot payloads tables
 
-`prices` holds one row per [price](../foundations/glossary.md#price) in a snapshot, `quarantined_prices` the prices a writer kept out of it as corrupt ([Quarantined prices](#quarantined-prices)), and `snapshot_payloads` holds the envelopes the writers built from what a source returned. Every snapshot writer fills both ([Writing price rows](#writing-price-rows)), and every price reader reads `prices` ([Reading prices](#reading-prices)). The snapshot columns they rely on (`source`, `market`, `time_basis` and the market metadata) are on [odds_snapshots](odds-tables.md#odds_snapshots); why prices are stored this way is on [How odds are stored](odds-storage-model.md).
+`prices` holds one row per [price](../foundations/glossary.md#price) in a snapshot, `quarantined_prices` the prices a writer kept out of it as pulled or corrupt ([Quarantined prices](#quarantined-prices)), and `snapshot_payloads` holds the envelopes the writers built from what a source returned. Every snapshot writer fills both ([Writing price rows](#writing-price-rows)), and every price reader reads `prices` ([Reading prices](#reading-prices)). The snapshot columns they rely on (`source`, `market`, `time_basis` and the market metadata) are on [odds_snapshots](odds-tables.md#odds_snapshots); why prices are stored this way is on [How odds are stored](odds-storage-model.md).
 
 ## prices
 
@@ -50,7 +51,7 @@ status: stable
 
 | Column | Type | Meaning |
 |---|---|---|
-| `reason` | text, closed set | `odds_core.quarantined_price_models.QuarantineReason`: `long_retail_outlier` |
+| `reason` | text, closed set | `odds_core.quarantined_price_models.QuarantineReason`: `long_retail_outlier` or `pulled` |
 | `quarantined_at` | timestamptz | when the row was quarantined |
 
 `snapshot_id` is indexed and cascades on delete like a price's, so a deleted snapshot takes its quarantined prices with it and a merged event's snapshots keep theirs. The model lives outside `odds_core.models`, so it is outside every rule's import closure ([rule pinning](../evaluation/candidate-rules.md#rule-pinning)).
@@ -85,13 +86,13 @@ The closed sets are `StrEnum`s in `odds_core.vocabulary`, and `odds_core.quarant
 | `odds_core.vocabulary.PriceOutcome` | home, draw, away, over, under | `prices.outcome`, `quarantined_prices.outcome` |
 | `odds_core.vocabulary.Side` | back, lay, mid, traded | `prices.side`, `quarantined_prices.side` |
 | `odds_core.vocabulary.HealthCheck` | missing_mlb_game_pk | `health_check_acknowledgements.check_name` |
-| `odds_core.quarantined_price_models.QuarantineReason` | long_retail_outlier | `quarantined_prices.reason` |
+| `odds_core.quarantined_price_models.QuarantineReason` | long_retail_outlier, pulled | `quarantined_prices.reason` |
 
 ## Writing price rows
 
 A writer builds one envelope per event ([envelope format](odds-tables.md#envelope-format)) and passes it, with its event, snapshot time and `odds_lambda.storage.shaped_snapshots.SnapshotShape` (source, time basis and payload id), to `odds_lambda.storage.shaped_snapshots.store_shaped_snapshot`, directly (the historical scripts and the Polymarket history backfill) or through `odds_lambda.storage.writers.OddsWriter.store_envelope` ([OddsWriter](odds-writer.md#store_envelope)).
 
-1. `odds_lambda.price_rows.expand_envelope` reads the envelope as one `odds_lambda.price_rows.MarketSnapshot` per market, in `odds_lambda.price_rows.MARKET_ORDER` (1x2, h2h, spreads, totals), with its price rows and, for Betfair, its `odds_lambda.price_rows.MarketMeta`. What it could not turn into a row comes back as an `odds_lambda.price_rows.RowIssue` of an `odds_lambda.price_rows.RowIssueType`, and each is logged to `data_quality_logs` (`odds_lambda.storage.data_quality.record_issue`) with the snapshot time in its context, which tells one scrape's issues from the next.
+1. `odds_lambda.price_rows.expand_envelope` reads the envelope as one `odds_lambda.price_rows.MarketSnapshot` per market, in `odds_lambda.price_rows.MARKET_ORDER` (1x2, h2h, spreads, totals), with its price rows, the keys of those that are pulled and, for Betfair, its `odds_lambda.price_rows.MarketMeta`. What it could not turn into a row comes back as an `odds_lambda.price_rows.RowIssue` of an `odds_lambda.price_rows.RowIssueType`, and each is logged to `data_quality_logs` (`odds_lambda.storage.data_quality.record_issue`) with the snapshot time in its context, which tells one scrape's issues from the next.
 2. Each market becomes a snapshot of the event at the snapshot time with the shape's source, time basis and `payload_id`, the market and its market metadata, stored with its prices through `odds_lambda.storage.snapshot_store.store_snapshot` ([storing a snapshot under its key](#storing-a-snapshot-under-its-key)). The first market's write is returned as the envelope's snapshot. All of an envelope's snapshots share its payload, so an Odds API fetch quoting 1x2, spreads and totals is three snapshots at one time, and a Betfair EPL envelope, one `betfair_exchange` entry per market (match odds and over/under 2.5) each with its own `betfair_meta`, is two.
 3. An envelope that quotes no market is stored as one snapshot with `source`, `time_basis` and `payload_id` set and no market or prices.
 
@@ -99,19 +100,23 @@ A writer builds one envelope per event ([envelope format](odds-tables.md#envelop
 
 | Source | Rows |
 |---|---|
-| OddsPortal, the Odds API, FDUK | a `back` row per book and outcome. `changed_at` is the book's `last_update` for the Odds API (the market's when given) and OddsPortal, and NULL for FDUK, whose stamp is ours. FDUK's `market_max` and `market_avg` (`odds_lambda.price_rows.FDUK_AGGREGATE_BOOKMAKERS`) are not written. OddsPortal live's per-outcome `betfair_matched` volume goes in `matched` on the rows of the entry carrying it (the Betfair Exchange entry), or of the market element carrying it (a ladder line's). |
+| OddsPortal, the Odds API, FDUK | a `back` row per book and outcome. `changed_at` is the book's `last_update` for the Odds API (the market's when given) and OddsPortal, and NULL for FDUK, whose stamp is ours. FDUK's `market_max` and `market_avg` (`odds_lambda.price_rows.FDUK_AGGREGATE_BOOKMAKERS`) are not written. OddsPortal live's per-outcome `betfair_matched` volume goes in `matched` on the rows of the entry carrying it (the Betfair Exchange entry), or of the market element carrying it (a ladder line's). The rows of a market element carrying `pulled: true` (`odds_lambda.price_rows.PULLED_KEY`) are pulled ([Quarantined prices](#quarantined-prices)). |
 | The Odds API `h2h_lay` | `lay` rows of the 1x2 snapshot, Draw included, or of the h2h snapshot when it quotes no Draw (`odds_lambda.price_rows.stored_market`) |
 | Betfair | from `betfair_meta.runners`: `back` (best back, with the back size), `lay` (best lay, with the lay size) and `traded` (last price traded); the runner name is matched after its pitcher annotation is stripped, `The Draw` is the draw, and on `totals` an over/under runner ("Over 2.5 Goals") gives the outcome and the line (`odds_lambda.betfair.adapter.totals_runner`). `inplay`, `market_status` (lower-cased into `odds_core.vocabulary.MarketStatus`; an unknown status is logged and left NULL), `total_matched` and `market_start_time` go on the snapshot. |
 | Polymarket | from `polymarket_meta`, as decimal odds 1/p: the Yes midpoint as `mid`, the ask as `back` and the bid as `lay`. History snapshots carry only `mid`. |
 
 - **Outcomes** are matched once, here: a name equal to the event's home or away team after `odds_core.team.normalize_team_name`, `Draw` on 1x2, `Over` and `Under` on totals. Spreads and totals carry the outcome's `point` in `line`. An unmatched name is logged as `unmatched_outcome`; the payload keeps it for a re-parse, and a name a source leaves unmatched in two scrapes in a row is a health-check warning ([unmatched-outcome check](../operations/health-monitor.md#unmatched-outcome-check)).
 - **Books** are canonicalised through the source's alias map, `odds_core.bookmakers.BOOKMAKER_ALIASES_BY_SOURCE` (`odds_core.bookmakers.canonical_bookmaker`): every source takes `odds_core.bookmakers.BOOKMAKER_ALIASES`, and the Odds API also `odds_core.bookmakers.ODDS_API_BOOKMAKER_KEY_MAP` (its regional Betfair keys and the legacy `betfair` of early history, which the fetch already rewrites to the exchange; OddsPortal's `betfair` stays the sportsbook) and `odds_core.bookmakers.ODDS_API_KEY_ALIASES` (US BetMGM is `betmgm_us`). When two entries of one envelope name one book in a market (`7bet` and `7betuk`), the first is kept and the second logged as `bookmaker_alias_collision`. A second price for the same book, outcome, line and side is logged as `duplicate_price`.
-- **Corrupt long prices** are quarantined, not stored in `prices` ([Quarantined prices](#quarantined-prices)).
+- **Pulled prices and corrupt long prices** are quarantined, not stored in `prices` ([Quarantined prices](#quarantined-prices)).
 - **Invalid prices**, a decimal price that fails `odds_core.odds_math.is_valid_decimal_price` (not a finite number above 1.0) or a probability not strictly between 0 and 1, are not stored and are logged as `invalid_price`. An unknown market key is logged as `unknown_market`.
 
 ### Quarantined prices
 
-`odds_lambda.storage.snapshot_store.store_snapshot` stores in `quarantined_prices`, with reason `long_retail_outlier`, each price of a new snapshot that `odds_lambda.storage.retail_outliers.long_retail_outliers` finds, and logs a `price_quarantined` warning for it. Every writer stores through it, so every collector is guarded. A price is found when, in a `1x2`, `h2h` or `totals` snapshot (`odds_lambda.storage.retail_outliers.GUARDED_MARKETS`):
+Every writer stores through `odds_lambda.storage.snapshot_store.store_snapshot`, which stores a new snapshot's quarantined prices in `quarantined_prices` with their reason.
+
+**Pulled** (`pulled`): a price OddsPortal live quotes struck through, a line the book has pulled and that cannot be bet ([feed client](../collection/oddsportal-scraper.md#feed-client)). `odds_lambda.storage.shaped_snapshots.store_shaped_snapshot` hands each pulled price of a market snapshot to `odds_lambda.storage.snapshot_store.store_snapshot` already quarantined. A market whose every book is pulled is stored as a snapshot with no rows in `prices`. No other source marks a price pulled. Pulled prices are recorded from migration `e1c5a8f3b6d2` on, which adds the reason; an OddsPortal snapshot stored earlier has none, because its pulled prices were dropped.
+
+**Long retail outlier** (`long_retail_outlier`): a price that `odds_lambda.storage.retail_outliers.long_retail_outliers` finds among the snapshot's prices that are not pulled, with a `price_quarantined` warning logged for it, so every collector is guarded. A price is found when, in a `1x2`, `h2h` or `totals` snapshot (`odds_lambda.storage.retail_outliers.GUARDED_MARKETS`):
 
 - it is a back price of a book in the `uk_retail` book set (`odds_core.bookmakers.UK_RETAIL_BOOKMAKERS`);
 - it is at least `odds_lambda.storage.retail_outliers.MIN_RATIO_TO_NEXT_LONGEST` times the next-longest such price on the same outcome and line, so a lone retail price or one tied with another is never found;
@@ -137,11 +142,11 @@ A spread's `line` is stored signed on each outcome: the home outcome carries the
 
 | Outcome | When | Effect |
 |---|---|---|
-| `inserted` | no snapshot holds the key | the snapshot and its prices are added, its corrupt ones to `quarantined_prices` ([Quarantined prices](#quarantined-prices)) |
+| `inserted` | no snapshot holds the key | the snapshot and its prices are added, its pulled and corrupt ones to `quarantined_prices` ([Quarantined prices](#quarantined-prices)) |
 | `identical` | the stored snapshot has the same time basis, market metadata and set of prices, its prices and quarantined prices together (`odds_lambda.storage.snapshot_store.stored_price_rows`) | nothing is written |
 | `conflicting` | anything differs | nothing is written; `odds_lambda.storage.data_quality.record_issue` logs `snapshot_key_conflict` (`odds_lambda.price_rows.RowIssueType.SNAPSHOT_KEY_CONFLICT`) and adds a `data_quality_logs` row naming the kept snapshot |
 
-Prices compare by value (`odds_lambda.storage.snapshot_store.PriceRow`, `odds_lambda.storage.snapshot_store.SnapshotMarketState`), so a float price equal to a stored decimal is the same price. The insert runs in a savepoint: when a concurrent writer stores the key first, the unique violation rolls back only this insert and the snapshot is compared with the stored one. It flushes and never commits.
+Prices compare by value (`odds_lambda.storage.snapshot_store.PriceRow`, `odds_lambda.storage.snapshot_store.SnapshotMarketState`), so a float price equal to a stored decimal is the same price, and a pulled price differs from the same price open to bets. The insert runs in a savepoint: when a concurrent writer stores the key first, the unique violation rolls back only this insert and the snapshot is compared with the stored one. It flushes and never commits.
 
 ## Related
 
