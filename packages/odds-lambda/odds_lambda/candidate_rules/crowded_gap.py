@@ -1,10 +1,10 @@
-"""The crowded-kick-off gap rule: the exchange gap on a match with many concurrent kick-offs."""
+"""The crowded-kick-off gap rule: the exchange gap on a game with many concurrent kick-offs."""
 
 from __future__ import annotations
 
 from pydantic import Field, NonNegativeFloat, PositiveFloat, PositiveInt
 
-from odds_lambda.candidate_rules.fixture_context import FixtureInput
+from odds_lambda.candidate_rules.game_context import GameInput
 from odds_lambda.candidate_rules.inputs import SharpInput
 from odds_lambda.candidate_rules.market_state import MarketState
 from odds_lambda.candidate_rules.rules import (
@@ -24,9 +24,9 @@ class CrowdedGapParams(RuleParams):
 
 
 def crowded_gap(state: MarketState, params: CrowdedGapParams) -> list[BetIntent]:
-    """Bet the one exchange-gap bet of the highest EV when the match, counted with itself, has
+    """Bet the one exchange-gap bet of the highest EV when the game, counted with itself, has
     at least ``min_concurrent_kickoffs`` kick-offs within the concurrent window."""
-    concurrent = state.fixture.concurrent_kickoffs
+    concurrent = state.game.concurrent_kickoffs
     if concurrent is None or concurrent < params.min_concurrent_kickoffs:
         return []
     fairs = {line: p.fair for line, p in state.exchange.items()}
@@ -37,6 +37,6 @@ CROWDED_GAP = RuleSpec(
     crowded_gap,
     CrowdedGapParams,
     frozenset({SharpInput.EXCHANGE}),
-    fixture_inputs=frozenset({FixtureInput.CONCURRENT_KICKOFFS}),
+    game_inputs=frozenset({GameInput.CONCURRENT_KICKOFFS}),
     estimate_basis=EstimateBasis.EXCHANGE,
 )

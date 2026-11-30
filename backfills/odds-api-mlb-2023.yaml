@@ -1,5 +1,5 @@
 # Odds API historical backfill of MLB 2023 (#859). A top-up of odds-api-mlb-2024-26.yaml.
-# Snapshot grid, billing, books and fixture horizon follow the
+# Snapshot grid, billing, books and game horizon follow the
 # probe (#729, #787).
 sport: baseball_mlb
 # A calendar-year window: it holds the regular season and post-season.
@@ -22,8 +22,8 @@ probe:
   snapshots:
     - 2023-04-15T22:55:38Z
     - 2023-08-12T22:55:38Z
-  # Call sharing needs fixtures as far ahead as the earliest coverage, 8 h plus its 1 h max age.
-  min_fixture_lead_hours: 9
+  # Call sharing needs games as far ahead as the earliest coverage, 8 h plus its 1 h max age.
+  min_game_lead_hours: 9
   # Betfair Exchange is the scoring reference and close (ADR-0012); no current candidate or
   # model uses Pinnacle.
   required_bookmakers:

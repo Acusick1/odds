@@ -93,7 +93,7 @@ class FakeMlbStatsFetcher:
 
 
 @dataclass(frozen=True)
-class LeagueFixture:
+class LeagueGame:
     """One match of a league as football-data.co.uk and the Odds API spell it."""
 
     sport: SportKey
@@ -107,8 +107,8 @@ class LeagueFixture:
 
 # The FDUK-closed leagues' entries are played 2024-25 matches, at the FDUK files' UK times in UTC. The
 # backfill-only leagues' entries are synthetic, with canonical club names on both sides.
-LEAGUE_FIXTURES = [
-    LeagueFixture(
+LEAGUE_GAMES = [
+    LeagueGame(
         "soccer_efl_champ",
         "Championship",
         "Sheffield Weds",
@@ -117,7 +117,7 @@ LEAGUE_FIXTURES = [
         "Queens Park Rangers",
         datetime(2024, 9, 14, 14, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_spain_la_liga",
         "La Liga - Spain",
         "Ath Madrid",
@@ -126,7 +126,7 @@ LEAGUE_FIXTURES = [
         "Real Betis",
         datetime(2025, 5, 18, 17, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_italy_serie_a",
         "Serie A - Italy",
         "Inter",
@@ -135,7 +135,7 @@ LEAGUE_FIXTURES = [
         "AC Milan",
         datetime(2024, 9, 22, 18, 45, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_germany_bundesliga",
         "Bundesliga - Germany",
         "M'gladbach",
@@ -144,7 +144,7 @@ LEAGUE_FIXTURES = [
         "Eintracht Frankfurt",
         datetime(2025, 2, 8, 17, 30, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_france_ligue_one",
         "Ligue 1 - France",
         "Paris SG",
@@ -153,7 +153,7 @@ LEAGUE_FIXTURES = [
         "Saint Etienne",
         datetime(2025, 1, 12, 19, 45, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_epl",
         "EPL",
         "Man United",
@@ -162,7 +162,7 @@ LEAGUE_FIXTURES = [
         "Newcastle United",
         datetime(2025, 4, 13, 15, 30, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_england_league1",
         "League One",
         "Bristol Rovers",
@@ -171,7 +171,7 @@ LEAGUE_FIXTURES = [
         "Port Vale",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_england_league2",
         "League Two",
         "Stockport County FC",
@@ -180,7 +180,7 @@ LEAGUE_FIXTURES = [
         "Wrexham AFC",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_spl",
         "Scottish Premiership",
         "Celtic",
@@ -189,7 +189,7 @@ LEAGUE_FIXTURES = [
         "Hearts",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_germany_bundesliga2",
         "Bundesliga 2 - Germany",
         "Hamburger SV",
@@ -198,7 +198,7 @@ LEAGUE_FIXTURES = [
         "Hannover 96",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_italy_serie_b",
         "Serie B - Italy",
         "Palermo",
@@ -207,7 +207,7 @@ LEAGUE_FIXTURES = [
         "Sampdoria",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_spain_segunda_division",
         "La Liga 2 - Spain",
         "Racing Santander",
@@ -216,7 +216,7 @@ LEAGUE_FIXTURES = [
         "Sporting Gijón",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_france_ligue_two",
         "Ligue 2 - France",
         "Metz",
@@ -225,7 +225,7 @@ LEAGUE_FIXTURES = [
         "Lorient",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_netherlands_eredivisie",
         "Dutch Eredivisie",
         "Ajax",
@@ -234,7 +234,7 @@ LEAGUE_FIXTURES = [
         "Feyenoord",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_belgium_first_div",
         "Belgium First Div",
         "Club Brugge",
@@ -243,7 +243,7 @@ LEAGUE_FIXTURES = [
         "Anderlecht",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_portugal_primeira_liga",
         "Primeira Liga - Portugal",
         "Benfica",
@@ -252,7 +252,7 @@ LEAGUE_FIXTURES = [
         "FC Porto",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_turkey_super_league",
         "Turkey Super League",
         "Galatasaray",
@@ -261,7 +261,7 @@ LEAGUE_FIXTURES = [
         "Fenerbahce",
         datetime(2025, 3, 8, 15, 0, tzinfo=UTC),
     ),
-    LeagueFixture(
+    LeagueGame(
         "soccer_greece_super_league",
         "Greek Super League",
         "Olympiakos Piraeus",
@@ -273,24 +273,24 @@ LEAGUE_FIXTURES = [
 ]
 
 
-async def load_fduk_fixture(session: AsyncSession, fixture: LeagueFixture) -> Event:
-    """The fixture as the football-data.co.uk loader stores a played match: FINAL with scores."""
+async def load_fduk_game(session: AsyncSession, game: LeagueGame) -> Event:
+    """The game as the football-data.co.uk loader stores a played match: FINAL with scores."""
     resolved = await resolve_event(
         session,
         ListedGame(
             source=Source.FOOTBALL_DATA_UK,
-            sport_key=fixture.sport,
-            sport_title=fixture.sport_title,
-            home_team=fixture.fduk_home,
-            away_team=fixture.fduk_away,
-            commence_time=fixture.kickoff,
+            sport_key=game.sport,
+            sport_title=game.sport_title,
+            home_team=game.fduk_home,
+            away_team=game.fduk_away,
+            commence_time=game.kickoff,
             match_window=MatchWindow.HISTORICAL,
         ),
     )
     event = resolved.event
     event.status = EventStatus.FINAL
     event.home_score, event.away_score = 1, 1
-    event.completed_at = fixture.kickoff + timedelta(hours=2)
+    event.completed_at = game.kickoff + timedelta(hours=2)
     await session.flush()
     return event
 

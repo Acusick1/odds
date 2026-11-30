@@ -1,5 +1,5 @@
 """The crowded-kick-off and last-result rules decided from stored events: the replay, the live
-runner and the parity check read the same fixture context, across a pooled candidate's leagues."""
+runner and the parity check read the same game context, across a pooled candidate's leagues."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from odds_lambda.candidate_rules.pinning import rule_sha256
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.integration.conftest import AddMatch
+from tests.integration.conftest import AddGame
 from tests.integration.test_candidate_backtest import (
     KICKOFF,
     N_BOOT,
@@ -84,10 +84,10 @@ async def replay_event_one(
     )
 
 
-async def add_concurrent_matches(add_match: AddMatch, kickoff: datetime = KICKOFF) -> None:
+async def add_concurrent_games(add_game: AddGame, kickoff: datetime = KICKOFF) -> None:
     """A La Liga kick-off at the match's own time and an EPL one 5 minutes later."""
-    await add_match(2, kickoff, "Real Madrid", "Girona", sport_key=LA_LIGA)
-    await add_match(3, kickoff + timedelta(minutes=5), "Villa", "Everton")
+    await add_game(2, kickoff, "Real Madrid", "Girona", sport_key=LA_LIGA)
+    await add_game(3, kickoff + timedelta(minutes=5), "Villa", "Everton")
 
 
 def register(registry: Path, cand: RuleCandidate) -> None:
@@ -112,10 +112,10 @@ class TestFavouritePriceReplay:
 
 class TestLastResultReplay:
     async def test_a_result_completed_long_after_the_decision_counts(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
         # A backfill stores results long after their matches.
-        await add_match(
+        await add_game(
             2,
             SIX_DAYS_BEFORE,
             "Arsenal",
@@ -131,9 +131,9 @@ class TestLastResultReplay:
         assert result.summary.pnl == pytest.approx(1.2)
 
     async def test_a_smaller_loss_than_the_margin_is_not_bet(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
-        await add_match(2, SIX_DAYS_BEFORE, "Arsenal", "Everton", score=(0, 1))
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton", score=(0, 1))
 
         result = await replay_event_one(pglite_async_session, last_result())
 
@@ -147,9 +147,9 @@ class TestLastResultReplay:
         assert (result.coverage.with_input, result.coverage.bets) == (1, 0)
 
     async def test_a_previous_match_without_a_result_misses_the_decision(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
-        await add_match(2, SIX_DAYS_BEFORE, "Arsenal", "Everton")
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton")
 
         result = await replay_event_one(pglite_async_session, last_result())
 
@@ -158,18 +158,18 @@ class TestLastResultReplay:
 
 class TestCrowdedGapReplay:
     async def test_a_pooled_candidate_counts_kickoffs_across_its_leagues(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
-        await add_concurrent_matches(add_match, DEV_KICKOFF)
+        await add_concurrent_games(add_game, DEV_KICKOFF)
 
         result = await replay_event_one(pglite_async_session, crowded(POOLED, 3), DEV_KICKOFF)
 
         assert result.coverage.bets == 1
 
     async def test_a_league_the_candidate_does_not_bet_in_is_not_counted(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
-        await add_concurrent_matches(add_match, DEV_KICKOFF)
+        await add_concurrent_games(add_game, DEV_KICKOFF)
 
         result = await replay_event_one(
             pglite_async_session, crowded(["soccer_epl"], 3), DEV_KICKOFF
@@ -178,9 +178,9 @@ class TestCrowdedGapReplay:
         assert result.coverage.bets == 0
 
     async def test_the_count_includes_the_match_itself(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch
+        self, pglite_async_session: AsyncSession, add_game: AddGame
     ) -> None:
-        await add_concurrent_matches(add_match, DEV_KICKOFF)
+        await add_concurrent_games(add_game, DEV_KICKOFF)
 
         result = await replay_event_one(pglite_async_session, crowded(POOLED, 4), DEV_KICKOFF)
 
@@ -189,11 +189,11 @@ class TestCrowdedGapReplay:
 
 class TestLiveRunner:
     async def test_a_pooled_candidate_counts_kickoffs_across_its_leagues(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch, registry: Path
+        self, pglite_async_session: AsyncSession, add_game: AddGame, registry: Path
     ) -> None:
         register(registry, crowded(POOLED, 3))
         await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
-        await add_concurrent_matches(add_match)
+        await add_concurrent_games(add_game)
         await pglite_async_session.commit()
 
         await decide(pglite_async_session)
@@ -212,11 +212,11 @@ class TestLiveRunner:
         assert decision.input_event_ids == [2, 3]
 
     async def test_an_epl_only_candidate_does_not_count_the_other_league(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch, registry: Path
+        self, pglite_async_session: AsyncSession, add_game: AddGame, registry: Path
     ) -> None:
         register(registry, crowded(["soccer_epl"], 3))
         await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
-        await add_concurrent_matches(add_match)
+        await add_concurrent_games(add_game)
         await pglite_async_session.commit()
 
         await decide(pglite_async_session)
@@ -225,11 +225,11 @@ class TestLiveRunner:
         assert bets == []
 
     async def test_a_last_result_bet_is_placed_and_matches_in_parity(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch, registry: Path
+        self, pglite_async_session: AsyncSession, add_game: AddGame, registry: Path
     ) -> None:
         register(registry, last_result())
         await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
-        await add_match(2, SIX_DAYS_BEFORE, "Arsenal", "Everton", score=(0, 3))
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton", score=(0, 3))
         await pglite_async_session.commit()
 
         await decide(pglite_async_session)
@@ -240,11 +240,11 @@ class TestLiveRunner:
         assert [d.status for d in report.decisions] == [ParityStatus.MATCH]
 
     async def test_a_result_completed_after_the_run_misses_the_decision(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch, registry: Path
+        self, pglite_async_session: AsyncSession, add_game: AddGame, registry: Path
     ) -> None:
         register(registry, last_result())
         await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
-        await add_match(
+        await add_game(
             2,
             SIX_DAYS_BEFORE,
             "Arsenal",
@@ -283,12 +283,12 @@ class TestLiveRunner:
         assert [d.status for d in report.decisions] == [ParityStatus.MATCH]
 
     async def test_a_pooled_crowded_decision_matches_in_parity(
-        self, pglite_async_session: AsyncSession, add_match: AddMatch, registry: Path
+        self, pglite_async_session: AsyncSession, add_game: AddGame, registry: Path
     ) -> None:
         cand = crowded(POOLED, 3)
         register(registry, cand)
         await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
-        await add_concurrent_matches(add_match)
+        await add_concurrent_games(add_game)
         await pglite_async_session.commit()
         await decide(pglite_async_session)
 

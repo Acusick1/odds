@@ -52,7 +52,7 @@ def rule_candidate(rule: str, params: dict[str, Any]) -> RuleCandidate:
     return candidate(rule=rule, rule_sha256=rule_sha256(rule), params=params)
 
 
-async def add_match(session: AsyncSession) -> None:
+async def add_game(session: AsyncSession) -> None:
     """Event 1, which home won 2-1, with a Betfair close."""
     session.add(make_epl_event(1, KICKOFF, status="final", home_score=2, away_score=1))
     await session.flush()
@@ -101,7 +101,7 @@ class TestRetailQuorumLagReplay:
     async def test_backs_the_lagging_price_from_the_lookback_snapshots(
         self, pglite_async_session: AsyncSession
     ) -> None:
-        await add_match(pglite_async_session)
+        await add_game(pglite_async_session)
         await add_lag(pglite_async_session)
 
         result = await replay_lag(pglite_async_session)
@@ -113,7 +113,7 @@ class TestRetailQuorumLagReplay:
     async def test_a_price_that_moved_since_the_lookback_is_not_backed(
         self, pglite_async_session: AsyncSession
     ) -> None:
-        await add_match(pglite_async_session)
+        await add_game(pglite_async_session)
         await add_lag(pglite_async_session, lagging_then=(2.1, 3.4, 4.0))
 
         result = await replay_lag(pglite_async_session)
@@ -123,7 +123,7 @@ class TestRetailQuorumLagReplay:
     async def test_no_lookback_snapshot_is_no_input(
         self, pglite_async_session: AsyncSession
     ) -> None:
-        await add_match(pglite_async_session)
+        await add_game(pglite_async_session)
         await add_snapshot(
             pglite_async_session,
             5,
@@ -185,7 +185,7 @@ class TestParity:
         add_inputs: Any,
         bet: tuple[str, str, float],
     ) -> None:
-        await add_match(pglite_async_session)
+        await add_game(pglite_async_session)
         ids = await add_inputs(pglite_async_session)
         await add_decision(pglite_async_session, ids, [bet])
 
@@ -204,7 +204,7 @@ class TestParity:
         add_inputs: Any,
         bet: tuple[str, str, float],
     ) -> None:
-        await add_match(pglite_async_session)
+        await add_game(pglite_async_session)
         ids = await add_inputs(pglite_async_session)
         await add_decision(pglite_async_session, ids, [("draw", bet[1], 3.0)])
 
