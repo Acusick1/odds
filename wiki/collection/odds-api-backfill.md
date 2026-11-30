@@ -92,7 +92,7 @@ The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in th
 | EPL, La Liga, Serie A, Bundesliga, Ligue 1 | to KO−2h, KO−1d, KO−7d | 174 | La Liga 154 to 346 h |
 | Championship | to KO−2h, KO−1d, KO−4d | 102 | 125 to 172 h |
 | NBA, MLB | to KO−2h, KO−8h | 9 | NBA 604 to 674 min, MLB 584 to 612 min |
-| Backfill-only leagues | to KO−2h, KO−1d, KO−7d | 174 | not probed; each audit gives the leads at which fixtures were first stored |
+| Backfill-only leagues | to KO−2h, KO−1d, KO−7d | 174 | not probed; each audit gives the leads at which games were first stored |
 
 The NBA close sample (`backfills/odds-api-nba-close-sample-2026-27.yaml`) has one band, from KO−6 to KO−1 minutes with a 5-minute max age, for the two grid snapshots before tip-off.
 
