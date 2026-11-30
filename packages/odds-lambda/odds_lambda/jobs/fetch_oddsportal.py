@@ -287,6 +287,13 @@ async def scrape_league(spec: LeagueSpec, leads: Sequence[Lead] = ()) -> LeagueS
             f"every market fetch failed for {len(upcoming)} upcoming events "
             f"({len(scrape.errors)} errors); first: {scrape.errors[0]}"
         )
+    # Every book pulled across a league is a feed fault, not a market state; storing it would
+    # pass the empty-collection and stale-data checks with no price to bet.
+    if scrape.matches and all(m.bookmaker_count == 0 for m in scrape.matches):
+        raise OddsPortalError(
+            f"every book of {len(scrape.matches)} markets for {len(upcoming)} upcoming events "
+            "is pulled"
+        )
     return scrape
 
 
