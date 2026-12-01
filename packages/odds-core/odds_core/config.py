@@ -4,20 +4,35 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, ClassVar, cast
 
-from pydantic import Field, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    EnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from odds_core.job_specs import default_bootstrap_jobs, default_heartbeat_expectations
 from odds_core.sports import SportKey
 
 
-class APIConfig(BaseSettings):
+class ConfigSection(BaseModel):
+    """A section of Settings, read from the variables named ``<env_prefix><FIELD>``.
+
+    A field with a string ``validation_alias`` is read from that full name instead.
+    """
+
+    env_prefix: ClassVar[str] = ""
+
+
+class APIConfig(ConfigSection):
     """The Odds API configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="ODDS_API_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "ODDS_API_"
 
     key: str | None = Field(default=None, description="A single Odds API key")
     keys: str | None = Field(
@@ -71,12 +86,10 @@ class APIConfig(BaseSettings):
         return keys[index]
 
 
-class DatabaseConfig(BaseSettings):
+class DatabaseConfig(ConfigSection):
     """Database connection configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="DATABASE_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "DATABASE_"
 
     url: str = Field(..., description="PostgreSQL connection URL")
     pool_size: int = Field(default=5, description="Database connection pool size")
@@ -142,10 +155,8 @@ _NBA_BOOKMAKERS: tuple[str, ...] = (
 )
 
 
-class DataCollectionConfig(BaseSettings):
+class DataCollectionConfig(ConfigSection):
     """Data collection parameters."""
-
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     sports: list[SportKey] = Field(
         default=["soccer_epl", "baseball_mlb", "basketball_nba"], description="Sports to track"
@@ -170,12 +181,10 @@ class DataCollectionConfig(BaseSettings):
         return bookmakers
 
 
-class SchedulerConfig(BaseSettings):
+class SchedulerConfig(ConfigSection):
     """Scheduler backend configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="SCHEDULER_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "SCHEDULER_"
 
     backend: str = Field(
         default="local",
@@ -195,12 +204,10 @@ class SchedulerConfig(BaseSettings):
     )
 
 
-class AWSConfig(BaseSettings):
+class AWSConfig(ConfigSection):
     """AWS-specific configuration (only needed when scheduler_backend='aws')."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="AWS_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "AWS_"
 
     region: str | None = Field(default=None, description="AWS region")
     lambda_arn: str | None = Field(
@@ -213,18 +220,14 @@ class AWSConfig(BaseSettings):
     )
 
 
-class DataQualityConfig(BaseSettings):
+class DataQualityConfig(ConfigSection):
     """Data quality and validation settings."""
-
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     enable_validation: bool = Field(default=True, description="Enable data quality validation")
 
 
-class AlertConfig(BaseSettings):
+class AlertConfig(ConfigSection):
     """Alert configuration."""
-
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     discord_webhook_url: str | None = Field(default=None, description="Discord webhook URL")
     alert_enabled: bool = Field(default=False, description="Enable alerts")
@@ -287,12 +290,10 @@ class AlertConfig(BaseSettings):
     )
 
 
-class PolymarketConfig(BaseSettings):
+class PolymarketConfig(ConfigSection):
     """Polymarket prediction market configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="POLYMARKET_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "POLYMARKET_"
 
     gamma_base_url: str = Field(
         default="https://gamma-api.polymarket.com", description="Gamma API base URL"
@@ -303,7 +304,7 @@ class PolymarketConfig(BaseSettings):
     enabled: bool = Field(default=True, description="Enable Polymarket data collection")
 
 
-class BetfairConfig(BaseSettings):
+class BetfairConfig(ConfigSection):
     """Betfair Exchange API configuration.
 
     Read-only ingestion via the delayed application key. The free delayed key
@@ -315,9 +316,7 @@ class BetfairConfig(BaseSettings):
     login (which prompts 2FA if enabled — not viable unattended).
     """
 
-    model_config = SettingsConfigDict(
-        env_prefix="BETFAIR_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "BETFAIR_"
 
     enabled: bool = Field(default=False, description="Enable Betfair Exchange ingestion")
     username: str | None = Field(default=None, description="Betfair account username")
@@ -363,16 +362,12 @@ class BetfairConfig(BaseSettings):
         return self
 
 
-class BackupConfig(BaseSettings):
+class BackupConfig(ConfigSection):
     """Nightly production database backup and its off-host copy."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="BACKUP_",
-        env_file=".env",
-        env_file_encoding="utf-8",
-        extra="ignore",
-        populate_by_name=True,
-    )
+    model_config = ConfigDict(populate_by_name=True)
+
+    env_prefix = "BACKUP_"
 
     remote: str | None = Field(
         default=None,
@@ -394,23 +389,19 @@ class BackupConfig(BaseSettings):
         return value.expanduser()
 
 
-class LoggingConfig(BaseSettings):
+class LoggingConfig(ConfigSection):
     """Logging configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="LOG_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "LOG_"
 
     level: str = Field(default="INFO", description="Logging level")
     file: str = Field(default="logs/odds_pipeline.log", description="Log file path")
 
 
-class AgentConfig(BaseSettings):
+class AgentConfig(ConfigSection):
     """Betting-agent subprocess configuration."""
 
-    model_config = SettingsConfigDict(
-        env_prefix="AGENT_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
-    )
+    env_prefix = "AGENT_"
 
     model: str = Field(
         default="claude-sonnet-4-6", description="Claude model the agent subprocess runs"
@@ -442,7 +433,7 @@ class Settings(BaseSettings):
 
     # Composed configuration sections
     api: APIConfig = Field(default_factory=APIConfig)
-    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    database: DatabaseConfig
     data_collection: DataCollectionConfig = Field(default_factory=DataCollectionConfig)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     aws: AWSConfig = Field(default_factory=AWSConfig)
@@ -457,6 +448,79 @@ class Settings(BaseSettings):
     @property
     def alerts_deliverable(self) -> bool:
         return self.alerts.alert_enabled and not self.scheduler.dry_run
+
+    @classmethod
+    def sections(cls) -> dict[str, type[ConfigSection]]:
+        """The section classes by field name."""
+        return {
+            name: field.annotation
+            for name, field in cls.model_fields.items()
+            if isinstance(field.annotation, type) and issubclass(field.annotation, ConfigSection)
+        }
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        dotenv = cast(DotEnvSettingsSource, dotenv_settings)
+        sections = cls.sections()
+        section_env = [
+            _SectionSource(
+                settings_cls,
+                name,
+                EnvSettingsSource(_as_settings_cls(section), env_prefix=section.env_prefix),
+            )
+            for name, section in sections.items()
+        ]
+        section_dotenv = [
+            _SectionSource(
+                settings_cls,
+                name,
+                DotEnvSettingsSource(
+                    _as_settings_cls(section),
+                    env_file=dotenv.env_file,
+                    env_file_encoding=dotenv.env_file_encoding,
+                    env_prefix=section.env_prefix,
+                ),
+            )
+            for name, section in sections.items()
+        ]
+        return (
+            init_settings,
+            env_settings,
+            *section_env,
+            dotenv_settings,
+            *section_dotenv,
+            file_secret_settings,
+        )
+
+
+def _as_settings_cls(section: type[ConfigSection]) -> type[BaseSettings]:
+    # The env and dotenv sources read only model_fields and model_config, which a plain
+    # model has too, so each section reuses their name, alias and JSON handling.
+    return cast(type[BaseSettings], section)
+
+
+class _SectionSource(PydanticBaseSettingsSource):
+    """Nests the values a source reads for one section under that section's field."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], field_name: str, source: PydanticBaseSettingsSource
+    ) -> None:
+        super().__init__(settings_cls)
+        self._field_name = field_name
+        self._source = source
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        return {self._field_name: self._source()}
 
 
 @lru_cache

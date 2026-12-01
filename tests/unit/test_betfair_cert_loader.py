@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -15,31 +14,26 @@ class TestResolveCertPaths:
     """Precedence: SSM params > direct file paths > (None, None)."""
 
     def test_returns_direct_paths_when_ssm_unset(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
-            bf = BetfairConfig(
-                _env_file=None,
-                cert_file="/local/client.crt",
-                cert_key="/local/client.key",
-            )
+        bf = BetfairConfig(
+            cert_file="/local/client.crt",
+            cert_key="/local/client.key",
+        )
         assert resolve_cert_paths(bf) == ("/local/client.crt", "/local/client.key")
 
     def test_returns_none_when_nothing_configured(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
-            bf = BetfairConfig(_env_file=None)
+        bf = BetfairConfig()
         assert resolve_cert_paths(bf) == (None, None)
 
     def test_ssm_params_override_direct_paths(self, tmp_path: Path) -> None:
         cert_dest = tmp_path / "betfair.crt"
         key_dest = tmp_path / "betfair.key"
 
-        with patch.dict(os.environ, {}, clear=True):
-            bf = BetfairConfig(
-                _env_file=None,
-                cert_file="/local/client.crt",
-                cert_key="/local/client.key",
-                cert_pem_ssm_param="/odds-scheduler/betfair/cert_pem",
-                key_pem_ssm_param="/odds-scheduler/betfair/key_pem",
-            )
+        bf = BetfairConfig(
+            cert_file="/local/client.crt",
+            cert_key="/local/client.key",
+            cert_pem_ssm_param="/odds-scheduler/betfair/cert_pem",
+            key_pem_ssm_param="/odds-scheduler/betfair/key_pem",
+        )
 
         mock_ssm = MagicMock()
         mock_ssm.get_parameter.side_effect = [
@@ -67,12 +61,10 @@ class TestResolveCertPaths:
         cert_dest.write_text("PRE_EXISTING_CERT")
         key_dest.write_text("PRE_EXISTING_KEY")
 
-        with patch.dict(os.environ, {}, clear=True):
-            bf = BetfairConfig(
-                _env_file=None,
-                cert_pem_ssm_param="/odds-scheduler/betfair/cert_pem",
-                key_pem_ssm_param="/odds-scheduler/betfair/key_pem",
-            )
+        bf = BetfairConfig(
+            cert_pem_ssm_param="/odds-scheduler/betfair/cert_pem",
+            key_pem_ssm_param="/odds-scheduler/betfair/key_pem",
+        )
 
         mock_boto = MagicMock()
         with (

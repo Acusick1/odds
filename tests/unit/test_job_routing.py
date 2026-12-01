@@ -348,10 +348,8 @@ class TestJobSpecConsumers:
         from odds_core.config import AlertConfig, SchedulerConfig
         from odds_core.job_specs import default_bootstrap_jobs, default_heartbeat_expectations
 
-        assert SchedulerConfig(_env_file=None).bootstrap_jobs == default_bootstrap_jobs()
-        assert (
-            AlertConfig(_env_file=None).heartbeat_expectations == default_heartbeat_expectations()
-        )
+        assert SchedulerConfig().bootstrap_jobs == default_bootstrap_jobs()
+        assert AlertConfig().heartbeat_expectations == default_heartbeat_expectations()
         assert SchedulerConfig(bootstrap_jobs=["check-health"]).bootstrap_jobs == ["check-health"]
         assert AlertConfig(heartbeat_expectations={"custom": 3}).heartbeat_expectations == {
             "custom": 3

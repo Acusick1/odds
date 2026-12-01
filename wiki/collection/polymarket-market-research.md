@@ -35,7 +35,7 @@ Use of Polymarket as an MLB sharp reference is untested and not part of the ADR.
 | EPL | `10188` | `82`, `306` (the series ID alone selects the same events) | `epl-{home3}-{away3}-YYYY-MM-DD` (home first) |
 | MLB | `3` | `100639` (game tag) | `mlb-{away3}-{home3}-YYYY-MM-DD` |
 
-NBA (`10345`, game tag `100639`) and EPL (`10188`) are in `odds_lambda.polymarket_sports.POLYMARKET_SPORTS`, not in `odds_core.config.PolymarketConfig`.
+NBA (`10345`, game tag `100639`) and EPL (`10188`) are in `odds_lambda.polymarket_sports.POLYMARKET_SPORTS`; `odds_core.config.PolymarketConfig` does not hold them.
 
 ## Market richness
 

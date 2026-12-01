@@ -23,7 +23,7 @@ Once, on the production host. Until these steps are done the nightly job does no
 1. **Create the bucket and a token.** In Cloudflare R2 or Backblaze B2, create a private bucket and an API token with read and write access to that bucket only.
 2. **Install rclone** where the scheduler service finds it: `sudo -v ; curl https://rclone.org/install.sh | sudo bash` installs `/usr/bin/rclone` ([rclone install](https://rclone.org/install/)).
 3. **Add the remote** as the service's user, `rclone config`, with the provider's S3 settings ([R2](https://rclone.org/s3/#cloudflare-r2), [B2](https://rclone.org/s3/#backblaze-b2)). The credentials stay in `~/.config/rclone/rclone.conf`. Check it with `rclone lsf <remote>:<bucket>`.
-4. **Point the job at it.** Add `BACKUP_REMOTE=<remote>:<bucket>` to `.env` ([add a setting](howto-add-setting.md)), then `sudo systemctl restart odds-scheduler`.
+4. **Point the job at it.** Add `BACKUP_REMOTE=<remote>:<bucket>` to `.env`, which `odds_core.config.Settings` reads into `odds_core.config.BackupConfig` ([add a setting](howto-add-setting.md)), then `sudo systemctl restart odds-scheduler`.
 5. **Run it once.** `uv run odds scheduler run-once backup-database`, then `rclone lsf <remote>:<bucket>` lists the `odds-nightly-*.dump` it uploaded.
 
 ## Back up

@@ -401,7 +401,7 @@ class TestAcquisitionKey:
         self, test_session, writer, sport: str
     ) -> None:
         settings = Settings(
-            api=APIConfig(keys="live,nba-live,purchased", acquisition_key_index=2, _env_file=None),
+            api=APIConfig(keys="live,nba-live,purchased", acquisition_key_index=2),
             database={"url": "postgresql+asyncpg://localhost/test"},
         )
         recorder = _KeyRecordingSession()
@@ -424,7 +424,7 @@ class TestAcquisitionKey:
 
     async def test_an_unset_acquisition_key_stops_a_real_run(self, test_session, writer) -> None:
         settings = Settings(
-            api=APIConfig(keys="a,b", _env_file=None),
+            api=APIConfig(keys="a,b"),
             database={"url": "postgresql+asyncpg://localhost/test"},
         )
 
@@ -435,7 +435,7 @@ class TestAcquisitionKey:
 
     async def test_a_dry_run_needs_no_acquisition_key(self, test_session, writer) -> None:
         settings = Settings(
-            api=APIConfig(keys="a,b", _env_file=None),
+            api=APIConfig(keys="a,b"),
             database={"url": "postgresql+asyncpg://localhost/test"},
         )
 

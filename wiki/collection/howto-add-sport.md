@@ -68,7 +68,7 @@ The Odds API books and markets are config (`bookmakers`, a per-league map, and `
     - Keys are compound names (`fetch-oddsportal-<suffix>`), and a key with no history is never alerted ([alerting-and-heartbeats](../operations/alerting-and-heartbeats.md#heartbeats)).
 14. Run `uv run pytest tests/unit/test_sport_registrations.py`.
     - It fails naming the missing entry when a `SportKey` lacks a timezone, kick-off authority, candidate markets or canonical teams, a `fetch-odds` league lacks a plan, a candidate market lacks its `odds_core.close.CLOSES` entry, or a league a collector covers (`odds_lambda.health_readers.collection_sources`) lacks a suffix or, for a collector with an overnight pause, an overnight window.
-15. Add the league to `SPORTS` (a JSON array, `odds_core.config.DataCollectionConfig`) in the production host's `.env`, and deploy ([configuration](../foundations/configuration.md#list-fields-and-the-template)).
+15. Add the league to `SPORTS` (a JSON array on `odds_core.config.DataCollectionConfig`) in the production host's `.env`, and deploy ([configuration](../foundations/configuration.md#list-fields-and-the-template)).
     - The scheduler bootstraps each per-league job for it. The odds-web [status strip](../operations/odds-web.md#status-strip) then shows its job chips and a source chip per collected market, unknown until the first snapshot of that market is stored.
 16. Pass `--sport` and the league's market key (`1x2` or `h2h`) in every manual command and check the first fetch.
     - Several CLI defaults are NBA ([odds-cli](../foundations/odds-cli.md#sport-defaults)).

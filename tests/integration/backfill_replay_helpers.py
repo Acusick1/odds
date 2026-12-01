@@ -127,9 +127,7 @@ class BackfillReplay:
             by_date[date] = {"x-requests-last": str(units)} if bill_header else {}
         http = ReplayHttpSession(responses, headers, by_date)
         settings = Settings(
-            api=APIConfig(
-                keys=f"live,nba-live,{ACQUISITION_KEY}", acquisition_key_index=2, _env_file=None
-            ),
+            api=APIConfig(keys=f"live,nba-live,{ACQUISITION_KEY}", acquisition_key_index=2),
             database={"url": "postgresql+asyncpg://localhost/test"},
         )
         try:
