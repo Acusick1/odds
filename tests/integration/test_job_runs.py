@@ -301,3 +301,42 @@ class TestPerfPageSection:
         assert fragment.count('class="failed"') == 1
         assert 'class="only"' not in fragment
         assert "<polyline" not in fragment
+
+
+class TestHourlyLoadSection:
+    async def test_shows_each_hours_busy_minutes_by_family(
+        self, odds_web_session: AsyncSession, tmp_path: Path
+    ) -> None:
+        # Two overlapping OddsPortal runs yesterday at 10:00 busy 35 minutes; a Betfair run 7.
+        day = NOW.replace(hour=0, minute=0, second=0) - timedelta(days=1)
+        for job, start, minutes in (
+            ("fetch-oddsportal-epl", 0, 20),
+            ("fetch-oddsportal-nba", 15, 20),
+            ("fetch-betfair-exchange-epl", 0, 7),
+        ):
+            started = day + timedelta(hours=10, minutes=start)
+            odds_web_session.add(
+                JobRun(
+                    job_name=job,
+                    started_at=started,
+                    finished_at=started + timedelta(minutes=minutes),
+                    outcome=JobOutcome.SUCCEEDED,
+                )
+            )
+        await odds_web_session.commit()
+        engine = odds_web_session.bind
+        assert isinstance(engine, AsyncEngine)
+        database = WebDatabase(engine, async_sessionmaker(engine, expire_on_commit=False))
+
+        with as_odds_web_login(engine):
+            async with client_of(create_app(database, tmp_path)) as client:
+                page = (await client.get("/perf")).text
+                fragment = (await client.get("/fragments/job-load")).text
+
+        assert "Hourly job load" in page and 'id="job-load"' in page
+        assert 'class="unavailable"' not in fragment
+        hour = next(g for g in fragment.split('<g class="hour">') if "10:00 UTC" in g)
+        assert "OddsPortal: 5.0 min" in hour and "Betfair: 1.0 min" in hour
+        assert 'class="family-oddsportal"' in hour and 'class="family-betfair"' in hour
+        assert 'class="family-polymarket"' not in hour
+        assert "<html" not in fragment

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -35,6 +36,15 @@ class SportMap:
     attribute: str
 
 
+class JobFamily(StrEnum):
+    """The shared resource a job's runs queue on, so the host's load is read per family."""
+
+    ODDSPORTAL = "oddsportal"
+    BETFAIR = "betfair"
+    POLYMARKET = "polymarket"
+    OTHER = "other"
+
+
 @dataclass(frozen=True, slots=True)
 class JobSpec:
     module: str
@@ -51,6 +61,7 @@ class JobSpec:
     cadence: Cadence | None = None
     sport_cadences: tuple[tuple[SportKey, Cadence], ...] = ()
     enabled: Callable[[Settings], bool] | None = None
+    family: JobFamily = JobFamily.OTHER
 
 
 JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
@@ -94,6 +105,7 @@ JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
         ),
         "fetch-oddsportal": JobSpec(
             module="odds_lambda.jobs.fetch_oddsportal",
+            family=JobFamily.ODDSPORTAL,
             per_sport=True,
             heartbeats=(
                 Heartbeat("fetch-oddsportal-epl", 11, "soccer_epl"),
@@ -117,6 +129,7 @@ JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
         ),
         "fetch-oddsportal-results": JobSpec(
             module="odds_lambda.jobs.fetch_oddsportal_results",
+            family=JobFamily.ODDSPORTAL,
             per_sport=True,
             sports=(
                 "soccer_epl",
@@ -174,6 +187,7 @@ JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
         ),
         "fetch-betfair-exchange": JobSpec(
             module="odds_lambda.jobs.fetch_betfair_exchange",
+            family=JobFamily.BETFAIR,
             per_sport=True,
             sports=SportMap("odds_lambda.betfair.constants", "SPORT_CONFIG"),
             enabled=lambda settings: settings.betfair.enabled,
@@ -199,6 +213,7 @@ JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
         ),
         "fetch-polymarket-odds": JobSpec(
             module="odds_lambda.jobs.fetch_polymarket_odds",
+            family=JobFamily.POLYMARKET,
             per_sport=True,
             sports=SportMap("odds_lambda.polymarket_sports", "POLYMARKET_SPORTS"),
             enabled=lambda settings: settings.polymarket.enabled,

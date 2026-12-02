@@ -1,6 +1,9 @@
 {% extends "base.html.j2" %}
 {% block title %}Performance · odds{% endblock %}
 {% block content %}
+<h2>Hourly job load</h2>
+<p class="sub">The minutes of each UTC hour of the day each job family kept busy, averaged over the last {{ load_days }} days of runs. Overlapping runs of one family count once, since they queue on one shared resource; a family nearing the hour's 60 minutes has no room for more leagues. Hover an hour for its figures.</p>
+{% include "_job_load.html.j2" %}
 <h2>Job durations</h2>
 <p class="sub">Each scheduled job's last {{ recent_runs }} runs: the median, 95th-percentile and latest duration, and the interval, the median time between the starts of consecutive runs. A job is amber when its p95 duration reaches {{ late_percent }}% of its interval and red at {{ stale_percent }}%. Red points are failed or timed-out runs.</p>
 {% include "_job_runs.html.j2" %}

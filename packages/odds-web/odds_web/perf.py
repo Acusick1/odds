@@ -1,5 +1,6 @@
-"""The /perf page's readers: the statements that cost the database the most time, and how long
-each scheduled job's recent runs took against the time between them.
+"""The /perf page's readers: the statements that cost the database the most time, how long
+each scheduled job's recent runs took against the time between them, and how many minutes of
+each hour of the day each job family keeps busy.
 
 The ``odds_web`` role reads the statements only through the functions ``odds_web.grants``
 defines, which run as their owner and return every role's statements in the current database.
@@ -7,12 +8,16 @@ defines, which run as their owner and return every role's statements in the curr
 
 from __future__ import annotations
 
+import math
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import groupby, pairwise
 from statistics import median, quantiles
 
 from odds_core.job_run_models import JobOutcome, JobRun
+from odds_core.job_specs import JobFamily
+from odds_lambda.scheduling.jobs import job_family
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +31,19 @@ LATE_FRACTION = 0.5
 STALE_FRACTION = 0.8
 SPARK_WIDTH = 160
 SPARK_HEIGHT = 24
+FAMILY_LABELS: dict[JobFamily, str] = {
+    JobFamily.ODDSPORTAL: "OddsPortal",
+    JobFamily.BETFAIR: "Betfair",
+    JobFamily.POLYMARKET: "Polymarket",
+    JobFamily.OTHER: "Other",
+}
+# The days of runs the hourly load is averaged over.
+LOAD_DAYS = 7
+LOAD_BAR_WIDTH = 18
+LOAD_BAR_STEP = 22
+LOAD_HEIGHT = 120
+# The load chart's y axis reaches at least the hour's 60 minutes, in steps of this many.
+LOAD_TICK_MINUTES = 30
 
 
 @dataclass(frozen=True)
@@ -161,3 +179,111 @@ async def load_job_durations(session: AsyncSession, limit: int = RECENT_RUNS) ->
         )
         for name, runs in groupby(rows.tuples(), key=lambda row: row[0])
     ]
+
+
+@dataclass(frozen=True)
+class HourLoad:
+    """The minutes of one UTC hour of the day each job family kept busy, averaged over the days."""
+
+    hour: int
+    busy_minutes: dict[JobFamily, float]
+
+    @property
+    def total_minutes(self) -> float:
+        return sum(self.busy_minutes.values())
+
+
+@dataclass(frozen=True)
+class LoadSegment:
+    family: JobFamily
+    y: float
+    height: float
+
+
+@dataclass(frozen=True)
+class HourlyLoad:
+    """Every hour of the day's load over the ``days`` before ``end``."""
+
+    hours: list[HourLoad]
+    end: datetime
+    days: int
+
+    @property
+    def scale_minutes(self) -> int:
+        """The top of the y axis: the hour's 60 minutes, or the busiest hour's total if higher."""
+        busiest = max((h.total_minutes for h in self.hours), default=0.0)
+        return max(60, math.ceil(busiest / LOAD_TICK_MINUTES) * LOAD_TICK_MINUTES)
+
+    def y_of(self, minutes: float) -> float:
+        return round(LOAD_HEIGHT * (1 - minutes / self.scale_minutes), 1)
+
+    def ticks(self) -> list[tuple[int, float]]:
+        """Each y-axis label's minutes and height."""
+        return [(m, self.y_of(m)) for m in range(0, self.scale_minutes + 1, LOAD_TICK_MINUTES)]
+
+    def bars(self) -> list[tuple[float, HourLoad, list[LoadSegment]]]:
+        """Each hour's x and its families' stacked segments, in ``JobFamily`` order from the
+        bottom, leaving out families with no busy time."""
+        bars = []
+        for hour in self.hours:
+            segments = []
+            stacked = 0.0
+            for family in JobFamily:
+                minutes = hour.busy_minutes[family]
+                if minutes <= 0:
+                    continue
+                top = self.y_of(stacked + minutes)
+                segments.append(LoadSegment(family, top, round(self.y_of(stacked) - top, 1)))
+                stacked += minutes
+            bars.append((float(hour.hour * LOAD_BAR_STEP), hour, segments))
+        return bars
+
+
+def _merged(intervals: list[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    merged: list[tuple[datetime, datetime]] = []
+    for start, finish in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], finish))
+        else:
+            merged.append((start, finish))
+    return merged
+
+
+def hourly_load(
+    runs: Iterable[tuple[str, datetime, datetime]], end: datetime, days: int = LOAD_DAYS
+) -> list[HourLoad]:
+    """The minutes of each UTC hour of the day each family's runs kept busy in the ``days``
+    before ``end``, averaged over the days. Runs are ``(job_name, started_at, finished_at)``;
+    overlapping runs of one family count once, since they queue on one shared resource."""
+    start = end - timedelta(days=days)
+    by_family: dict[JobFamily, list[tuple[datetime, datetime]]] = {f: [] for f in JobFamily}
+    for job_name, started_at, finished_at in runs:
+        clipped = (max(started_at, start), min(finished_at, end))
+        if clipped[0] < clipped[1]:
+            by_family[job_family(job_name)].append(clipped)
+
+    seconds = {f: [0.0] * 24 for f in JobFamily}
+    for family, intervals in by_family.items():
+        for busy_from, busy_to in _merged(intervals):
+            cursor = busy_from
+            while cursor < busy_to:
+                hour_end = cursor.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+                piece_end = min(hour_end, busy_to)
+                seconds[family][cursor.hour] += (piece_end - cursor).total_seconds()
+                cursor = piece_end
+    return [
+        HourLoad(hour, {f: seconds[f][hour] / 60 / days for f in JobFamily}) for hour in range(24)
+    ]
+
+
+async def load_hourly_load(
+    session: AsyncSession, end: datetime, days: int = LOAD_DAYS
+) -> HourlyLoad:
+    """The hourly load of every recorded run that overlaps the ``days`` before ``end``."""
+    start = end - timedelta(days=days)
+    rows = await session.execute(
+        select(JobRun.job_name, JobRun.started_at, JobRun.finished_at).where(
+            JobRun.finished_at > start, JobRun.started_at < end
+        )
+    )
+    return HourlyLoad(hourly_load(rows.tuples(), end, days), end, days)

@@ -1,0 +1,32 @@
+{% from "_macros.html.j2" import section_state %}
+<div id="job-load" hx-get="{{ url_path('job_load_fragment') }}" hx-trigger="every 60s" hx-swap="outerHTML">
+{{ section_state(job_load) }}
+{% if job_load.value is not none %}
+{% set load = job_load.value %}{% set full = load.y_of(60) %}{% set width = 24 * load_bar_step %}
+<div class="{{ 'stale' if job_load.failure }}">
+<div class="legend">{% for family, label in family_labels.items() %}<span><span class="sw family-{{ family }}"></span>{{ label }}</span>{% endfor %}<span><svg width="26" height="10"><line class="zero" x1="2" y1="5" x2="24" y2="5"/></svg>60 min</span></div>
+<div class="chart"><svg class="job-load" width="{{ width + 40 }}" height="{{ load_height + 24 }}" role="img" aria-label="busy minutes per UTC hour of day by job family, averaged over {{ load.days }} days">
+<g transform="translate(34 6)">
+{% for minutes, y in load.ticks() %}<text x="-6" y="{{ y + 3 }}" text-anchor="end">{{ minutes }}</text>{% endfor %}
+<line class="axis" x1="0" y1="{{ load_height }}" x2="{{ width }}" y2="{{ load_height }}"/>
+<line class="zero" x1="0" y1="{{ full }}" x2="{{ width }}" y2="{{ full }}"/>
+{% for x, hour, segments in load.bars() %}
+<g class="hour"><title>{{ '%02d' | format(hour.hour) }}:00 UTC{% for family, label in family_labels.items() %}
+{{ label }}: {{ '%.1f' | format(hour.busy_minutes[family]) }} min{% endfor %}</title>
+<rect class="hit" x="{{ x }}" y="0" width="{{ load_bar_step }}" height="{{ load_height }}"/>
+{% for s in segments %}<rect class="family-{{ s.family }}" x="{{ x + 2 }}" y="{{ s.y }}" width="{{ load_bar_width }}" height="{{ s.height }}"/>{% endfor %}
+{% if hour.hour % 3 == 0 %}<text x="{{ x + 2 + load_bar_width / 2 }}" y="{{ load_height + 13 }}" text-anchor="middle">{{ '%02d' | format(hour.hour) }}</text>{% endif %}
+</g>
+{% endfor %}
+</g></svg></div>
+<details><summary class="sub">Table</summary>
+<div class="scroll"><table class="job-load">
+<thead><tr><th>Hour (UTC)</th>{% for label in family_labels.values() %}<th class="r">{{ label }}</th>{% endfor %}<th class="r">All</th></tr></thead>
+<tbody>
+{% for hour in load.hours %}<tr><td class="num">{{ '%02d' | format(hour.hour) }}:00</td>{% for family in family_labels %}<td class="r num">{{ '%.1f' | format(hour.busy_minutes[family]) }}</td>{% endfor %}<td class="r num">{{ '%.1f' | format(hour.total_minutes) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+</details>
+</div>
+{% endif %}
+</div>

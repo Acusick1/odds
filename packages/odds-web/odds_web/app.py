@@ -44,13 +44,20 @@ from odds_web.db import WebDatabase, web_database_from_settings
 from odds_web.decisions import DecisionHistory, load_decision_history
 from odds_web.ledger import LedgerPage, load_ledger_page
 from odds_web.perf import (
+    FAMILY_LABELS,
     LATE_FRACTION,
+    LOAD_BAR_STEP,
+    LOAD_BAR_WIDTH,
+    LOAD_DAYS,
+    LOAD_HEIGHT,
     RECENT_RUNS,
     SPARK_HEIGHT,
     SPARK_WIDTH,
     STALE_FRACTION,
+    HourlyLoad,
     JobDurations,
     QueryStats,
+    load_hourly_load,
     load_job_durations,
     load_query_stats,
 )
@@ -159,6 +166,11 @@ def create_app(
         stale_percent=round(STALE_FRACTION * 100),
         spark_width=SPARK_WIDTH,
         spark_height=SPARK_HEIGHT,
+        family_labels=FAMILY_LABELS,
+        load_days=LOAD_DAYS,
+        load_bar_width=LOAD_BAR_WIDTH,
+        load_bar_step=LOAD_BAR_STEP,
+        load_height=LOAD_HEIGHT,
         bucket_minutes=BUCKET_MINUTES,
         coverage_past_days=PAST.days,
         coverage_upcoming_hours=int(UPCOMING.total_seconds() // 3600),
@@ -268,6 +280,13 @@ def create_app(
     async def job_runs_section() -> Section[list[JobDurations]]:
         return Section.of(await cache.get("job-runs", load_job_runs))
 
+    async def load_job_load() -> HourlyLoad:
+        async with database.session_maker() as session:
+            return await load_hourly_load(session, datetime.now(UTC))
+
+    async def job_load_section() -> Section[HourlyLoad]:
+        return Section.of(await cache.get("job-load", load_job_load))
+
     async def status_section() -> Section[StatusStrip]:
         return Section.of(await cache.get("status", load_status_strip))
 
@@ -325,12 +344,22 @@ def create_app(
             request, "_job_runs.html.j2", {"job_runs": await job_runs_section()}
         )
 
+    @app.get("/fragments/job-load", response_class=HTMLResponse)
+    async def job_load_fragment(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "_job_load.html.j2", {"job_load": await job_load_section()}
+        )
+
     @app.get("/perf", response_class=HTMLResponse)
     async def perf(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "perf.html.j2",
-            {"job_runs": await job_runs_section(), "queries": await queries_section()},
+            {
+                "job_load": await job_load_section(),
+                "job_runs": await job_runs_section(),
+                "queries": await queries_section(),
+            },
         )
 
     @app.get("/", response_class=HTMLResponse)
