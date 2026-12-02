@@ -263,6 +263,7 @@ def hourly_load(
     before ``end``, averaged over the days. Runs are ``(job_name, started_at, finished_at)``;
     overlapping runs of one shared-source family count once, since they queue on that source,
     and ``OTHER`` jobs share none, so each of their runs counts."""
+    end = end.astimezone(UTC)
     start = end - timedelta(days=days)
     by_family: dict[JobFamily, list[tuple[datetime, datetime]]] = {f: [] for f in JobFamily}
     for job_name, started_at, finished_at in runs:
