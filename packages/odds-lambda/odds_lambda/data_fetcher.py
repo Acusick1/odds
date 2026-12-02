@@ -15,7 +15,10 @@ from odds_core.api_models import (
     ScoresResponse,
     parse_api_event,
 )
-from odds_core.bookmakers import ODDS_API_BOOKMAKER_KEY_MAP
+from odds_core.bookmakers import (
+    ODDS_API_BOOKMAKER_KEY_MAP,
+    require_distinct_odds_api_region_keys,
+)
 from odds_core.config import get_settings
 from odds_core.time import parse_api_datetime
 from odds_core.utils import relabel_three_way_markets
@@ -240,6 +243,8 @@ class TheOddsAPIClient:
         regions = regions or app_settings.data_collection.regions
         markets = markets or app_settings.data_collection.markets
         bookmakers = bookmakers or app_settings.data_collection.bookmakers_for(sport)
+        if not bookmakers:
+            require_distinct_odds_api_region_keys(regions)
 
         params = {
             "regions": ",".join(regions),
@@ -370,10 +375,13 @@ class TheOddsAPIClient:
             HistoricalOddsResponse with the listed games, raw data and the snapshot's own time
 
         Raises:
-            ValueError: If both or neither of ``regions`` and ``bookmakers`` are given
+            ValueError: If both or neither of ``regions`` and ``bookmakers`` are given, or two
+                regions name books by a shared key
         """
         if bool(regions) == bool(bookmakers):
             raise ValueError("give exactly one of regions or bookmakers")
+        if regions:
+            require_distinct_odds_api_region_keys(regions)
 
         params = {
             "markets": ",".join(markets),

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -93,6 +93,33 @@ BOOK_SETS: Mapping[BookSet, frozenset[str]] = MappingProxyType(
 
 # The Odds API names US BetMGM ``betmgm``, the key OddsPortal and FDUK give BetMGM UK.
 ODDS_API_KEY_ALIASES: dict[str, str] = {"betmgm": "betmgm_us"}
+
+
+# The Odds API keys its bookmaker list names in two regions, by region pair
+# (https://the-odds-api.com/sports-odds-data/bookmaker-apis.html, read 2026-12-02). A response
+# names a book by key alone, so a request for both regions of a pair cannot tell their books apart.
+ODDS_API_KEYS_SHARED_BY_REGIONS: Mapping[frozenset[str], frozenset[str]] = MappingProxyType(
+    {
+        frozenset({"uk", "eu"}): frozenset({"sport888", "betvictor", "matchbook", "williamhill"}),
+        frozenset({"us", "eu"}): frozenset({"betonlineag", "mybookieag"}),
+        frozenset({"us2", "eu"}): frozenset({"betanysports"}),
+        frozenset({"fr", "eu"}): frozenset({"betclic_fr", "pmu_fr", "unibet_fr", "winamax_fr"}),
+        frozenset({"de", "eu"}): frozenset({"tipico_de", "winamax_de"}),
+        frozenset({"se", "eu"}): frozenset({"betsson", "leovegas_se", "nordicbet", "unibet_se"}),
+    }
+)
+
+
+def require_distinct_odds_api_region_keys(regions: Iterable[str]) -> None:
+    """Raise ``ValueError`` if two of ``regions`` name books by a shared Odds API key."""
+    requested = set(regions)
+    clashes = [
+        f"{'/'.join(sorted(pair))} ({', '.join(sorted(keys))})"
+        for pair, keys in ODDS_API_KEYS_SHARED_BY_REGIONS.items()
+        if pair <= requested
+    ]
+    if clashes:
+        raise ValueError(f"Odds API regions share bookmaker keys: {'; '.join(sorted(clashes))}")
 
 
 # Odds API keys that differ from the pipeline's bookmaker keys, rewritten in its responses as
