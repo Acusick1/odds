@@ -9,7 +9,7 @@ issue: 840
 start_date: 2026-11-13
 status: active
 rule: crowded_gap
-rule_sha256: fe661d1cf8baf744c05ab7ceae08119310a3aab5cb35b6f30e83981e10a76fbe
+rule_sha256: 499450be5cc70b5bac827347690ff17f7a05781da81d3fb6e3c54de23540e224
 params:
   min_concurrent_kickoffs: 6
   threshold: 0.01

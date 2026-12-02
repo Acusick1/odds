@@ -33,7 +33,7 @@ All code gets sessions from one module-level function: `odds_core.database.async
 - Otherwise: `pool_size=DatabaseConfig.pool_size` (default 5, env `DATABASE_POOL_SIZE`) with hardcoded `max_overflow=10`, so a process opens up to `DATABASE_POOL_SIZE + 10` connections. No `pool_pre_ping` is set, so stale connections in a long-lived local process are not probed.
 - Sessions use `expire_on_commit=False`.
 
-`odds_core.config.DatabaseConfig` uses prefix `DATABASE_`: `DATABASE_URL` (required, no default) and `DATABASE_POOL_SIZE` ([Configuration](configuration.md)). It also holds the optional `AGENT_DATABASE_URL`, `WEB_DATABASE_URL`, `PROD_DATABASE_URL` and `LOCAL_DATABASE_URL` under their full names, so `.env` sets them like any other setting. Importing any `odds_core` module therefore needs `DATABASE_URL` set ([Workspace packages](workspace-packages.md#odds-core)).
+`odds_core.config.DatabaseConfig` has `env_prefix` `DATABASE_`: `DATABASE_URL` (required, no default) and `DATABASE_POOL_SIZE` ([Configuration](configuration.md)). It also holds the optional `AGENT_DATABASE_URL`, `WEB_DATABASE_URL`, `PROD_DATABASE_URL` and `LOCAL_DATABASE_URL` under their full names, so `.env` sets them like any other setting. Importing any `odds_core` module therefore needs `DATABASE_URL` set ([Workspace packages](workspace-packages.md#odds-core)).
 
 ## Environments
 

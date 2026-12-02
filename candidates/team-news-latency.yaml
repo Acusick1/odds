@@ -9,7 +9,7 @@ issue: 832
 start_date: 2026-11-13
 status: active
 rule: team_news_lag
-rule_sha256: 4e9e7aa88e24e8723acdf149329d26b2d5a0898a52c01cb2238668b436796dd2
+rule_sha256: 5caddaae4c9d69154e8a0532e88059d199069a6afc0f361d440e0e5692f79c18
 params:
   lookbacks:
     - minutes_before_decision: 15

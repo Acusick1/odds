@@ -40,6 +40,7 @@ ALLOWED_MODULES = frozenset(
         "os",
         "pathlib",
         "pydantic",
+        "pydantic.fields",
         "pydantic_settings",
         "sqlalchemy",
         "sqlalchemy.dialects.postgresql",
