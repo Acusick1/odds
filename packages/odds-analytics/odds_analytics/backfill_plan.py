@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
+from odds_core.bookmakers import require_distinct_odds_api_region_keys
 from odds_core.models import Event, EventStatus
 from odds_core.sports import SportKey
 from odds_core.vocabulary import Market
@@ -115,6 +116,7 @@ class Manifest(_Frozen):
     def _books_or_regions(self) -> Manifest:
         if bool(self.bookmakers) == bool(self.regions):
             raise ValueError("a manifest names either bookmakers or regions")
+        require_distinct_odds_api_region_keys(self.regions)
         return self
 
     @model_validator(mode="after")

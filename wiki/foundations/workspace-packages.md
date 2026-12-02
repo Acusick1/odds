@@ -108,7 +108,7 @@ Importing `odds_core.alerts` builds `odds_core.config.get_settings()` ([Read at 
 
 | Area | Modules | Page |
 |---|---|---|
-| Odds API | `odds_lambda.data_fetcher` (the API client), `odds_lambda.event_sync` (event discovery, resolved through `odds_lambda.odds_api_events`) | [Odds API client](../collection/odds-api-client.md) |
+| Odds API | `odds_lambda.data_fetcher` (the API client, which checks requested regions against `odds_core.bookmakers`), `odds_lambda.event_sync` (event discovery, resolved through `odds_lambda.odds_api_events`) | [Odds API client](../collection/odds-api-client.md) |
 | Ingestion | `odds_lambda.ingestion`, `odds_lambda.storage.validators` | [Odds API ingestion service](../collection/odds-ingestion-service.md) |
 | OddsPortal | `odds_lambda.oddsportal_common`, `odds_lambda.oddsportal_adapter`, `odds_lambda.oddsportal_client` | [OddsPortal scraper](../collection/oddsportal-scraper.md) and its [adapter](../collection/oddsportal-scraper.md#adapter) |
 | Exchange | `betfair/` | [Betfair Exchange](../collection/betfair-exchange.md) |

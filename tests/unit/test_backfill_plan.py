@@ -241,7 +241,7 @@ class TestManifest:
 
     @pytest.mark.parametrize(
         ("books", "regions", "units"),
-        [(10, (), 20), (11, (), 40), (0, ("uk",), 20), (0, ("uk", "eu"), 40)],
+        [(10, (), 20), (11, (), 40), (0, ("uk",), 20), (0, ("uk", "us"), 40)],
     )
     def test_units_per_call(self, books: int, regions: tuple[str, ...], units: int) -> None:
         data = manifest_data(bookmakers=[f"book{i}" for i in range(books)], regions=list(regions))
@@ -253,6 +253,21 @@ class TestManifest:
     def test_names_either_bookmakers_or_regions(self, books: list[str], regions: list[str]) -> None:
         with pytest.raises(ValidationError, match="either bookmakers or regions|probe requires"):
             Manifest.model_validate(manifest_data(bookmakers=books, regions=regions))
+
+    @pytest.mark.parametrize("regions", [["uk", "eu"], ["us", "eu"]])
+    def test_rejects_regions_that_share_book_keys(self, regions: list[str]) -> None:
+        data = manifest_data(bookmakers=[], regions=regions)
+        data["probe"]["required_bookmakers"] = {}
+
+        with pytest.raises(ValidationError, match="share bookmaker keys"):
+            Manifest.model_validate(data)
+
+    @pytest.mark.parametrize("regions", [["uk"], ["us"], ["uk", "us"]])
+    def test_accepts_regions_with_distinct_book_keys(self, regions: list[str]) -> None:
+        data = manifest_data(bookmakers=[], regions=regions)
+        data["probe"]["required_bookmakers"] = {}
+
+        assert Manifest.model_validate(data).regions == tuple(regions)
 
     @pytest.mark.parametrize(
         ("overrides", "message"),
