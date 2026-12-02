@@ -10,6 +10,10 @@
   --chart-1: #6e9ef0;
   --chart-2: #b48ead;
   --chart-3: #d2a8ff;
+  --family-oddsportal: #3987e5;
+  --family-betfair: #d95926;
+  --family-polymarket: #199e70;
+  --family-other: #9085e9;
   --warning: #d29922;
   --status-late: #d29922;
   --status-stale: #e5534b;
@@ -120,3 +124,10 @@ svg .spark.stale { stroke: var(--status-stale); }
 svg circle.failed { fill: var(--status-stale); stroke-width: 1; }
 svg circle.only { fill: var(--muted-foreground); stroke-width: 1; }
 table.queries code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+svg.job-load rect { stroke: var(--background); stroke-width: 1; }
+svg.job-load rect.hit { fill: transparent; stroke: none; }
+svg.job-load .hour:hover rect.hit { fill: var(--secondary); }
+.family-oddsportal { background: var(--family-oddsportal); fill: var(--family-oddsportal); }
+.family-betfair { background: var(--family-betfair); fill: var(--family-betfair); }
+.family-polymarket { background: var(--family-polymarket); fill: var(--family-polymarket); }
+.family-other { background: var(--family-other); fill: var(--family-other); }

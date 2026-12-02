@@ -8,7 +8,7 @@ from importlib import import_module
 
 import structlog
 from odds_core.config import Settings
-from odds_core.job_specs import JOB_SPECS, SportMap
+from odds_core.job_specs import JOB_SPECS, JobFamily, SportMap
 from odds_core.sports import SportKey
 
 logger = structlog.get_logger()
@@ -190,6 +190,16 @@ def places_candidate_bets(job_name: str) -> bool:
     base_name, _ = resolve_job_name(job_name)
     spec = JOB_SPECS.get(base_name)
     return spec.candidate_bets if spec else False
+
+
+def job_family(job_name: str) -> JobFamily:
+    """The family a job's runs queue in; a job not in the registry is ``OTHER``.
+
+    Accepts a compound (sport-suffixed) or base job name.
+    """
+    base_name, _ = resolve_job_name(job_name)
+    spec = JOB_SPECS.get(base_name)
+    return spec.family if spec else JobFamily.OTHER
 
 
 def is_job_enabled(job_name: str, settings: Settings) -> bool:

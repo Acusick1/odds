@@ -259,6 +259,7 @@ async def fetch_every_page(session: AsyncSession, registry_dir: Path) -> dict[st
         "/perf",
         "/fragments/queries",
         "/fragments/job-runs",
+        "/fragments/job-load",
         *(f"/c/{c.name}/{c.version}" for c in CANDIDATES),
     ]
     app = create_app(WebDatabase(engine, makers), registry_dir, settings=settings())
