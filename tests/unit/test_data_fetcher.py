@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
+from odds_core.config import Settings
 from odds_lambda import data_fetcher
 from odds_lambda.data_fetcher import TheOddsAPIClient, canonicalize_bookmaker_keys
 from tenacity import wait_none
@@ -81,8 +82,8 @@ class TestGetOddsBookmakers:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("regions", [["uk", "eu"], ["us", "eu"]])
     async def test_regions_that_share_book_keys_raise_without_bookmakers(
-        self, mock_settings, regions: list[str]
-    ):
+        self, mock_settings: Settings, regions: list[str]
+    ) -> None:
         mock_settings.data_collection.bookmakers = {"soccer_epl": []}
         client = TheOddsAPIClient(api_key="test")
         request = AsyncMock()
@@ -96,8 +97,27 @@ class TestGetOddsBookmakers:
         request.assert_not_called()
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("regions", [["uk"], ["us"], ["uk", "us"]])
+    async def test_regions_with_distinct_book_keys_are_sent_without_bookmakers(
+        self, mock_settings: Settings, regions: list[str]
+    ) -> None:
+        mock_settings.data_collection.bookmakers = {"soccer_epl": []}
+        client = TheOddsAPIClient(api_key="test")
+        request = AsyncMock(return_value=([], 10))
+
+        with (
+            patch("odds_lambda.data_fetcher.get_settings", return_value=mock_settings),
+            patch.object(client, "_make_request", request),
+        ):
+            await client.get_odds("soccer_epl", regions=regions)
+
+        assert request.call_args.kwargs["params"]["regions"] == ",".join(regions)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("regions", [["uk"], ["us"], ["uk", "us"], ["uk", "eu"]])
-    async def test_named_bookmakers_override_any_regions(self, mock_settings, regions: list[str]):
+    async def test_named_bookmakers_override_any_regions(
+        self, mock_settings: Settings, regions: list[str]
+    ) -> None:
         mock_settings.data_collection.bookmakers = {"soccer_epl": ["pinnacle"]}
         client = TheOddsAPIClient(api_key="test")
         request = AsyncMock(return_value=([], 10))
