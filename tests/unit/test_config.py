@@ -2,6 +2,8 @@
 
 import os
 import re
+from collections.abc import Mapping
+from operator import attrgetter
 from pathlib import Path
 from typing import NamedTuple
 from unittest.mock import patch
@@ -50,10 +52,9 @@ def polluted_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 class TestSettings:
     """Tests for Settings configuration."""
 
-    def test_settings_defaults(self, polluted_env_file: Path, monkeypatch: pytest.MonkeyPatch):
-        """A shell and `.env` that set alert values leave a cleared, file-less load at defaults."""
-        monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.example/shell")
-        monkeypatch.setenv("ALERT_ENABLED", "true")
+    @pytest.mark.usefixtures("polluted_env_file")
+    def test_settings_defaults(self) -> None:
+        """A `.env` that sets alert values leaves a cleared, file-less load at defaults."""
         with patch.dict(
             os.environ, {"ODDS_API_KEY": "test_key", "DATABASE_URL": DATABASE_URL}, clear=True
         ):
@@ -410,7 +411,7 @@ class EnvCase(NamedTuple):
     path: str
     raw: str
     expected: object
-    alongside: dict[str, str] = {}
+    alongside: Mapping[str, str] = {}
 
 
 ENV_VAR_MAPPING: list[EnvCase] = [
@@ -497,13 +498,6 @@ ENV_VAR_MAPPING: list[EnvCase] = [
 ]
 
 
-def _attribute(settings: Settings, path: str) -> object:
-    value: object = settings
-    for part in path.split("."):
-        value = getattr(value, part)
-    return value
-
-
 class TestEnvVarMapping:
     @pytest.mark.parametrize(
         ("env_name", "path", "raw", "expected", "alongside"),
@@ -517,7 +511,7 @@ class TestEnvVarMapping:
         path: str,
         raw: str,
         expected: object,
-        alongside: dict[str, str],
+        alongside: Mapping[str, str],
         origin: str,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
@@ -531,7 +525,7 @@ class TestEnvVarMapping:
         with patch.dict(os.environ, variables, clear=True):
             settings = Settings()
 
-        assert _attribute(settings, path) == expected
+        assert attrgetter(path)(settings) == expected
 
     def test_every_section_field_has_a_mapping_case(self) -> None:
         mapped = {case.path for case in ENV_VAR_MAPPING}
