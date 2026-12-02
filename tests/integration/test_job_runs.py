@@ -336,7 +336,7 @@ class TestHourlyLoadSection:
         assert "Hourly job load" in page and 'id="job-load"' in page
         assert 'class="unavailable"' not in fragment
         hour = next(g for g in fragment.split('<g class="hour">') if "10:00 UTC" in g)
-        assert "OddsPortal: 5.0 min" in hour and "Betfair: 1.0 min" in hour
+        assert "OddsPortal: 5.0" in hour and "Betfair: 1.0" in hour and "All: 6.0" in hour
         assert 'class="family-oddsportal"' in hour and 'class="family-betfair"' in hour
         assert 'class="family-polymarket"' not in hour
         assert "<html" not in fragment

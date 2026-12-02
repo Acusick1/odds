@@ -10,11 +10,12 @@
 {% for minutes, y in load.ticks() %}<text x="-6" y="{{ y + 3 }}" text-anchor="end">{{ minutes }}</text>{% endfor %}
 <line class="axis" x1="0" y1="{{ load_height }}" x2="{{ width }}" y2="{{ load_height }}"/>
 <line class="zero" x1="0" y1="{{ full }}" x2="{{ width }}" y2="{{ full }}"/>
-{% for x, hour, segments in load.bars() %}
-<g class="hour"><title>{{ '%02d' | format(hour.hour) }}:00 UTC{% for family, label in family_labels.items() %}
-{{ label }}: {{ '%.1f' | format(hour.busy_minutes[family]) }} min{% endfor %}</title>
+{% for bar in load.bars() %}{% set x = bar.x %}{% set hour = bar.hour %}
+<g class="hour"><title>{{ '%02d' | format(hour.hour) }}:00 UTC, busy minutes of 60{% for family, label in family_labels.items() %}
+{{ label }}: {{ '%.1f' | format(hour.busy_minutes[family]) }}{% endfor %}
+All: {{ '%.1f' | format(hour.total_minutes) }}</title>
 <rect class="hit" x="{{ x }}" y="0" width="{{ load_bar_step }}" height="{{ load_height }}"/>
-{% for s in segments %}<rect class="family-{{ s.family }}" x="{{ x + 2 }}" y="{{ s.y }}" width="{{ load_bar_width }}" height="{{ s.height }}"/>{% endfor %}
+{% for s in bar.segments %}<rect class="family-{{ s.family }}" x="{{ x + 2 }}" y="{{ s.y }}" width="{{ load_bar_width }}" height="{{ s.height }}"/>{% endfor %}
 {% if hour.hour % 3 == 0 %}<text x="{{ x + 2 + load_bar_width / 2 }}" y="{{ load_height + 13 }}" text-anchor="middle">{{ '%02d' | format(hour.hour) }}</text>{% endif %}
 </g>
 {% endfor %}

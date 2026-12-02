@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from odds_core.job_specs import JobFamily
@@ -49,6 +49,29 @@ class TestHourlyLoad:
 
         assert load[10].busy_minutes[JobFamily.ODDSPORTAL] == pytest.approx(30)
         assert load[10].total_minutes == pytest.approx(30)
+
+    def test_overlapping_runs_of_other_jobs_each_count(self) -> None:
+        load = hourly_load(
+            [
+                ("check-health", at(10), at(10, 20)),
+                ("run-candidates-epl", at(10, 10), at(10, 30)),
+            ],
+            END,
+            days=1,
+        )
+
+        assert load[10].busy_minutes[JobFamily.OTHER] == pytest.approx(40)
+
+    def test_hours_are_utc_whatever_the_runs_timezone(self) -> None:
+        plus_two = timezone(timedelta(hours=2))
+
+        load = hourly_load(
+            [("check-health", at(10).astimezone(plus_two), at(10, 6).astimezone(plus_two))],
+            END,
+            days=1,
+        )
+
+        assert load[10].busy_minutes[JobFamily.OTHER] == pytest.approx(6)
 
     def test_overlapping_runs_of_different_families_each_count(self) -> None:
         load = hourly_load(
