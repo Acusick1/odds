@@ -112,9 +112,13 @@ class TestRecordingARun:
 
         with (
             patch.object(runner, "JOB_TIMEOUT", timedelta(milliseconds=100)),
-            patch.object(runner, "get_job_timeout", return_value=timedelta(seconds=30)),
+            patch.object(
+                runner, "get_job_timeout", return_value=timedelta(seconds=30)
+            ) as get_job_timeout,
         ):
             await _run(job)
+
+        get_job_timeout.assert_called_once_with("fetch-oddsportal")
 
         [run] = await _runs(run_session)
         assert run.outcome is JobOutcome.SUCCEEDED
