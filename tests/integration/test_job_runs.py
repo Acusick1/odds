@@ -104,6 +104,25 @@ class TestRecordingARun:
         assert run.outcome is JobOutcome.TIMED_OUT
         assert run.finished_at - run.started_at >= timedelta(milliseconds=100)
 
+    async def test_a_job_with_its_own_timeout_runs_past_the_default(
+        self, run_session: AsyncSession
+    ) -> None:
+        async def job(ctx: JobContext) -> None:
+            await asyncio.sleep(0.3)
+
+        with (
+            patch.object(runner, "JOB_TIMEOUT", timedelta(milliseconds=100)),
+            patch.object(
+                runner, "get_job_timeout", return_value=timedelta(seconds=30)
+            ) as get_job_timeout,
+        ):
+            await _run(job)
+
+        get_job_timeout.assert_called_once_with("fetch-oddsportal")
+
+        [run] = await _runs(run_session)
+        assert run.outcome is JobOutcome.SUCCEEDED
+
     async def test_a_failing_record_does_not_mask_the_runs_failure(
         self, run_session: AsyncSession
     ) -> None:

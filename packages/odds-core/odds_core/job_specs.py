@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING
@@ -62,6 +63,7 @@ class JobSpec:
     sport_cadences: tuple[tuple[SportKey, Cadence], ...] = ()
     enabled: Callable[[Settings], bool] | None = None
     family: JobFamily = JobFamily.OTHER
+    timeout: timedelta | None = None
 
 
 JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
@@ -254,6 +256,8 @@ JOB_SPECS: Mapping[str, JobSpec] = MappingProxyType(
             module="odds_lambda.jobs.backup_database",
             cron="0 5 * * *",
             heartbeats=(Heartbeat("backup-database", 26, None),),
+            # A full pg_dump of the production database and its upload outgrew JOB_TIMEOUT.
+            timeout=timedelta(hours=2),
         ),
     }
 )

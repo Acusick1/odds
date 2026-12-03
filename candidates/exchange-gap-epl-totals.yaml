@@ -9,7 +9,7 @@ issue: 708
 start_date: 2026-11-14
 status: active
 rule: exchange_gap
-rule_sha256: 5e53522f7a6f0fcfe73ef66f14bfd9a83ac97d490507e22f0ee7a173e92d09ef
+rule_sha256: 9b0c43fd17773010a63168cdb95d19c7cdc92aadc26caeec54dab790f2cf9a0b
 params:
   threshold: 0.01
   minutes_before_kickoff: [60, 30]

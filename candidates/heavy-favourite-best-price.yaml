@@ -9,7 +9,7 @@ issue: 835
 start_date: 2026-11-13
 status: active
 rule: favourite_price
-rule_sha256: 1eb49a1c4636471aa2098a38c9ea62773665607e051271bd7abe39fee3d1725d
+rule_sha256: 9f0e635a547bd378676e97a76fef9b4b01f605894ebbb631aec6d8e91b1b59aa
 params:
   min_probability: 0.6
   threshold: 0.005
