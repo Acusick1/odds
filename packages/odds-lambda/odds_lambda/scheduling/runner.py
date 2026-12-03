@@ -14,7 +14,12 @@ from odds_core.job_run_models import JobOutcome, JobRun
 
 from odds_lambda.scheduling import jobs
 from odds_lambda.scheduling.backends.local import LocalSchedulerBackend
-from odds_lambda.scheduling.jobs import JobContext, get_job_cron, resolve_job_name
+from odds_lambda.scheduling.jobs import (
+    JobContext,
+    get_job_cron,
+    get_job_timeout,
+    resolve_job_name,
+)
 
 logger = structlog.get_logger()
 
@@ -139,7 +144,7 @@ async def run_scheduled_job(job_name: str, ctx: JobContext) -> None:
             LocalSchedulerBackend(dry_run=get_settings().scheduler.dry_run),
             job_name,
             run,
-            timeout=JOB_TIMEOUT,
+            timeout=get_job_timeout(base_name) or JOB_TIMEOUT,
         )
     except JobTimeoutError:
         await record(JobOutcome.TIMED_OUT)

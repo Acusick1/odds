@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, fields
+from datetime import timedelta
 from importlib import import_module
 
 import structlog
@@ -164,6 +165,11 @@ def get_job_function(job_name: str) -> Callable[[JobContext], Awaitable[None]]:
     fn = getattr(module, func_name)
     _loaded_jobs[job_name] = fn
     return fn
+
+
+def get_job_timeout(job_name: str) -> timedelta | None:
+    spec = JOB_SPECS.get(job_name)
+    return spec.timeout if spec else None
 
 
 def is_per_sport_job(job_name: str) -> bool:
