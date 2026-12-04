@@ -1,5 +1,6 @@
-"""Round 1's committed pre-registration files match the grid sections of their idea issues and
-are params their rules take.
+"""The committed pre-registration files match their idea issues and are params their rules take.
+
+Round 1's files are checked against the grid sections of their idea issues.
 
 ``tests/fixtures/preregistration_grids/<issue>.md`` holds each issue's "Pre-registered backtest
 grid" section as it stood when the files were committed. The parser reads the parameter sets
@@ -21,7 +22,7 @@ from odds_lambda.candidate_rules.registry import RULES
 from odds_lambda.candidate_rules.rules import RuleParams
 
 ROOT = Path(__file__).resolve().parents[2]
-FILES = sorted((ROOT / "candidates" / "preregistrations").glob("*.yaml"))
+ALL_FILES = sorted((ROOT / "candidates" / "preregistrations").glob("*.yaml"))
 FIXTURES = ROOT / "tests" / "fixtures" / "preregistration_grids"
 
 FOOTBALL = {
@@ -33,6 +34,7 @@ FOOTBALL = {
     "soccer_efl_champ",
 }
 SELECTION_RULE = "https://github.com/Acusick1/odds/issues/821#issuecomment-6769611091"
+FILES = [p for p in ALL_FILES if yaml.safe_load(p.read_text())["selection_rule"] == SELECTION_RULE]
 
 # The real param name each label in an issue's `label ∈ {...}` sets stands for, by issue. A rule
 # that does not exist yet takes exactly these names in its params model.
@@ -210,3 +212,157 @@ class TestPreregistrationFiles:
             for m in ("1x2", "totals")
         )
         assert one["grid"] == other["grid"]
+
+
+ROUND_TWO_RULE = "https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481"
+ROUND_TWO_FILES = [
+    p for p in ALL_FILES if yaml.safe_load(p.read_text())["selection_rule"] == ROUND_TWO_RULE
+]
+FOOTBALL_18 = FOOTBALL | {
+    "soccer_england_league1",
+    "soccer_england_league2",
+    "soccer_spl",
+    "soccer_germany_bundesliga2",
+    "soccer_italy_serie_b",
+    "soccer_spain_segunda_division",
+    "soccer_france_ligue_two",
+    "soccer_netherlands_eredivisie",
+    "soccer_belgium_first_div",
+    "soccer_portugal_primeira_liga",
+    "soccer_turkey_super_league",
+    "soccer_greece_super_league",
+}
+NBA = {"basketball_nba"}
+MLB = {"baseball_mlb"}
+BASE = {DECISION, "max_input_age_minutes"}
+
+
+# Each round-2 file's identity, pool, cell count and param names, transcribed from its idea
+# issue's "Pre-registered backtest grid" section. A rule that does not exist yet takes exactly
+# these names in its params model.
+ROUND_TWO: dict[int, tuple[str, str, str, set[str], int, set[str]]] = {
+    983: ("nba-capped-exchange-gap", "capped_gap", "h2h", NBA, 27, {"threshold", "max_gap"}),
+    984: ("nba-exchange-steam", "exchange_steam", "h2h", NBA, 12, {"min_rise", "lookbacks", "gap"}),
+    985: (
+        "nba-polymarket-lead-gap",
+        "polymarket_lead_gap",
+        "h2h",
+        NBA,
+        12,
+        {"min_lead", "threshold"},
+    ),
+    986: ("nba-back-to-back", "back_to_back_gap", "h2h", NBA, 12, {"side", "threshold"}),
+    987: (
+        "mlb-exchange-reversal",
+        "exchange_reversal",
+        "h2h",
+        MLB,
+        12,
+        {"min_fall", "lookbacks", "threshold", "min_spread"},
+    ),
+    988: (
+        "thin-market-shock-reversal",
+        "exchange_reversal",
+        "1x2",
+        FOOTBALL_18,
+        16,
+        {"min_fall", "min_spread", "threshold", "lookbacks"},
+    ),
+    989: (
+        "tight-book-exchange-gap",
+        "tight_book_gap",
+        "1x2",
+        FOOTBALL_18,
+        18,
+        {"max_overround", "max_spread", "threshold"},
+    ),
+    990: (
+        "persistent-exchange-gap",
+        "persistent_gap",
+        "1x2",
+        FOOTBALL_18,
+        12,
+        {"lookbacks", "threshold"},
+    ),
+    992: (
+        "retail-drift-without-exchange",
+        "retail_drift",
+        "1x2",
+        FOOTBALL_18,
+        16,
+        {"min_lengthening", "max_fair_fall", "min_vig_drop", "gap", "lookbacks"},
+    ),
+    993: (
+        "sibling-book-lag",
+        "sibling_lag",
+        "1x2",
+        FOOTBALL_18,
+        16,
+        {"min_ratio", "gap", "lookbacks"},
+    ),
+    994: (
+        "popular-club-generosity",
+        "popular_club",
+        "1x2",
+        FOOTBALL_18,
+        12,
+        {"top_k", "threshold", "weekend_only"},
+    ),
+    995: (
+        "public-franchise-fade-nba",
+        "public_franchise_fade",
+        "h2h",
+        NBA,
+        12,
+        {"teams", "threshold", "favourite_only"},
+    ),
+    996: (
+        "public-franchise-fade-mlb",
+        "public_franchise_fade",
+        "h2h",
+        MLB,
+        12,
+        {"teams", "threshold", "favourite_only"},
+    ),
+    997: (
+        "season-incentive-mismatch",
+        "season_incentive",
+        "1x2",
+        FOOTBALL_18,
+        12,
+        {"rounds", "threshold"},
+    ),
+}
+
+
+class TestRoundTwoPreregistrationFiles:
+    def test_every_file_belongs_to_a_round(self) -> None:
+        assert len(FILES) + len(ROUND_TWO_FILES) == len(ALL_FILES)
+
+    def test_round_two_has_one_file_per_idea(self) -> None:
+        assert {load(p).issue for p in ROUND_TWO_FILES} == set(ROUND_TWO)
+        assert len(ROUND_TWO_FILES) == len(ROUND_TWO)
+
+    @pytest.mark.parametrize("path", ROUND_TWO_FILES, ids=lambda p: p.stem)
+    def test_file_matches_its_idea(self, path: Path) -> None:
+        prereg = load(path)
+        name, rule, market, leagues, count, params = ROUND_TWO[prereg.issue]
+        assert prereg.stem == path.stem
+        assert (prereg.name, prereg.rule, prereg.market, prereg.version) == (name, rule, market, 1)
+        assert set(prereg.leagues) == leagues
+        assert prereg.books == "uk_retail"
+        cells = prereg.candidate_cells()
+        assert len(cells) == count
+        assert all(cell.keys() == params | BASE for cell in cells)
+
+    @pytest.mark.parametrize("path", ROUND_TWO_FILES, ids=lambda p: p.stem)
+    def test_every_cell_is_params_the_rule_takes(self, path: Path) -> None:
+        prereg = load(path)
+        spec = RULES.get(prereg.rule)
+        for cell in prereg.candidate_cells():
+            if spec is not None:
+                spec.params_model.model_validate(cell)
+                continue
+            RuleParams.model_validate(
+                {k: v for k, v in cell.items() if k in RuleParams.model_fields}
+            )
