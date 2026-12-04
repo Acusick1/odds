@@ -274,6 +274,19 @@ class TestBackfillExecutor:
 
         assert (result.calls_made, result.calls_skipped) == (0, 1)
 
+    async def test_a_call_serving_only_the_game_without_the_snapshot_is_made(
+        self, test_session, writer
+    ) -> None:
+        for event_id in (1, 2):
+            await add_event(test_session, make_epl_event(event_id, KICKOFF))
+        await seed_snapshot(test_session, 1, SNAPSHOT, Source.ODDS_API)
+        client = FakeClient(response("e2"))
+
+        async with executor(client, test_session) as ex:
+            result = await ex.execute([call(T0, 2)])
+
+        assert (result.calls_made, result.calls_skipped) == (1, 0)
+
     async def test_calls_when_no_served_game_has_a_requested_market(
         self, test_session, writer
     ) -> None:

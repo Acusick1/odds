@@ -10,7 +10,7 @@ from __future__ import annotations
 import bisect
 import math
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import pairwise
@@ -356,6 +356,12 @@ def plan(manifest: Manifest, games: Sequence[Game]) -> list[Call]:
         for t in times[lo:hi]:
             by_time[t].append(target)
     return [Call(t, tuple(by_time[t])) for t in times]
+
+
+def restrict_games(games: Sequence[Game], event_ids: Collection[int]) -> list[Game]:
+    """The games among ``event_ids``, in their order."""
+    wanted = set(event_ids)
+    return [game for game in games if game.event_id in wanted]
 
 
 async def load_games(session: AsyncSession, sport: str, season: Season) -> list[Game]:

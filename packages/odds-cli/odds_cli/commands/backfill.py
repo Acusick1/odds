@@ -18,6 +18,7 @@ from odds_analytics.backfill_plan import (
     Season,
     load_games,
     plan,
+    restrict_games,
 )
 from odds_analytics.exchange_totals import (
     BIG_FIVE,
@@ -56,6 +57,11 @@ def plan_backfill(
     cost: bool = typer.Option(
         False, "--cost", help="Print calls and units per season and band instead of the calls"
     ),
+    events_file: str | None = typer.Option(
+        None,
+        "--events-file",
+        help="Plan only the calls covering the event ids in this file (one per line, # comments)",
+    ),
 ) -> None:
     """
     Plan the Odds API historical calls an acquisition manifest needs, from stored FINAL events.
@@ -68,7 +74,9 @@ def plan_backfill(
     """
     manifest = Manifest.load(Path(manifest_file))
     seasons = _select_seasons(manifest, season)
-    games, balance = asyncio.run(_load_season_games(manifest, seasons))
+    games, balance = asyncio.run(
+        _load_season_games(manifest, seasons, _read_event_ids(events_file))
+    )
     if cost:
         console.print(_cost_table(manifest, games, balance))
         return
@@ -86,16 +94,45 @@ def _select_seasons(manifest: Manifest, season: list[str] | None) -> dict[str, S
     return {name: s for name, s in manifest.seasons.items() if not season or name in season}
 
 
+def _read_event_ids(path: str | None) -> set[int] | None:
+    """The event ids in ``path``, one per line with blank lines and ``#`` comments ignored,
+    or None when no file is given."""
+    if path is None:
+        return None
+    try:
+        lines = Path(path).read_text().splitlines()
+        ids = {int(line.split("#")[0]) for line in lines if line.split("#")[0].strip()}
+    except (OSError, ValueError) as e:
+        console.print(f"[red]Cannot read event ids from {path}: {e}[/red]")
+        raise typer.Exit(1) from e
+    if not ids:
+        console.print(f"[red]No event ids in {path}[/red]")
+        raise typer.Exit(1)
+    return ids
+
+
 async def _load_season_games(
-    manifest: Manifest, seasons: dict[str, Season]
+    manifest: Manifest, seasons: dict[str, Season], event_ids: set[int] | None = None
 ) -> tuple[dict[str, list[Game]], int | None]:
-    """The seasons' games, and the balance of the acquisition key (its newest recorded
-    quota), or None when no recent fetch recorded one."""
+    """The seasons' games (only those among ``event_ids`` when given), and the balance of the
+    acquisition key (its newest recorded quota), or None when no recent fetch recorded one."""
     api = get_settings().api
     async with async_session_maker() as session:
         games = {name: await load_games(session, manifest.sport, s) for name, s in seasons.items()}
         quota = (await OddsReader(session).get_latest_quota_by_key(api)).get(
             api.acquisition_key_index
+        )
+    if event_ids is not None:
+        games = {name: restrict_games(g, event_ids) for name, g in games.items()}
+        found = {game.event_id for g in games.values() for game in g}
+        if not found:
+            console.print(
+                "[red]None of the event ids is a FINAL game of the selected seasons[/red]"
+            )
+            raise typer.Exit(1)
+        console.print(
+            f"[dim]{len(found)} of {len(event_ids)} event ids are games of this manifest's "
+            "selected seasons[/dim]"
         )
     return games, quota.remaining if quota else None
 
@@ -181,6 +218,11 @@ def execute_backfill(
     pause: float = typer.Option(
         0.0, "--pause", min=0.0, help="Seconds to wait after each paid call"
     ),
+    events_file: str | None = typer.Option(
+        None,
+        "--events-file",
+        help="Plan only the calls covering the event ids in this file (one per line, # comments)",
+    ),
 ) -> None:
     """
     Make the Odds API historical calls an acquisition manifest plans and store what they return.
@@ -193,7 +235,9 @@ def execute_backfill(
     than 60 s before the planned one returned because the provider has none from it to the
     request time, is stored and recorded, and a rerun skips it. The planned step's snapshot
     stamped off the grid's phase is stored and counted. A call the API rate-limits (429) is
-    retried with backoff.
+    retried with backoff. --events-file plans only the calls covering those events, which skip
+    as usual when a served event already has the snapshot, so calls stored without a game's
+    prices (a team alias that landed late) are made again for it alone.
 
     Example:
         odds backfill execute --manifest backfills/odds-api-epl-2022-26.yaml --season 2024-25 --dry-run
@@ -210,6 +254,7 @@ def execute_backfill(
             max_consecutive_gaps,
             max_consecutive_provider_gaps,
             pause,
+            _read_event_ids(events_file),
         )
     )
 
@@ -223,10 +268,11 @@ async def _execute_backfill_async(
     max_consecutive_gaps: int,
     max_consecutive_provider_gaps: int,
     pause: float,
+    event_ids: set[int] | None,
 ) -> None:
     if not dry_run:
         _require_acquisition_key()
-    games, balance = await _load_season_games(manifest, seasons)
+    games, balance = await _load_season_games(manifest, seasons, event_ids)
     calls = [call for season_games in games.values() for call in plan(manifest, season_games)]
     if not calls:
         console.print("[red]No calls planned: no FINAL games in the selected seasons[/red]")
