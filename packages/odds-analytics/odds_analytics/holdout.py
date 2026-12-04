@@ -47,13 +47,28 @@ SELECTION_RULE_PATTERN = r"^https://github\.com/[^/\s]+/[^/\s]+/(issues|pull)/[0
 # Below this many holdout bets the gate asks only that the cell is not killed, and flags it.
 MIN_GATE_BETS = 30
 
-# Seasons run 1 August to 31 July.
+# Football seasons run 1 August to 31 July.
 FIVE_LEAGUES = (
     "soccer_efl_champ",
     "soccer_spain_la_liga",
     "soccer_italy_serie_a",
     "soccer_germany_bundesliga",
     "soccer_france_ligue_one",
+)
+# The football leagues loaded only for the Odds API backfill (ADR-0029).
+TWELVE_LEAGUES = (
+    "soccer_england_league1",
+    "soccer_england_league2",
+    "soccer_spl",
+    "soccer_germany_bundesliga2",
+    "soccer_italy_serie_b",
+    "soccer_spain_segunda_division",
+    "soccer_france_ligue_two",
+    "soccer_netherlands_eredivisie",
+    "soccer_belgium_first_div",
+    "soccer_portugal_primeira_liga",
+    "soccer_turkey_super_league",
+    "soccer_greece_super_league",
 )
 
 
@@ -73,7 +88,16 @@ class Window(BaseModel):
 
 
 def holdout_windows() -> list[Window]:
-    return [Window(sport=s, start=date(2025, 8, 1), end=date(2026, 7, 31)) for s in FIVE_LEAGUES]
+    football = [
+        Window(sport=s, start=date(2025, 8, 1), end=date(2026, 7, 31))
+        for s in (*FIVE_LEAGUES, *TWELVE_LEAGUES)
+    ]
+    return [
+        *football,
+        # The 2025-26 season of backfills/odds-api-nba-2024-26.yaml (ADR-0029).
+        Window(sport="basketball_nba", start=date(2025, 10, 21), end=date(2026, 6, 30)),
+        Window(sport="baseball_mlb", start=date(2026, 1, 1), end=date(2026, 12, 31)),
+    ]
 
 
 def windows_of(sport: str) -> list[Window]:

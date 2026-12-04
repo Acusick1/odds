@@ -211,14 +211,65 @@ class TestWindows:
             ("soccer_spain_la_liga", "2026-08-01", False),
             ("soccer_epl", "2023-01-01", False),
             ("soccer_epl", "2025-09-01", False),
+            ("soccer_netherlands_eredivisie", "2025-07-31", False),
+            ("soccer_netherlands_eredivisie", "2025-08-01", True),
+            ("soccer_greece_super_league", "2026-07-31", True),
+            ("soccer_greece_super_league", "2026-08-01", False),
+            ("basketball_nba", "2025-10-20", False),
+            ("basketball_nba", "2025-10-21", True),
+            ("basketball_nba", "2026-06-30", True),
+            ("basketball_nba", "2026-07-01", False),
+            ("basketball_nba", "2026-11-15", False),
+            ("baseball_mlb", "2025-12-31", False),
+            ("baseball_mlb", "2026-01-01", True),
+            ("baseball_mlb", "2026-12-31", True),
+            ("baseball_mlb", "2027-01-01", False),
         ],
     )
     def test_inclusive_edges_by_sport(self, sport: str, day: str, sealed: bool) -> None:
         d = date.fromisoformat(day)
         assert bool(holdout.intersecting(sport, d, d)) is sealed
 
-    def test_only_the_five_leagues_are_sealed(self) -> None:
-        assert [w.sport for w in holdout.holdout_windows()] == list(holdout.FIVE_LEAGUES)
+    def test_the_sealed_sports_are_the_seventeen_leagues_nba_and_mlb(self) -> None:
+        assert [w.sport for w in holdout.holdout_windows()] == [
+            *holdout.FIVE_LEAGUES,
+            *holdout.TWELVE_LEAGUES,
+            "basketball_nba",
+            "baseball_mlb",
+        ]
+
+    def test_every_sealed_sport_has_one_window(self) -> None:
+        sports = [w.sport for w in holdout.holdout_windows()]
+        assert len(sports) == len(set(sports))
+
+    def test_epl_has_no_window(self) -> None:
+        assert holdout.windows_of("soccer_epl") == []
+
+    @pytest.mark.parametrize(
+        ("sport", "start", "end"),
+        [
+            ("soccer_spl", date(2024, 8, 1), date(2025, 7, 31)),
+            ("basketball_nba", date(2022, 10, 18), date(2025, 6, 30)),
+            ("basketball_nba", date(2026, 7, 1), date(2026, 12, 3)),
+            ("baseball_mlb", date(2023, 1, 1), date(2025, 12, 31)),
+        ],
+    )
+    def test_development_ranges_are_clear(self, sport: str, start: date, end: date) -> None:
+        holdout.require_clear(sport, start, end)
+
+    @pytest.mark.parametrize(
+        ("sport", "start", "end"),
+        [
+            ("soccer_spl", date(2024, 8, 1), date(2025, 8, 1)),
+            ("basketball_nba", date(2025, 6, 1), date(2026, 7, 31)),
+            ("baseball_mlb", date(2025, 12, 1), date(2026, 1, 1)),
+        ],
+    )
+    def test_a_range_touching_a_new_window_is_refused(
+        self, sport: str, start: date, end: date
+    ) -> None:
+        with pytest.raises(holdout.HoldoutRefused):
+            holdout.require_clear(sport, start, end)
 
     def test_events_are_selected_by_utc_kickoff_day(self) -> None:
         session = MagicMock()

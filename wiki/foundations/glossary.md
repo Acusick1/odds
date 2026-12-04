@@ -97,7 +97,7 @@ _Avoid_: sharp benchmark, sharp book (for the reference a use reads)
 
 ### Close
 
-The fair probability at kick-off that a bet is scored against, from Betfair Exchange where it exists. Its kinds are the live close, from the Betfair feed just before kick-off; the fallback close, FDUK's last Betfair Exchange price for football or Polymarket for NBA two-way markets; and the substitute close, The Odds API's Betfair price, in EPL three-way backtests only ([retail-EV target](../modelling/clv-target.md#the-retail-ev-target)).
+The fair probability at kick-off that a bet is scored against, from Betfair Exchange where it exists. Its kinds are the live close, from the Betfair feed just before kick-off; the fallback close, FDUK's last Betfair Exchange price for football or Polymarket for NBA two-way markets; and the substitute close, The Odds API's Betfair price, in backtests of football three-way and NBA and MLB two-way markets only ([retail-EV target](../modelling/clv-target.md#the-retail-ev-target)).
 _Avoid_: closing line, closing price (for the scoring close)
 
 ### Last snapshot

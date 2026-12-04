@@ -308,7 +308,7 @@ class TestCandidatePage:
     def test_a_rule_candidate_whose_market_has_no_close_is_not_scoreable_before_any_bet(
         self, client: TestClient, data: dict[str, object]
     ) -> None:
-        mlb = rule_candidate("mlb-gap", sport="baseball_mlb", market="h2h")
+        mlb = rule_candidate("mlb-gap", sport="baseball_mlb", market="totals")
         data["registry"] = [mlb]
 
         body = client.get("/c/mlb-gap/1").text

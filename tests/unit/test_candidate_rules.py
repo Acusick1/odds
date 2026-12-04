@@ -922,7 +922,12 @@ class TestValidateCandidateRules:
         with pytest.raises(ValidationError, match="listed twice"):
             _candidate(leagues=["soccer_epl", "soccer_epl"])
 
-    def test_registration_accepts_a_league_whose_close_is_none(self) -> None:
+    def test_registration_accepts_a_league_whose_close_is_none(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            pinning, "CLOSES", {**pinning.CLOSES, ("baseball_mlb", Market.H2H): None}
+        )
         validate_candidate_rules([_candidate(leagues=["baseball_mlb"], market="h2h")])
 
     def test_registration_refuses_a_league_missing_from_closes(

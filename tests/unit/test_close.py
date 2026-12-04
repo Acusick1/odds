@@ -9,6 +9,7 @@ from itertools import count
 import pytest
 from odds_core.close import (
     CLOSES,
+    FDUK_CLOSED_LEAGUES,
     SUBSTITUTE_CLOSE_AGE,
     SUBSTITUTE_CLOSED,
     backtest_close,
@@ -214,9 +215,20 @@ class TestBacktestClose:
     def test_a_live_odds_api_fetch_is_not_the_substitute(self) -> None:
         assert _backtest(_oddsapi(3, EARLY, TimeBasis.OBSERVED)) is None
 
-    def test_only_epl_1x2_takes_the_substitute(self) -> None:
-        assert SUBSTITUTE_CLOSED == {("soccer_epl", Market.ONE_X_TWO)}
-        assert _backtest(_oddsapi(4, EARLY), sport="soccer_spain_la_liga") is None
+    @pytest.mark.parametrize("sport", FDUK_CLOSED_LEAGUES)
+    def test_every_fduk_closed_league_takes_the_substitute_on_1x2(self, sport: str) -> None:
+        close = _backtest(_oddsapi(4, EARLY), sport=sport)
+        assert close is not None and close.source is Source.ODDS_API
+
+    def test_the_substituted_markets_are_football_1x2_nba_and_mlb_h2h(self) -> None:
+        assert SUBSTITUTE_CLOSED == {
+            *((league, Market.ONE_X_TWO) for league in FDUK_CLOSED_LEAGUES),
+            ("basketball_nba", Market.H2H),
+            ("baseball_mlb", Market.H2H),
+        }
+
+    def test_football_totals_take_no_substitute(self) -> None:
+        assert ("soccer_epl", Market.TOTALS) not in SUBSTITUTE_CLOSED
 
     def test_the_live_close_never_takes_the_substitute(self) -> None:
         assert _close(_oddsapi(4, EARLY)) is None
@@ -375,6 +387,61 @@ def _two_way_fair(prices: tuple[float, float]) -> dict:
     return dict(zip(market_outcomes("h2h"), probs, strict=True))
 
 
+def _two_way_oddsapi(minutes_before: float, prices: tuple[float, float]) -> list[Quote]:
+    entry = {
+        "key": "betfair_exchange",
+        "markets": [
+            {
+                "key": "h2h",
+                "outcomes": [
+                    {"name": name, "price_decimal": price}
+                    for name, price in zip(
+                        (NBA_EVENT.home_team, NBA_EVENT.away_team), prices, strict=True
+                    )
+                ],
+            }
+        ],
+    }
+    quoted = make_quotes(
+        NBA_EVENT, next(_ids), KICKOFF - timedelta(minutes=minutes_before), [entry], None
+    )
+    return [replace(q, time_basis=TimeBasis.SOURCE_STAMPED) for q in quoted]
+
+
+def _two_way_backtest(*snapshots: list[Quote], sport: str) -> ExchangePrice | None:
+    return backtest_close([q for s in snapshots for q in s], KICKOFF, sport, "h2h")
+
+
+class TestTwoWayBacktestClose:
+    @pytest.mark.parametrize("sport", ["basketball_nba", "baseball_mlb"])
+    def test_the_substitute_closes_where_no_close_exists(self, sport: str) -> None:
+        close = _two_way_backtest(_two_way_oddsapi(4, BETFAIR_NBA), sport=sport)
+        assert close is not None
+        assert (close.source, close.time_basis) == (Source.ODDS_API, TimeBasis.SOURCE_STAMPED)
+        assert close.fair == pytest.approx(_two_way_fair(BETFAIR_NBA))
+
+    @pytest.mark.parametrize("sport", ["basketball_nba", "baseball_mlb"])
+    def test_live_betfair_comes_before_the_substitute(self, sport: str) -> None:
+        close = _two_way_backtest(
+            _nba_betfair(5, (1.9, 2.0)), _two_way_oddsapi(4, BETFAIR_NBA), sport=sport
+        )
+        assert close is not None and close.source is Source.BETFAIR
+
+    def test_polymarket_comes_before_the_substitute_for_nba(self) -> None:
+        close = _two_way_backtest(
+            _polymarket(2, POLYMARKET_NBA), _two_way_oddsapi(4, BETFAIR_NBA), sport="basketball_nba"
+        )
+        assert close is not None and close.source is Source.POLYMARKET
+
+    @pytest.mark.parametrize("sport", ["basketball_nba", "baseball_mlb"])
+    def test_the_live_close_never_takes_the_substitute(self, sport: str) -> None:
+        quoted = _two_way_oddsapi(4, BETFAIR_NBA)
+        assert event_close(quoted, KICKOFF, sport, "h2h") is None
+
+    def test_mlb_totals_take_no_substitute(self) -> None:
+        assert ("baseball_mlb", Market.TOTALS) not in SUBSTITUTE_CLOSED
+
+
 class TestNbaClose:
     def test_a_live_betfair_price_in_the_window_is_the_close(self) -> None:
         close = _nba_close(_nba_betfair(5, BETFAIR_NBA), _polymarket(1, POLYMARKET_NBA))
@@ -433,16 +500,23 @@ class TestCloseDefinedPerSport:
         assert close_spec("soccer_epl", "totals") is not None
         assert close_spec("basketball_nba", "h2h") is not None
 
-    @pytest.mark.parametrize(
-        "sport",
-        [
-            "soccer_efl_champ",
-            "soccer_spain_la_liga",
-            "soccer_italy_serie_a",
-            "soccer_germany_bundesliga",
-            "soccer_france_ligue_one",
-        ],
-    )
+    def test_the_backfill_only_football_leagues_are_fduk_closed(self) -> None:
+        assert {
+            "soccer_england_league1",
+            "soccer_england_league2",
+            "soccer_spl",
+            "soccer_germany_bundesliga2",
+            "soccer_italy_serie_b",
+            "soccer_spain_segunda_division",
+            "soccer_france_ligue_two",
+            "soccer_netherlands_eredivisie",
+            "soccer_belgium_first_div",
+            "soccer_portugal_primeira_liga",
+            "soccer_turkey_super_league",
+            "soccer_greece_super_league",
+        } < set(FDUK_CLOSED_LEAGUES)
+
+    @pytest.mark.parametrize("sport", FDUK_CLOSED_LEAGUES)
     def test_fduk_leagues_close_the_three_way_and_totals_by_fduk(self, sport: str) -> None:
         for market in ("1x2", "totals"):
             spec = close_spec(sport, market)
@@ -450,11 +524,18 @@ class TestCloseDefinedPerSport:
         assert close_spec(sport, "h2h") is None
         assert close_grace(sport, "1x2") == timedelta(days=7)
 
-    def test_mlb_h2h_has_no_close(self) -> None:
-        mlb = make_nba_event(3, KICKOFF, sport_key="baseball_mlb")
-        quoted = _nba_betfair(5, BETFAIR_NBA)
-        assert close_spec("baseball_mlb", "h2h") is None
-        assert event_close(quoted, KICKOFF, mlb.sport_key, "h2h") is None
+    def test_mlb_h2h_closes_at_the_live_betfair_price_alone(self) -> None:
+        spec = close_spec("baseball_mlb", "h2h")
+        assert spec is not None and spec.fallback is None
+        close = event_close(_nba_betfair(5, BETFAIR_NBA), KICKOFF, "baseball_mlb", "h2h")
+        assert close is not None and close.source is Source.BETFAIR
+        assert close.fair == pytest.approx(_two_way_fair(BETFAIR_NBA))
+
+    def test_mlb_h2h_has_no_close_outside_the_live_window(self) -> None:
+        assert event_close(_nba_betfair(45, BETFAIR_NBA), KICKOFF, "baseball_mlb", "h2h") is None
+
+    def test_mlb_totals_has_no_close(self) -> None:
+        assert close_spec("baseball_mlb", "totals") is None
 
     def test_nba_has_no_spreads_or_totals_close(self) -> None:
         assert close_spec("basketball_nba", "totals") is None

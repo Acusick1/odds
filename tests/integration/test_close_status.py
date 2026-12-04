@@ -175,7 +175,7 @@ class TestCloseStatus:
             pglite_async_session, make_nba_event(3, KICKOFF, sport_key="baseball_mlb")
         )
 
-        assert await status_of(pglite_async_session, event, "h2h", AFTER_GRACE) == (
+        assert await status_of(pglite_async_session, event, "totals", AFTER_GRACE) == (
             CloseKind.UNSUPPORTED,
             None,
         )

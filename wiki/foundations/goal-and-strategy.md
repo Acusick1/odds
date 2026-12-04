@@ -44,9 +44,10 @@ The repo also holds:
 ## How a candidate is judged
 
 - **Development data generates and kills ideas, and never promotes one.** The EPL 2024–26 development data has been examined many times ([price-only runs](../evaluation/exp-epl-retail-ev-price-only.md)). Choosing the best of many ideas on data already seen finds edges that are not there `(inferred)`.
+- **Replicating a registered candidate on development data its screen never saw is for information only.** Round 1's survivors replayed on the five leagues' 2022-24 or the twelve backfill-only leagues' 2024-25 are reported and never kill a registered candidate; its forward test decides it ([ADR-0029](../../docs/adr/0029-seal-the-twelve-leagues-nba-and-mlb.md)).
 - **A candidate is judged on its forward test.** Any number of candidates run in parallel, and none waits on another.
 - **A candidate may pool several leagues into one verdict.** It lists the leagues it bets in (`leagues`), and its bets in all of them form one series in placement order, judged by the rules below as if from one league. A per-league breakdown is reported beside the verdict for information and never changes it. Adding or dropping a league is a new version, and every listed league must have a close for the candidate's market at registration ([ADR-0022](../../docs/adr/0022-pooled-league-candidates.md)).
-- **The score is [retail EV](glossary.md#retail-ev):** `p_close × decimal_odds − 1`, with the [close](glossary.md#close) as computed for the [retail-EV target](../modelling/clv-target.md#the-retail-ev-target) (`odds_core.close.event_close`, over the stored Betfair Exchange prices; [ADR-0012](../../docs/adr/0012-retail-ev-against-betfair-exchange-close.md), [ADR-0019](../../docs/adr/0019-nba-h2h-close-betfair-with-polymarket-fallback.md)). MLB has none. No other sharp price scores a candidate ([sharp references](../modelling/sharp-benchmark.md#which-reference-is-used-for-what)).
+- **The score is [retail EV](glossary.md#retail-ev):** `p_close × decimal_odds − 1`, with the [close](glossary.md#close) as computed for the [retail-EV target](../modelling/clv-target.md#the-retail-ev-target) (`odds_core.close.event_close`, over the stored Betfair Exchange prices; [ADR-0012](../../docs/adr/0012-retail-ev-against-betfair-exchange-close.md), [ADR-0019](../../docs/adr/0019-nba-h2h-close-betfair-with-polymarket-fallback.md), [ADR-0028](../../docs/adr/0028-substitute-close-for-every-league-backtest.md)). MLB `h2h` closes at the live Betfair price alone, and MLB totals have no close. No other sharp price scores a candidate ([sharp references](../modelling/sharp-benchmark.md#which-reference-is-used-for-what)).
 - **Retail EV beats realised P&L as the score because of variance** `(inferred)`. A bet's P&L is a win or a loss of the whole stake, while its retail EV varies only with how far the price moves before kick-off, so EV shows an edge in far fewer bets.
 - **The verdict scores the price taken, as if the bet filled at decision time.** A bet placed by hand some minutes later may find the price shorter or gone, so the EV of the same bets at their book's price 5 and 10 minutes later, and the share not offered then, are reported beside the verdict and never change it ([delayed fill](../evaluation/candidate-registry.md#odds-candidates-report), [#896](https://github.com/Acusick1/odds/issues/896)).
 - **P&L is reported beside retail EV.** Positive EV with P&L below it by more than variance explains means the close is the wrong benchmark for that market `(inferred)`.
@@ -71,7 +72,7 @@ The workflow for a rule candidate exists end to end, from idea to verdict ([From
 Missing:
 
 - The stake-capacity gate, which has no rule until a candidate is promoted.
-- A close for MLB: until it exists, no rule candidate can register in MLB, and an MLB agent's bets are reported on P&L only.
+- Live collection of the twelve backfill-only football leagues ([#959](https://github.com/Acusick1/odds/issues/959)): they have a close, but a candidate registered there places no bets until their retail prices are collected live.
 
 ## Related
 
