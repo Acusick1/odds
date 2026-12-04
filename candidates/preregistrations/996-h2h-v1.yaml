@@ -1,0 +1,15 @@
+issue: 996
+name: public-franchise-fade-mlb
+version: 1
+rule: public_franchise_fade
+market: h2h
+leagues:
+  - baseball_mlb
+books: uk_retail
+grid:
+  teams: [["New York Yankees", "Los Angeles Dodgers", "Boston Red Sox"], ["New York Yankees", "Los Angeles Dodgers", "Boston Red Sox", "Chicago Cubs", "New York Mets", "Atlanta Braves"]]
+  threshold: [-0.01, 0, 0.01]
+  favourite_only: [false, true]
+  minutes_before_kickoff: [[60, 30]]
+  max_input_age_minutes: [10]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481
