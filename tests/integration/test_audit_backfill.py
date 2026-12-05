@@ -1,0 +1,93 @@
+"""The backfill audit's database reads against stored Odds API payloads."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from odds_core.models import Event, EventExternalId, OddsSnapshot, SnapshotPayload
+from odds_core.vocabulary import Market, Source, TimeBasis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from scripts import audit_backfill as audit
+from tests.test_helpers import make_epl_event
+
+KICKOFF = datetime(2026, 10, 3, 14, 0, tzinfo=UTC)
+SNAPSHOT_TIME = datetime(2026, 10, 3, 12, 55, tzinfo=UTC)
+
+
+def listing(external_id: str, home: str, away: str) -> dict[str, Any]:
+    return {
+        "id": external_id,
+        "home_team": home,
+        "away_team": away,
+        "commence_time": "2026-10-03T14:00:00Z",
+    }
+
+
+async def store_payload(
+    session: AsyncSession, event: Event, market: Market, payload: dict[str, Any] | list[Any]
+) -> None:
+    row = SnapshotPayload(payload=payload)
+    session.add(row)
+    await session.flush()
+    session.add(
+        OddsSnapshot(
+            event_id=event.id,
+            snapshot_time=SNAPSHOT_TIME,
+            source=Source.ODDS_API,
+            market=market,
+            time_basis=TimeBasis.SOURCE_STAMPED,
+            payload_id=row.id,
+        )
+    )
+    await session.flush()
+
+
+class TestLoadUnmatchedListings:
+    @pytest.fixture
+    async def event(self, pglite_async_session: AsyncSession) -> Event:
+        event = make_epl_event(1, KICKOFF)
+        pglite_async_session.add(event)
+        await pglite_async_session.flush()
+        pglite_async_session.add(
+            EventExternalId(source=Source.ODDS_API, external_id="api1", event_id=1)
+        )
+        await pglite_async_session.flush()
+        return event
+
+    async def test_a_listing_that_attached_to_no_event_is_reported(
+        self, pglite_async_session: AsyncSession, event: Event
+    ) -> None:
+        await store_payload(
+            pglite_async_session,
+            event,
+            Market.ONE_X_TWO,
+            [listing("api1", "Arsenal", "Chelsea"), listing("api2", "Fulham", "Everton")],
+        )
+
+        rows = await audit.load_unmatched_listings(pglite_async_session, [1], Market.ONE_X_TWO)
+
+        assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]
+
+    async def test_object_payloads_of_other_markets_are_not_read(
+        self, pglite_async_session: AsyncSession, event: Event
+    ) -> None:
+        """Exchange totals store a single event object, which has no elements to list."""
+        await store_payload(
+            pglite_async_session,
+            event,
+            Market.ONE_X_TWO,
+            [listing("api1", "Arsenal", "Chelsea"), listing("api2", "Fulham", "Everton")],
+        )
+        await store_payload(
+            pglite_async_session,
+            event,
+            Market.TOTALS,
+            {"timestamp": "2026-10-03T12:55:38Z", "data": listing("api1", "Arsenal", "Chelsea")},
+        )
+
+        rows = await audit.load_unmatched_listings(pglite_async_session, [1], Market.ONE_X_TWO)
+
+        assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]

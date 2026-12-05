@@ -334,16 +334,17 @@ async def load_other_markets(
 
 
 async def load_unmatched_listings(
-    session: AsyncSession, event_ids: Sequence[int]
+    session: AsyncSession, event_ids: Sequence[int], market: Market
 ) -> list[tuple[str, str, str, int]]:
-    """Games listed in the stored responses of the events that attached to no event in that
-    response: home, away, listed kick-off and the number of responses listing it. A response
-    that attached nothing is not stored, so it is not seen here."""
+    """Games listed in the stored responses of the events' ``market`` snapshots that attached to
+    no event in that response: home, away, listed kick-off and the number of responses listing
+    it. A response that attached nothing is not stored, so it is not seen here. Other markets'
+    payloads are not read: exchange totals store one event object, not a list of games."""
     rows = await session.execute(
         text(
             "WITH p AS (SELECT DISTINCT payload_id FROM odds_snapshots "
             "WHERE event_id = ANY(:ids) AND source = :source AND time_basis = :basis "
-            "AND payload_id IS NOT NULL) "
+            "AND market = :market AND payload_id IS NOT NULL) "
             "SELECT x->>'home_team', x->>'away_team', x->>'commence_time', count(*) "
             "FROM p JOIN snapshot_payloads sp ON sp.id = p.payload_id "
             "CROSS JOIN LATERAL jsonb_array_elements(sp.payload) x "
@@ -356,6 +357,7 @@ async def load_unmatched_listings(
             "ids": list(event_ids),
             "source": Source.ODDS_API.value,
             "basis": TimeBasis.SOURCE_STAMPED.value,
+            "market": market.value,
         },
     )
     return [(h, a, k, int(n)) for h, a, k, n in rows.all()]
@@ -486,7 +488,7 @@ async def audit_season(
     # Games.
     with_snaps = [f for f in games if f.before_kickoff()]
     missed = [f for f in games if not f.before_kickoff()]
-    unmatched = await load_unmatched_listings(session, ids)
+    unmatched = await load_unmatched_listings(session, ids, market)
     out.append(
         f"### Games, {name}\n\n{len(games)} FINAL games; {len(with_snaps)} with a stored "
         f"`{market}` snapshot at or before kick-off; {len(missed)} without."
