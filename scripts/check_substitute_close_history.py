@@ -9,7 +9,7 @@ the 95% bootstrap CI of (sample mean dp - baseline mean dp) lies wholly outside 
 sample sd exceeds 1.5x the baseline sd; it is untestable with fewer than 20 sample games.
 
 With ``--sample-events N --seed S --out F``, writes instead a seeded uniform sample of N FINAL
-event ids of one league's sample period for ``odds backfill execute --events-file``. Spends no
+event ids of one league's sample period, one per line, the events file of issue 973. Spends no
 Odds API units.
 """
 
@@ -314,6 +314,8 @@ def main() -> None:
         args.out is None or args.sport is None or len(args.sport) != 1
     ):
         parser.error("--sample-events needs one --sport and --out")
+    if args.sample_events is not None and args.json is not None:
+        parser.error("--sample-events writes no report, so takes no --json")
     args.sport = args.sport or list(FOOTBALL_LEAGUES)
 
     result = asyncio.run(run(args))
