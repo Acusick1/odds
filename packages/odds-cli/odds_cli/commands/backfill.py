@@ -19,6 +19,19 @@ from odds_analytics.backfill_plan import (
     load_games,
     plan,
 )
+from odds_analytics.exchange_totals import (
+    BIG_FIVE,
+    DEFAULT_LEADS_MINUTES,
+    EXCHANGE_BOOK,
+    FIRST_SNAPSHOT,
+    MARKET_KEYS,
+    MAX_UNITS_PER_CALL,
+    ExchangeTotalsRunner,
+    TotalsResult,
+    TotalsStopped,
+    plan_calls,
+)
+from odds_analytics.exchange_totals import load_games as load_totals_games
 from odds_core.backfill_models import OddsApiSnapshotGap
 from odds_core.config import get_settings
 from odds_core.database import async_session_maker
@@ -636,3 +649,91 @@ async def _backfill_scores_async(start_date_str: str, end_date_str: str, dry_run
             "\n[dim]Tip: Run 'odds nba-stats fetch --all' to populate game log data[/dim]"
         )
     console.print()
+
+
+_LEAD_HELP = (
+    "Minutes before kick-off to snapshot (repeatable; replaces the defaults; bought in the "
+    f"order given; default {', '.join(str(m) for m in DEFAULT_LEADS_MINUTES)})"
+)
+
+
+@app.command("exchange-totals")
+def exchange_totals(
+    sport: list[str] | None = typer.Option(  # noqa: B008 — typer option idiom
+        None, "--sport", help="League to buy (repeatable; default the big five)"
+    ),
+    lead: list[int] | None = typer.Option(  # noqa: B008 — typer option idiom
+        None, "--lead", min=1, help=_LEAD_HELP
+    ),
+    start: datetime = typer.Option(  # noqa: B008 — typer option idiom
+        FIRST_SNAPSHOT, "--start", help="Earliest snapshot, and earliest kick-off bought"
+    ),
+    until: datetime | None = typer.Option(  # noqa: B008 — typer option idiom
+        None, "--until", help="Latest snapshot (default now); games kick off before the next day"
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Cost the plan without any call"),
+    max_units: int | None = typer.Option(
+        None, "--max-units", help="Stop before a call that could take the run past this many units"
+    ),
+    max_consecutive_empty: int = typer.Option(
+        10, "--max-consecutive-empty", min=1, help="Stop after this many empty responses in a row"
+    ),
+    pause: float = typer.Option(0.0, "--pause", min=0.0, help="Seconds to wait after each call"),
+) -> None:
+    """
+    Buy Betfair Exchange totals at every line, back and lay, from the Odds API's historical
+    event-odds endpoint, and store them as Odds API totals snapshots.
+
+    One call per FINAL game and lead, at most 20 units, on the acquisition key
+    (ODDS_API_ACQUISITION_KEY_INDEX, required unless --dry-run). A call whose game already
+    holds an exchange totals snapshot at its time is skipped, so a rerun resumes.
+
+    Example:
+        odds backfill exchange-totals --dry-run
+    """
+    sports = list(sport or BIG_FIVE)
+    leads = tuple(lead or DEFAULT_LEADS_MINUTES)
+    start = start if start.tzinfo else start.replace(tzinfo=UTC)
+    end = until or datetime.now(UTC)
+    end = end if end.tzinfo else end.replace(tzinfo=UTC)
+    if not dry_run:
+        _require_acquisition_key()
+
+    async def run() -> None:
+        games = await load_totals_games(sports, start, end + timedelta(days=1))
+        calls = plan_calls(games, leads, first=start, until=end)
+        console.print(
+            f"[bold]Games:[/bold] {len(games):,}  [bold]Leads:[/bold] {len(leads)}  "
+            f"[bold]Calls:[/bold] {len(calls):,}, "
+            f"at most {len(calls) * MAX_UNITS_PER_CALL:,} units"
+        )
+        console.print(f"[bold]Markets:[/bold] {', '.join(MARKET_KEYS)} for {EXCHANGE_BOOK}")
+        async with ExchangeTotalsRunner(
+            dry_run=dry_run,
+            max_units=max_units,
+            max_consecutive_empty=max_consecutive_empty,
+            pause_seconds=pause,
+        ) as runner:
+            try:
+                result = await runner.run(calls, report=console.print)
+            except TotalsStopped as stop:
+                console.print(f"[red]Stopped: {stop}[/red]")
+                _print_totals_result(stop.result, dry_run)
+                raise typer.Exit(1) from stop
+        _print_totals_result(result, dry_run)
+
+    asyncio.run(run())
+
+
+def _print_totals_result(result: TotalsResult, dry_run: bool) -> None:
+    if dry_run:
+        console.print(
+            f"already stored {result.calls_skipped:,}; would make {result.would_fetch:,} "
+            f"calls, at most {result.would_fetch * MAX_UNITS_PER_CALL:,} units"
+        )
+        return
+    console.print(
+        f"made {result.calls_made:,}, skipped {result.calls_skipped:,}, "
+        f"no data {result.no_data:,}, snapshots stored {result.snapshots_stored:,}, "
+        f"units {result.units_used:,}, quota {result.quota_remaining}"
+    )

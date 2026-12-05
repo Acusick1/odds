@@ -10,6 +10,7 @@ import aiohttp
 import structlog
 from odds_core.api_models import (
     EventsResponse,
+    HistoricalEventOddsResponse,
     HistoricalOddsResponse,
     OddsResponse,
     ScoresResponse,
@@ -429,6 +430,47 @@ class TheOddsAPIClient:
             units_used=self._units_used,
             previous_snapshot_time=_optional_datetime(data.get("previous_timestamp")),
             next_snapshot_time=_optional_datetime(data.get("next_timestamp")),
+        )
+
+    async def get_historical_event_odds(
+        self,
+        sport: str,
+        event_id: str,
+        date: str,
+        markets: list[str],
+        bookmakers: list[str],
+    ) -> HistoricalEventOddsResponse:
+        """
+        Fetch one event's latest historical snapshot at or before ``date``, for any market the
+        provider lists for it (``historical/sports/{sport}/events/{event_id}/odds``). The call
+        bills 10 units per market returned per region. Prices are American, as the writer reads
+        an Odds API ``price``; the body is otherwise returned as received, no market or book key
+        rewritten.
+
+        Args:
+            sport: Sport key
+            event_id: The Odds API's id for the event
+            date: ISO date string (e.g., '2026-10-15T12:00:00Z')
+            markets: Market keys to request, which the response omits when the books have none
+            bookmakers: Bookmakers to request
+        """
+        params = {
+            "markets": ",".join(markets),
+            "oddsFormat": "american",
+            "date": date,
+            "bookmakers": ",".join(bookmakers),
+        }
+        data, response_time = await self._make_request(
+            f"historical/sports/{sport}/events/{event_id}/odds", sport, params=params
+        )
+        if not isinstance(data, dict):
+            raise ValueError(f"historical event odds response is not an object: {type(data)}")
+        return HistoricalEventOddsResponse(
+            body=data,
+            response_time_ms=response_time,
+            quota_remaining=self._quota_remaining,
+            quota_used=self._quota_used,
+            units_used=self._units_used,
         )
 
     async def get_historical_events(

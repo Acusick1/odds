@@ -496,6 +496,47 @@ class TestOddsApi:
             ("betfair_exchange", Side.LAY),
         }
 
+    def test_exchange_alternate_totals_become_back_and_lay_rows_of_the_totals_snapshot(
+        self,
+    ) -> None:
+        raw = {
+            "bookmakers": [
+                {
+                    "key": "betfair_ex_uk",
+                    "markets": [
+                        {
+                            "key": "alternate_totals",
+                            "outcomes": [
+                                {"name": "Over", "price": -400, "point": 1.5},
+                                {"name": "Under", "price": 360, "point": 1.5},
+                                {"name": "Over", "price": 102, "point": 2.5},
+                            ],
+                        },
+                        {
+                            "key": "alternate_totals_lay",
+                            "outcomes": [
+                                {"name": "Over", "price": -250, "point": 1.5},
+                                {"name": "Under", "price": 106, "point": 2.5},
+                            ],
+                        },
+                    ],
+                }
+            ]
+        }
+
+        expanded = _expand(raw, Source.ODDS_API)
+
+        [totals] = expanded.markets
+        assert totals.market is Market.TOTALS
+        assert _rows(totals) == {
+            ("betfair_exchange", "over", Decimal("1.5"), "back", Decimal("1.25")),
+            ("betfair_exchange", "under", Decimal("1.5"), "back", Decimal("4.6")),
+            ("betfair_exchange", "over", Decimal("2.5"), "back", Decimal("2.02")),
+            ("betfair_exchange", "over", Decimal("1.5"), "lay", Decimal("1.4")),
+            ("betfair_exchange", "under", Decimal("2.5"), "lay", Decimal("2.06")),
+        }
+        assert expanded.issues == ()
+
     def test_unknown_market_is_logged(self) -> None:
         raw = {"bookmakers": [{"key": "fanduel", "markets": [{"key": "outrights"}]}]}
 

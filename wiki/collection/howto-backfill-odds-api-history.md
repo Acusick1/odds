@@ -63,6 +63,19 @@ Costs a historical purchase before it is bought, buys it, audits what it stored,
    - Each call logs its real cost, and the run ends with the key's remaining quota. Backfill calls record no quota in `fetch_logs`, so `odds status quota` does not show their spend.
    - The summary's dropped games are distinct games the calls listed but no stored event took ([historical games](../storage/event-matching.md#historical-odds-api-games)); an `id_refused` drop names a second event holding the game's Odds API id.
 
+## Buy the exchange's totals
+
+The exchange's totals at every line are not manifest markets; `odds backfill exchange-totals` buys them per game and stores them in the database ([what it requests and bills](odds-api-backfill.md#exchange-totals)).
+
+1. Cost it. `--dry-run` reads only the database and spends nothing; it prints the plan's upper bound (calls × 20 units) and what is not yet stored.
+   ```bash
+   uv run odds backfill exchange-totals --dry-run
+   ```
+2. Buy it, capped at the dry run's bound. A rerun resumes, skipping calls already stored.
+   ```bash
+   uv run odds backfill exchange-totals --max-units <bound>
+   ```
+
 ## Audit a finished manifest
 
 1. Print the manifest's audit, by season, and commit it beside the manifest as `backfills/<manifest stem>.audit.md`.

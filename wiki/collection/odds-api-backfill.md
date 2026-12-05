@@ -50,6 +50,9 @@ sources:
   - odds_analytics.backfill_executor.BackfillExecutor.probe
   - odds_analytics.backfill_executor.BackfillStopped
   - odds_lambda.data_fetcher.TheOddsAPIClient.get_historical_odds
+  - odds_lambda.data_fetcher.TheOddsAPIClient.get_historical_event_odds
+  - odds_cli.commands.backfill.exchange_totals
+  - odds_analytics.exchange_totals
   - odds_analytics.backfill_executor.RATE_LIMIT_ATTEMPTS
   - odds_core.backfill_models.OddsApiSnapshotGap
 mentions:
@@ -114,6 +117,14 @@ A call costs `odds_analytics.backfill_plan.Manifest.units_per_call`: 10 units pe
 - `odds backfill execute --manifest M [--season S ...] [--dry-run] [--no-skip-existing] [--max-units N] [--max-consecutive-gaps N] [--max-consecutive-provider-gaps N] [--pause S]` plans each selected season and runs the calls with `odds_analytics.backfill_executor.BackfillExecutor` (`odds_cli.commands.backfill.execute_backfill`), which stores prices only on events already in the database. It prints the call count, the units that many calls cost (`odds_analytics.backfill_plan.Manifest.units_per_call` each) and the acquisition key's balance (or that it is unknown), asks for confirmation unless `--dry-run`, exits with an error before the prompt when the acquisition key is not set (a dry run needs no key), shows a progress bar and ends with a summary table. A run stopped by a guard prints the reason and the summary so far and exits non-zero. See [the executor](#executing-calls).
 - `odds backfill scores --start D --end D [--dry-run]` fills missing scores from `nba_team_game_logs`, and sets FINAL ([event-status-lifecycle](event-status-lifecycle.md)). Home/away comes from the matchup string (`vs.` home, `@` away). The game logs come from `odds nba-stats fetch` ([nba-injuries-and-stats](nba-injuries-and-stats.md)).
 - `odds backfill status` prints counts of events with snapshots and the earliest/latest snapshot time, then every recorded [provider gap](#provider-gaps) with its league, market, planned, returned and next snapshot. It counts all `odds_snapshots`, not only backfilled ones.
+
+## Exchange totals
+
+Betfair Exchange (`betfair_ex_uk`) quotes totals at every line, as `alternate_totals` and its lay side `alternate_totals_lay`, only from 2026-08-25 (the earliest probed snapshot with them is 2026-08-25T13:55Z; 2026-08-22 had none), only for the big five leagues (the Championship's exchange quotes none), and only on the event endpoint `historical/sports/{sport}/events/{id}/odds` (`odds_lambda.data_fetcher.TheOddsAPIClient.get_historical_event_odds`). A lay market is returned only when named. A call bills 10 units per market returned, so one naming both keys bills at most 20 (`odds_analytics.exchange_totals.MAX_UNITS_PER_CALL`) ([billing](odds-api-facts.md)).
+
+`odds backfill exchange-totals` (`odds_cli.commands.backfill.exchange_totals`, `odds_analytics.exchange_totals`) buys them for every FINAL stored event of `odds_analytics.exchange_totals.BIG_FIVE` that has an Odds API id, one call per game and lead before kick-off, at the lead's time exactly, so the API returns the latest snapshot at or before it. The default leads are 60, 30, 5, 120, 360, 40, 50 and 1440 minutes, in the order a capped run buys them (`odds_analytics.exchange_totals.DEFAULT_LEADS_MINUTES`); `--lead` (repeatable) replaces them, and `--start` and `--until` bound the call times. `--dry-run` reads only the database: it prints the games, leads and calls, the plan's upper bound of 20 units a call, and how many calls are not yet stored.
+
+Each response is stored through the writer at its own `timestamp`, as a `source_stamped` Odds API snapshot: `alternate_totals` gives the totals snapshot's `back` rows and `alternate_totals_lay` its `lay` rows, each outcome's `point` as the line ([writing price rows](../storage/price-tables.md#writing-price-rows)), and the response itself is the snapshot's payload. Nothing is written outside the database. A response holding neither market stores nothing. A call is skipped when its game already holds an Odds API totals snapshot with an exchange price in the five minutes up to the call's time (`odds_analytics.exchange_totals.SNAPSHOT_STEP`), which makes a run resumable; a call answered by an older snapshot, at a provider gap, is bought again on a rerun. A 404 or 422 counts as no data and the run goes on; any other error stops it. A run also stops before a call that could pass `--max-units`, after a response stamped later than its call's time (once stored), and after `--max-consecutive-empty` responses holding neither market. It spends the acquisition key like `odds backfill execute`.
 
 ## Probing a manifest
 
