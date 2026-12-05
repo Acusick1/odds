@@ -1,0 +1,22 @@
+# Odds API backfill of soccer_epl 2021-22 and 2022-23 to the 5-minute grid's start (#859).
+sport: soccer_epl
+seasons:
+  "2021-22": {start: 2021-07-01T00:00:00Z, end: 2022-07-01T00:00:00Z}
+  "2022-23-early": {start: 2022-07-01T00:00:00Z, end: 2022-09-18T12:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 10}
+  - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
+  - {min_lead_minutes: 1441, max_lead_minutes: 10080, max_input_age_minutes: 360}
+# 10-minute snapshots at 5, 15, 25 minutes past the hour from 2020-06-06, then 5-minute ones
+# about 38 s past each 5-minute mark from 2022-09-18T08:15:38Z (probed 2026-12-03, #859).
+snapshot_grid:
+  - {start: 2020-06-06T10:05:00Z, step_minutes: 10}
+  - {start: 2022-09-18T08:15:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2021-10-16T13:55:00Z
+  min_game_lead_hours: 174
+  required_bookmakers:
+    h2h: [betfair_ex_uk]

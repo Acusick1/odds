@@ -1,0 +1,18 @@
+# Odds API top-up of soccer_germany_bundesliga 2026-27 from 2026-11-30 to the run day (#859).
+sport: soccer_germany_bundesliga
+seasons:
+  "2026-27-topup": {start: 2026-11-30T00:00:00Z, end: 2026-12-10T00:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
+  - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
+  - {min_lead_minutes: 1441, max_lead_minutes: 10080, max_input_age_minutes: 360}
+snapshot_grid:
+  - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2026-12-05T13:55:38Z
+  min_game_lead_hours: 174
+  required_bookmakers:
+    h2h: [betfair_ex_uk]

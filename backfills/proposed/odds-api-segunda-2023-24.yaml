@@ -1,0 +1,18 @@
+# Odds API backfill of soccer_spain_segunda_division 2023-24 (#859): a backfill-only league's third season.
+sport: soccer_spain_segunda_division
+seasons:
+  "2023-24": {start: 2023-07-01T00:00:00Z, end: 2024-07-01T00:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
+  - {min_lead_minutes: 121, max_lead_minutes: 1440, max_input_age_minutes: 60}
+  - {min_lead_minutes: 1441, max_lead_minutes: 10080, max_input_age_minutes: 360}
+snapshot_grid:
+  - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2023-10-07T13:55:38Z
+  min_game_lead_hours: 174
+  required_bookmakers:
+    h2h: [betfair_ex_uk]
