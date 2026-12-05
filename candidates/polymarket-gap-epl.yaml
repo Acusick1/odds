@@ -9,7 +9,7 @@ issue: 655
 start_date: 2026-11-14
 status: active
 rule: polymarket_gap
-rule_sha256: 4353921e5302685f0ef6d81e25448253b5e0a35b8b91186e454ac0c9a420c4c8
+rule_sha256: 13ddef8b1a159c632f2966bc27a0fa56aa2d9389f9a2b9e8f3c175499d2e0f59
 params:
   threshold: 0.01
   minutes_before_kickoff: [60, 30]

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from odds_core.league_teams import LEAGUE_TEAMS
+from odds_core.league_teams import LEAGUE_TEAMS, UnknownTeam, league_team
 from odds_core.models import Event, EventStatus
 from odds_core.team import normalize_team_name
 from odds_core.vocabulary import Source
@@ -1365,3 +1365,84 @@ class TestBackfillLeagueSpellings:
         for spelling, canonical in BACKFILL_LEAGUE_FDUK_SPELLINGS[sport].items():
             assert normalize_team_name(spelling) == canonical
             assert canonical in LEAGUE_TEAMS[sport]
+
+
+# The Odds API's and football-data.co.uk's spellings of the 2021-22 clubs (and Barnsley in
+# 2022-23) that a league's list lacked, with the league's canonical name for each. The Odds API
+# ones are the refused spellings of the historical events sweep of 2026-12-05 (issue 1000); the
+# football-data.co.uk ones are the refused names of its 2021-22 CSVs on 2026-12-04.
+SEASON_2021_22_SPELLINGS: dict[str, dict[str, str]] = {
+    "soccer_efl_champ": {
+        "Barnsley": "Barnsley",
+        "Bournemouth": "Bournemouth",
+        "Fulham": "Fulham",
+        "Nottingham Forest": "Nottingham",
+        "Nott'm Forest": "Nottingham",
+        "Peterborough United": "Peterborough United",
+        "Peterboro": "Peterborough United",
+    },
+    "soccer_england_league1": {
+        "Crewe Alexandra": "Crewe Alexandra",
+        "Crewe": "Crewe Alexandra",
+        "Gillingham": "Gillingham",
+        "Sunderland": "Sunderland",
+    },
+    "soccer_england_league2": {
+        "Scunthorpe United": "Scunthorpe United",
+        "Scunthorpe": "Scunthorpe United",
+    },
+    "soccer_germany_bundesliga": {
+        "Arminia Bielefeld": "Arminia Bielefeld",
+        "Bielefeld": "Arminia Bielefeld",
+        "Greuther Fürth": "Greuther Fürth",
+        "Greuther Furth": "Greuther Fürth",
+    },
+    "soccer_germany_bundesliga2": {
+        "Erzgebirge Aue": "Erzgebirge Aue",
+        "FC Ingolstadt 04": "FC Ingolstadt 04",
+        "Ingolstadt": "FC Ingolstadt 04",
+        "Werder Bremen": "Werder Bremen",
+    },
+    "soccer_italy_serie_a": {"FC Internazionale": "Inter Milan"},
+    "soccer_italy_serie_b": {
+        "Alessandria": "Alessandria",
+        "Crotone": "Crotone",
+        "Pordenone": "Pordenone",
+    },
+    "soccer_spain_segunda_division": {
+        "CF Fuenlabrada": "CF Fuenlabrada",
+        "Fuenlabrada": "CF Fuenlabrada",
+    },
+    "soccer_france_ligue_one": {"Bordeaux": "Bordeaux"},
+    "soccer_france_ligue_two": {"Toulouse": "Toulouse"},
+    "soccer_portugal_primeira_liga": {"Belenenses": "Belenenses"},
+    "soccer_turkey_super_league": {
+        "Altay Izmir": "Altay Izmir",
+        "Altay": "Altay Izmir",
+        "Yeni Malatyaspor": "Yeni Malatyaspor",
+    },
+    "soccer_greece_super_league": {"Apollon": "Apollon Smyrnis"},
+    "baseball_mlb": {"Cleveland Indians": "Cleveland Guardians"},
+}
+
+# Listed under a league that does not play them: the Odds API files Auxerre v Rennes under Ligue 2
+# 2023-24 (Paris Saint Germain and Rennes are Ligue 1 clubs), and lists Celta B, the reserve side,
+# as "Celta Vigo" under the Segunda 2026-27 (Cádiz v Celta B, 2026-08-15, is football-data.co.uk's
+# Cadiz v Celta B). Adding either to the league would store a game of another league as its own.
+MISFILED_SPELLINGS: dict[str, list[str]] = {
+    "soccer_france_ligue_two": ["Paris Saint Germain", "Rennes"],
+    "soccer_spain_segunda_division": ["Celta Vigo"],
+}
+
+
+class TestSeason2021To22Spellings:
+    @pytest.mark.parametrize("sport", list(SEASON_2021_22_SPELLINGS))
+    def test_each_spelling_resolves_through_league_team(self, sport: str) -> None:
+        for spelling, canonical in SEASON_2021_22_SPELLINGS[sport].items():
+            assert league_team(sport, spelling) == canonical
+
+    @pytest.mark.parametrize("sport", list(MISFILED_SPELLINGS))
+    def test_a_misfiled_game_stays_refused(self, sport: str) -> None:
+        for spelling in MISFILED_SPELLINGS[sport]:
+            with pytest.raises(UnknownTeam):
+                league_team(sport, spelling)

@@ -19,11 +19,11 @@ from __future__ import annotations
 # since keeps the spelling of the source that first stored it: OddsPortal's ("Bolton",
 # "Schalke"), or in La Liga ESPN's ("Racing Santander"). ESPN's, Betfair's and the Odds API's
 # spellings of every club in the 2026-27 seasons are aliases, as are the football-data.co.uk and
-# Odds API spellings of every club in the 2022-23 season from April 2023 and the 2023-24 season.
+# Odds API spellings of every club in the 2021-22 to 2023-24 seasons.
 # The leagues loaded only for the Odds API backfill (League One and Two, the Scottish
 # Premiership, the 2. Bundesliga, Serie B, the Segunda, Ligue 2, the Eredivisie, the Belgian,
 # Portuguese, Turkish and Greek top flights) have the football-data.co.uk and Odds API
-# spellings of every club from 2022-23 to 2026-27. Where the Odds API spells one club two ways
+# spellings of every club from 2021-22 to 2026-27. Where the Odds API spells one club two ways
 # (Wimbledon, Cheltenham), one is canonical. The Segunda's "Villarreal" is Villarreal B.
 #
 # Pipeline canonical NBA names are The Odds API's full names ("Boston Celtics"). OddsPortal and
@@ -125,6 +125,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "verona": "Hellas Verona",
     "hellas verona fc": "Hellas Verona",
     "internazionale": "Inter Milan",
+    "fc internazionale": "Inter Milan",
     # ---- Bundesliga
     "bochum": "VfL Bochum",
     "dortmund": "Borussia Dortmund",
@@ -199,6 +200,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "hartlepool": "Hartlepool United",
     "oldham": "Oldham Athletic",
     "salford": "Salford City",
+    "scunthorpe": "Scunthorpe United",
     "sutton": "Sutton United",
     "swindon": "Swindon Town",
     "tranmere": "Tranmere Rovers",
@@ -215,6 +217,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "fortuna dusseldorf": "Fortuna Düsseldorf",
     "greuther furth": "Greuther Fürth",
     "hannover": "Hannover 96",
+    "ingolstadt": "FC Ingolstadt 04",
     "kaiserslautern": "1. FC Kaiserslautern",
     "karlsruhe": "Karlsruher SC",
     "magdeburg": "1. FC Magdeburg",
@@ -244,6 +247,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "eibar": "SD Eibar",
     "eldense": "CD Eldense",
     "ferrol": "Racing de Ferrol",
+    "fuenlabrada": "CF Fuenlabrada",
     "huesca": "SD Huesca",
     "ibiza": "UD Ibiza",
     "mirandes": "CD Mirandés",
@@ -311,6 +315,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "sp lisbon": "Sporting Lisbon",
     # ---- Super Lig: football-data.co.uk and Odds API variants
     "ad. demirspor": "Adana Demirspor",
+    "altay": "Altay Izmir",
     "amedspor": "Amed SK",
     "ankaragucu": "Ankaragücü",
     "besiktas": "Besiktas JK",
@@ -329,6 +334,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "umraniyespor": "Ümraniyespor",
     # ---- Greek Super League: football-data.co.uk and Odds API variants
     "aek": "AEK Athens",
+    "apollon": "Apollon Smyrnis",
     "aris": "Aris Thessaloniki",
     "athens kallithea": "Athens Kallithea FC",
     "atromitos": "Atromitos Athens",
@@ -347,6 +353,7 @@ _TEAM_ALIASES: dict[str, str] = {
     "volos nfc": "Volos FC",
     # ---- MLB: Betfair short forms (and a few common variants)
     "arizona d'backs": "Arizona Diamondbacks",
+    "cleveland indians": "Cleveland Guardians",
     "la angels": "Los Angeles Angels",
     "la dodgers": "Los Angeles Dodgers",
     "ny mets": "New York Mets",
