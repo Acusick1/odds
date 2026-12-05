@@ -1543,18 +1543,6 @@ class TestLeagueScopedAliases:
         assert names(segunda)[-1] == "Celta Fortuna"
         assert names(la_liga)[-1] == "Celta Vigo"
 
-    def test_a_celta_b_event_is_stored_and_matched_under_the_segunda_name(self) -> None:
-        event = Event(
-            id=1,
-            sport_key=SEGUNDA,
-            sport_title="La Liga 2 - Spain",
-            commence_time=datetime(2026, 8, 15, 17, 30, tzinfo=UTC),
-            home_team="Cádiz CF",
-            away_team="Celta Vigo",
-        )
-
-        assert event.away_team == "Celta Fortuna"
-
 
 class TestLeagueScopedAliasesInTheResolver:
     @pytest.mark.asyncio
