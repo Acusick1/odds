@@ -1,0 +1,20 @@
+# Odds API backfill of NBA 2021-22 (#859); 2020-21 is not bought.
+sport: basketball_nba
+seasons:
+  "2021-22": {start: 2021-10-19T00:00:00Z, end: 2022-07-01T00:00:00Z}
+markets: [h2h]
+regions: [uk]
+coverage:
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 10}
+  - {min_lead_minutes: 121, max_lead_minutes: 480, max_input_age_minutes: 60}
+# 10-minute snapshots at 5, 15, 25 minutes past the hour from 2020-06-06, then 5-minute ones
+# about 38 s past each 5-minute mark from 2022-09-18T08:15:38Z (probed 2026-12-03, #859).
+snapshot_grid:
+  - {start: 2020-06-06T10:05:00Z, step_minutes: 10}
+  - {start: 2022-09-18T08:15:38Z, step_minutes: 5}
+probe:
+  snapshots:
+    - 2021-12-18T23:55:00Z
+  min_game_lead_hours: 9
+  required_bookmakers:
+    h2h: [betfair_ex_uk]

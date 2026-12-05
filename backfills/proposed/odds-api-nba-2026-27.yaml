@@ -14,7 +14,7 @@ regions: [uk]
 # The bands of odds-api-nba-2024-26.yaml, chosen in #740, ending at 8 h since the API lists
 # only about the next 10 h of games (#787).
 coverage:
-  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 10}
+  - {min_lead_minutes: 1, max_lead_minutes: 120, max_input_age_minutes: 5}
   - {min_lead_minutes: 121, max_lead_minutes: 480, max_input_age_minutes: 60}
 # 5-minute snapshots, each about 38 s past its 5-minute mark (probed in #729).
 snapshot_grid:
