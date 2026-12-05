@@ -32,6 +32,9 @@ UNITS_PER_REGION_MARKET = 10
 BOOKMAKERS_PER_REGION = 10
 # Decisions fall on whole minutes before kick-off, like a candidate's minutes_before_kickoff.
 MINUTE = timedelta(minutes=1)
+# The provider stamps snapshots to the second, so a snapshot lies within this of its grid time
+# and a neighbour one grid step away to within it.
+TIMESTAMP_TOLERANCE = timedelta(seconds=60)
 
 
 class _Frozen(BaseModel):
@@ -213,11 +216,24 @@ class Manifest(_Frozen):
         """The interval between snapshots in force at ``t``."""
         return timedelta(minutes=self._step_at(t).step_minutes)
 
+    def _following_start(self, t: datetime) -> datetime | None:
+        return min((s.start for s in self.snapshot_grid if s.start > t), default=None)
+
+    def _replaced_by_next_step(self, grid_time: datetime) -> bool:
+        """Whether a grid time lies within ``TIMESTAMP_TOLERANCE`` before the next step's
+        start, so the provider's snapshot for it is that step's first (2022-09-18: 10-minute
+        08:15:00Z became 5-minute 08:15:38Z)."""
+        following = self._following_start(grid_time)
+        return following is not None and following - grid_time < TIMESTAMP_TOLERANCE
+
     def floor_to_grid(self, t: datetime) -> datetime:
         """The latest snapshot time at or before ``t``."""
         step = self._step_at(t)
         size = timedelta(minutes=step.step_minutes)
-        return step.start + (t - step.start) // size * size
+        floored = step.start + (t - step.start) // size * size
+        if self._replaced_by_next_step(floored):
+            return self.floor_to_grid(floored - timedelta.resolution)
+        return floored
 
     def previous_grid_time(self, t: datetime) -> datetime | None:
         """The last snapshot time before ``t``, None when ``t`` is at or before the first."""
@@ -228,7 +244,10 @@ class Manifest(_Frozen):
     def next_grid_time(self, t: datetime) -> datetime:
         """The first snapshot time after ``t``, which may be the start of a later step."""
         after = self.floor_to_grid(t) + self.grid_step_at(t)
-        return min((s.start for s in self.snapshot_grid if t < s.start < after), default=after)
+        following = self._following_start(t)
+        if following is not None and (after >= following or self._replaced_by_next_step(after)):
+            return following
+        return after
 
     def request_time(self, snapshot: datetime) -> datetime:
         """The time to request so the API, which returns the latest snapshot at or before it,

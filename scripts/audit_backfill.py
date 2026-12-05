@@ -23,13 +23,20 @@ from pathlib import Path
 
 import numpy as np
 from odds_analytics.backfill_checks import (
-    TIMESTAMP_TOLERANCE,
     gap_covers,
     lag_ok,
     stored_call_window,
     stored_market,
 )
-from odds_analytics.backfill_plan import Band, Call, Game, Manifest, Season, plan
+from odds_analytics.backfill_plan import (
+    TIMESTAMP_TOLERANCE,
+    Band,
+    Call,
+    Game,
+    Manifest,
+    Season,
+    plan,
+)
 from odds_analytics.holdout import intersecting
 from odds_core.as_of import latest_snapshot
 from odds_core.bookmakers import (

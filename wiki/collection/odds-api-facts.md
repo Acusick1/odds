@@ -12,7 +12,7 @@ status: stable
 
 # Odds API vendor facts
 
-Facts about The Odds API itself, as its documentation states them or as the acquisition key's calls measured them. "Measured 2026-11-11" marks results of paid historical calls and of a request ramp on the free `/sports` endpoint made that day; issue links mark earlier manifest probes. The client that calls the API is on [the Odds API client](odds-api-client.md), and the backfill that spends most of its units on [Odds API historical backfill](odds-api-backfill.md).
+Facts about The Odds API itself, as its documentation states them or as the acquisition key's calls measured them. "Measured 2026-11-11" marks results of paid historical calls and of a request ramp on the free `/sports` endpoint made that day; issue links mark manifest probes and the paid probes of [#968](https://github.com/Acusick1/odds/issues/968), whose figures that issue records. The client that calls the API is on [the Odds API client](odds-api-client.md), and the backfill that spends most of its units on [Odds API historical backfill](odds-api-backfill.md).
 
 ## Billing
 
@@ -21,7 +21,10 @@ Facts about The Odds API itself, as its documentation states them or as the acqu
 - The cost is linear in markets, so markets requested together cost the same units as each requested in its own call: splitting markets costs calls, not units ([historical odds costs](https://the-odds-api.com/liveapi/guides/v4/#usage-quota-costs-8)).
 - The cost formula counts only markets and regions, so filters such as `eventIds` and the commence-time bounds do not reduce it ([historical odds costs](https://the-odds-api.com/liveapi/guides/v4/#usage-quota-costs-8)).
 - `/sports` does not count against the quota ([Get sports](https://the-odds-api.com/liveapi/guides/v4/#get-sports)).
-- "Responses with empty data do not count towards the usage quota" ([historical odds, more info](https://the-odds-api.com/liveapi/guides/v4/#more-info-3)). No historical call has measured it. The historical formula counts markets specified, where the event-odds endpoints count "unique markets returned" ([event odds costs](https://the-odds-api.com/liveapi/guides/v4/#usage-quota-costs-5)); whether a historical call is billed for a requested market it does not return is unverified.
+- "Responses with empty data do not count towards the usage quota" ([historical odds, more info](https://the-odds-api.com/liveapi/guides/v4/#more-info-3)). No historical call has measured it.
+- The historical odds endpoint (`/historical/sports/{sport}/odds`) bills every market requested, returned or not: `h2h,spreads` for `betfair_ex_uk` on EPL at 2025-09-13T13:55:38Z returned no `spreads` and billed 20 units (probe `bill_unreturned_spreads`, [#968](https://github.com/Acusick1/odds/issues/968)).
+- The historical event-odds endpoint (`/historical/sports/{sport}/events/{event}/odds`) bills only the markets returned, as the event-odds endpoints count "unique markets returned" ([event odds costs](https://the-odds-api.com/liveapi/guides/v4/#usage-quota-costs-5)): six markets requested for `betfair_ex_uk` on one EPL event at 2026-11-22T13:55:38Z returned five and billed 50 units (probe `eo_epl_2026_bf`, [#968](https://github.com/Acusick1/odds/issues/968)).
+- **Lay markets.** On the historical odds endpoint an exchange's `h2h_lay` comes with `h2h` and is not billed: the backfill manifests request `h2h` without `h2h_lay`, yet every exchange book in the probe responses carries it, and each call bills 10 units per market requested. On the event-odds endpoint a lay market such as `alternate_totals_lay` is returned only when named ([#968](https://github.com/Acusick1/odds/issues/968)).
 - Whether a 429 response is billed is unverified; the backfill client retries it on the assumption that it is not (`odds_analytics.backfill_executor.RATE_LIMIT_ATTEMPTS`).
 - Observed `x-requests-last` on historical calls (measured 2026-11-11):
 
@@ -30,10 +33,12 @@ Facts about The Odds API itself, as its documentation states them or as the acqu
 | `h2h,totals` with 10 named books | 20 |
 | `h2h` with 10 named books | 10 |
 | `h2h` with `regions=uk` | 10 |
+| `h2h,spreads` with `bookmakers=betfair_ex_uk`, `spreads` not returned ([#968](https://github.com/Acusick1/odds/issues/968)) | 20 |
+| Event odds, 6 markets with `bookmakers=betfair_ex_uk`, 5 returned ([#968](https://github.com/Acusick1/odds/issues/968)) | 50 |
 
 ## Snapshots
 
-- Historical snapshots are 10 minutes apart from 2020-06-06 and 5 minutes apart from September 2022 ([historical odds data](https://the-odds-api.com/historical-odds-data/)).
+- Historical snapshots are 10 minutes apart from 2020-06-06 and 5 minutes apart from September 2022 ([historical odds data](https://the-odds-api.com/historical-odds-data/)). The switch is on 2022-09-18: 10-minute snapshots run from 2020-06-06T10:05:00Z to 2022-09-18T08:05:00Z, an off-phase snapshot follows at 08:13:47Z, and 5-minute snapshots start at 08:15:38Z ([switch probes](https://github.com/Acusick1/odds/issues/968#issuecomment-7410858481)). The 08:15:38Z snapshot's previous one is therefore the off-phase 08:13:47Z, 1 min 51 s earlier, not one grid step, so a probe at 08:15:38Z fails the grid check ([probe](odds-api-backfill.md#probing-a-manifest)).
 - A historical request returns "the closest snapshot equal to or earlier than the provided date" ([historical odds](https://the-odds-api.com/liveapi/guides/v4/#get-historical-odds)). The response carries the snapshot's own `timestamp`, and `previous_timestamp` and `next_timestamp` for its neighbours.
 - 5-minute snapshots fall 37 to 42 s past each 5-minute mark, varying by date; 10-minute snapshots fall at 5, 15, 25 minutes past the hour and so on, with no seconds ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
 - Some snapshots fall off the grid's phase, mostly around outages. After the hole from 2025-10-20T16:31:34Z to 19:32:57Z, snapshots fell at 2 min 57 s past each 5-minute mark for a while (the request for the 19:40:38Z snapshot returned 19:42:57Z), and single off-phase snapshots sit among on-phase ones: 2025-10-03T05:51:42Z where 05:50:38Z was planned, 2024-08-15T18:26:25Z where 18:25:38Z was, and 2025-10-20T09:29:52Z, the next snapshot after a hole at 09:25:38Z (backfill runs, 2026-11-12).
@@ -56,7 +61,7 @@ Measured on historical `h2h` and `totals` responses.
 
 - **Exchange totals.** No probed league or season carries `betfair_ex_uk` on `totals` ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
 - **Football totals.** Historical football `totals` carry only Pinnacle and William Hill ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
-- **Exchange start on EPL.** `betfair_ex_uk` on EPL `h2h` is absent on 2023-03-25 and present from 2023-04-01 ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
+- **Exchange from 2020.** `regions=uk` carries the exchange under the legacy key `betfair`, with its `h2h_lay`, from 2020 in every probed league with history then except Primeira Liga 2021-23, where no probe snapshot listed a game the exchange priced, so it is unverified there ([#968 probes](https://github.com/Acusick1/odds/issues/968)). A request naming `betfair_ex_uk` finds that key on EPL `h2h` only from 2023-04-01, absent on 2023-03-25 ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
 - **Legacy keys in early history.** Under `regions=uk`, early history names the exchange `betfair` and Ladbrokes `ladbrokes`; on EPL 2023-04-01 `betfair` sits beside `betfair_sb_uk`. By 2023-09-02 the keys are `betfair_ex_uk` and `ladbrokes_uk`. The legacy `betfair` is the exchange, not the sportsbook: its `h2h` prices equal a `bookmakers=betfair_ex_uk` request on the same snapshot for 18 of 26 events and differ by one tick on the rest, and its median vig is 2.1% against about 7% for `betfair_sb_uk` (measured 2026-11-11 on the paid historical endpoint). `odds_core.bookmakers.ODDS_API_BOOKMAKER_KEY_MAP` maps it to `betfair_exchange` for Odds API responses only; OddsPortal's `betfair` stays the sportsbook ([league and market keys](sport-and-market-keys.md)).
 - **Game horizon.** How far ahead a snapshot lists events ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)):
 
@@ -67,6 +72,30 @@ Measured on historical `h2h` and `totals` responses.
 | Championship | 125 to 172 h |
 | La Liga | 127 to 346 h |
 
+- **Exchange horizon, 2020-23.** How far ahead a `regions=uk` snapshot listed events carrying the exchange (`betfair`), in hours, with the farthest of any listed event in brackets where it differs ([#968 probes](https://github.com/Acusick1/odds/issues/968)). Several lower leagues listed it only 0 to 101 h ahead, often less far than they listed games. Snapshots fall at 13:55 UTC on 2020-10-17, 2021-10-16 and 2022-10-15 (13:55:39Z) except where a cell gives its own date.
+
+| League | 2020-10-17 | 2021-10-16 | 2022-10-15 |
+| --- | --- | --- | --- |
+| EPL | 225.1 (10:55:00Z) | 221.1 (2021-09-18) | 221.1 (2022-09-03) |
+| La Liga | not probed | 126.1 (2021-09-18) | 221.1 (2022-09-03) |
+| Serie A | 195.1 | 196.8 | 220.8 |
+| Bundesliga | 192.6 (221.6) | 195.6 | 338.6 (364.6) |
+| Ligue 1 | 198.1 | 196.8 | 196.8 |
+| Belgian Pro League | 148.8 (221.8) | 148.8 (197.1) | 124.8 |
+| Eredivisie | 28.1 (197.1) | 148.1 (196.1) | 28.1 (196.1) |
+| 2. Bundesliga | 165.1 (190.6) | 165.6 (189.6) | 21.6 |
+| Segunda | 29.1 | 125.1 | 53.1 |
+| Championship | 100.8 | 101.1 | 101.1 |
+| League One | 76.8 | 76.8 | 53.1 (168.1) |
+| League Two | 2.6 | 76.8 | 0.1 |
+| Scottish Premiership | 0.1 | 3.1 (189.1) | 148.6 |
+| Ligue 2 | 52.8 | 52.8 (220.8) | 52.8 |
+| Süper Lig | 51.1 | 51.1 (147.1) | 51.1 |
+| Serie B | 2.1 | 28.6 (196.6) | 24.3 |
+| Primeira Liga | 53.3 | none (222.3) | none (221.3) |
+
+- **US exchange horizon.** The same probes found the exchange 3.2 h ahead (27.2) on NBA 2020-12-26T23:55:00Z, 171.6 h on NBA 2021-12-18T23:55:00Z and 18.8 h (21.3) on MLB 2022-07-16T22:55:00Z ([#968 probes](https://github.com/Acusick1/odds/issues/968)).
+- **Greek Super League.** Its history has no snapshot before 2023-02-10: a request at each probed 2020-22 date returned none ([#968 probes](https://github.com/Acusick1/odds/issues/968)).
 - **The `uk` region.** `regions=uk` on historical `h2h` returns these books (measured 2026-11-11). Pinnacle is not in the region.
 
 | League and month | Books |

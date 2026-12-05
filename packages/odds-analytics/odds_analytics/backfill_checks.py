@@ -18,11 +18,8 @@ from odds_core.time import parse_api_datetime
 from odds_core.utils import is_three_way_sport
 from odds_core.vocabulary import Market
 
-from odds_analytics.backfill_plan import Manifest, ceil_minute, floor_minute
+from odds_analytics.backfill_plan import TIMESTAMP_TOLERANCE, Manifest, ceil_minute, floor_minute
 
-# The provider stamps snapshots to the second, so a neighbour is one grid step away to within
-# this.
-TIMESTAMP_TOLERANCE = timedelta(seconds=60)
 # A call's required books are judged on games at most this far from kick-off, so a call that
 # lists only games days ahead, as across a break, is not judged on books that are not posted
 # that early (inferred).
