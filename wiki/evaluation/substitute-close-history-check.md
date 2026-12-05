@@ -34,7 +34,7 @@ uv run python scripts/check_substitute_close_history.py [--sport LEAGUE ...] [--
 uv run python scripts/check_substitute_close_history.py --sport LEAGUE --sample-events N [--seed 969] --out ids.txt
 ```
 
-`--sport` is repeatable and takes the football leagues of `odds_core.league_teams.LEAGUE_TEAMS`; without it every football league is checked. The first form prints the report below and, with `--json`, writes the same figures. The second writes a sample of games instead (see [Sample of games](#sample-of-games)).
+`--sport` is repeatable and takes the football leagues that `odds_core.league_teams.LEAGUE_TEAMS` lists; without it every football league is checked. The first form prints the report below and, with `--json`, writes the same figures. The second writes a sample of games instead (see [Sample of games](#sample-of-games)).
 
 ## What is compared
 
