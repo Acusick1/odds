@@ -4,7 +4,7 @@ status: accepted
 
 # Extend the backtest substitute close to every football league, NBA and MLB `h2h`
 
-[ADR-0023](0023-odds-api-betfair-substitute-close-for-epl-backtests.md) gave EPL `1x2` backtests a substitute close where [ADR-0012](0012-retail-ev-against-betfair-exchange-close.md)'s close order has none: the Odds API's historical `betfair_exchange` back price at most `odds_core.close.SUBSTITUTE_CLOSE_AGE` before kick-off. This extends the same substitute, unchanged, to the other seventeen football leagues' `1x2`, to NBA `h2h` and to MLB `h2h`, and gives MLB `h2h` a live close. It adds to ADR-0023 and does not supersede it.
+[ADR-0023](0023-odds-api-betfair-substitute-close-for-epl-backtests.md) gave EPL `1x2` backtests a substitute close where [ADR-0012](0012-retail-ev-against-betfair-exchange-close.md)'s close order has none: the Odds API's historical `betfair_exchange` back price at most `odds_core.close.SUBSTITUTE_CLOSE_AGE` before kick-off. This extends the same substitute, unchanged, to the other seventeen football leagues' `1x2`, to NBA `h2h` and to MLB `h2h`, and gives MLB `h2h` a live close. It supersedes ADR-0023's "EPL `1x2` only" and [ADR-0019](0019-nba-h2h-close-betfair-with-polymarket-fallback.md)'s "MLB `h2h` has no close"; the rest of both stands.
 
 ## Context
 
@@ -22,7 +22,7 @@ Made by the user on 2026-11-26 (the five leagues, NBA) and 2026-12-03 (the twelv
 - **The substitute closes backtests of `1x2` in every league in `odds_core.close.FDUK_CLOSED_LEAGUES`, NBA `h2h` and MLB `h2h`** (`odds_core.close.SUBSTITUTE_CLOSED`). The price, its 10-minute age cap and its overround cap are ADR-0023's.
 - **The twelve backfill-only leagues' `1x2` and totals take ADR-0012's close**, whose order names no league: the live Betfair close, else FDUK's Betfair closing price (`odds_core.close.FDUK_CLOSED_LEAGUES`). That needs no decision of its own; the twelve-league comparison above is its evidence that FDUK's close there is a usable exchange price. FDUK's totals 2.5 close is stored for 2024-26 but cannot be compared, as the Odds API has no exchange totals; it is accepted on the same basis as the six collected leagues' totals.
 - **It comes last.** The backtest close order is the live Betfair close, then the sport's fallback (FDUK's close for football, Polymarket for NBA under [ADR-0019](0019-nba-h2h-close-betfair-with-polymarket-fallback.md)), then the substitute.
-- **Backtests only.** The live forward test, the candidate report on paper trades and the retail-EV target are unchanged.
+- **The substitute is for backtests only.** The live forward test, the candidate report on paper trades and the retail-EV target never read it.
 - **MLB's empty < 0.25 band is not applicable.** No outcome of the 618 games was priced below 0.25: a two-way MLB moneyline rarely has a favourite above 0.75. The user accepted the test on the two bands that fill.
 - **MLB `h2h` has a live close:** the live Betfair close of ADR-0012, with no fallback (`odds_core.close.CLOSES`), so an MLB candidate's forward-test bets are scored by EV, not reported on P&L alone. MLB totals still have no close.
 - **Football totals get no substitute**, because the Odds API has no Betfair Exchange totals price (#859).
@@ -36,6 +36,7 @@ Made by the user on 2026-11-26 (the five leagues, NBA) and 2026-12-03 (the twelv
 
 - The five leagues' 2022-24 (bought under #859 item 1), the twelve leagues' 2024-26 and the Eredivisie's 2023-24, NBA 2022-26 and MLB 2023-26 can be scored in a backtest, as can any earlier season bought later whose snapshots carry the exchange. Under `regions=uk` the Odds API returns it (as the legacy `betfair` key, which `odds_core.bookmakers.ODDS_API_BOOKMAKER_KEY_MAP` maps to `betfair_exchange`) from 2020-06 in every football league probed on 2026-12-04, except the Greek Super League before 2023-02; the user decided that day to buy 2021-23 for all eighteen football leagues, scored by this substitute. The comparisons measured the current `betfair_ex_uk` key on 2024-26 (football) and 2026 (NBA, MLB); agreement in earlier seasons is assumed, not measured `(inferred)`. The football substitute was measured against FDUK's close, NBA's and MLB's against the live Betfair close.
 - The live Betfair job collected MLB only from late April to mid July 2026: 619 of 2026's 2,470 games have a live close. An MLB forward test is scored only on games the job collects, so a gap in that job is a gap in the verdict. This is a live-collection risk, not a scoring one.
+- The retail-EV target, which reads `odds_core.close.CLOSES`, gains rows for MLB `h2h` and for the twelve leagues' events with a close.
 - The MLB missing-close alert does not exist: `odds_lambda.health_monitor.BETFAIR_CLOSE_SPORTS` covers the three-way market only.
 - The comparisons for the twelve leagues and MLB were read-only scratch adaptations of `scripts/compare_substitute_close.py`, not committed. They read the twelve leagues' 2025-26 and MLB 2026, which [ADR-0029](0029-seal-the-twelve-leagues-nba-and-mlb.md) then seals; they compared two prices of the same close, not a strategy.
 

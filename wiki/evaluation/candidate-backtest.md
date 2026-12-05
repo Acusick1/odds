@@ -39,7 +39,9 @@ These windows are sealed (`odds_analytics.holdout.holdout_windows`, [ADR-0021](.
 
 - the 2025-26 season (1 August 2025 to 31 July 2026) of the Championship, La Liga, Serie A, the Bundesliga and Ligue 1 (`odds_analytics.holdout.FIVE_LEAGUES`) and of the twelve backfill-only football leagues (`odds_core.close.BACKFILL_FOOTBALL_LEAGUES`);
 - NBA 2025-26, 21 October 2025 to 30 June 2026;
-- MLB 2026, the calendar year. EPL has no sealed window: its seasons are development data ([ADR-0024](../../docs/adr/0024-epl-2022-24-is-development-data.md)), so a pre-registration that lists it runs on its other leagues and records EPL as a league without a window.
+- MLB 2026, the calendar year.
+
+EPL has no sealed window: its seasons are development data ([ADR-0024](../../docs/adr/0024-epl-2022-24-is-development-data.md)), so a pre-registration that lists it runs on its other leagues and records EPL as a league without a window.
 
 **The seal.** `odds_analytics.candidate_backtest.final_events` and `odds_analytics.candidate_backtest.collect`, which `odds_analytics.candidate_backtest.replay` and every other replay reach, call `odds_analytics.holdout.require_clear`. A range that touches a sealed window of any of the candidate's leagues raises `odds_analytics.holdout.HoldoutRefused` before any query, so the development backtest (with `--compare`: each candidate is checked) exits 1 on such a range, mixed ranges included, and `scripts.replay_candidates.dump` replays only each league's days outside its windows (`odds_analytics.holdout.development_segments`, passed by the rehash command as `--segments`). The rehash passes both replays the same days: those outside the windows of both the base revision (`odds_analytics.candidate_rehash.windows_under`) and the working tree (`odds_analytics.candidate_rehash.development_ranges`), so a seal change between them refuses neither. Only an `odds_analytics.holdout.HoldoutAccess` for the league's window opens it, and only `odds_analytics.holdout.Reservation.access` (the one run) and `odds_analytics.holdout.SpentRun.access` (a [replay of a spent run](#replaying-a-spent-holdout)) issue one.
 

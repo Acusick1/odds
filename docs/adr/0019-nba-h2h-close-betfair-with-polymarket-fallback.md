@@ -18,6 +18,7 @@ NBA h2h is collected live from Betfair (back and lay prices, `in_play`, `total_m
 - **Its fallback is the last Polymarket snapshot observed before tip-off within the same 30-minute window.** It is priced at its `mid` side and devigged proportionally across home and away. EPL's fallback stays the FDUK closing price. An NBA event with neither has no close.
 - **The overround cap checks Polymarket's back book where the snapshot has one.** A mid has no overround of its own, so a snapshot whose back prices sum to more than the cap is a thin book and is skipped. A snapshot with only mids (the backfilled history) has no liquidity check, because its mids sum to about 1 by construction. That is an accepted limitation.
 - **The close is per sport and market.** MLB `h2h`, and NBA spreads and totals, which Betfair does not collect, have no close.
+- Superseded in part: [ADR-0028](0028-substitute-close-for-every-league-backtest.md) gives MLB `h2h` the live Betfair close.
 - **A missing close is final once its source can no longer arrive.** FDUK publishes days after the match, so an EPL trade with no close stays pending for 7 days. A Polymarket price is stored before tip-off, so an NBA trade with no close is final at once.
 
 ## Considered options
