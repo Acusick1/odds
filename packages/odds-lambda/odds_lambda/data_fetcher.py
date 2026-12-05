@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any, Self
@@ -66,6 +67,19 @@ def _header_int(headers: Mapping[str, str], name: str) -> int | None:
 
 def _optional_datetime(value: str | None) -> datetime | None:
     return parse_api_datetime(value) if value else None
+
+
+@dataclass(slots=True)
+class HistoricalEventOddsResponse:
+    """Response from get_historical_event_odds(): ``body`` is the API's JSON as received
+    (``timestamp``, ``previous_timestamp``, ``next_timestamp`` and the event's ``data``);
+    ``units_used`` is the call's cost from ``x-requests-last``."""
+
+    body: dict[str, Any]
+    response_time_ms: int
+    quota_remaining: int | None
+    quota_used: int | None
+    units_used: int | None
 
 
 class TheOddsAPIClient:
@@ -429,6 +443,47 @@ class TheOddsAPIClient:
             units_used=self._units_used,
             previous_snapshot_time=_optional_datetime(data.get("previous_timestamp")),
             next_snapshot_time=_optional_datetime(data.get("next_timestamp")),
+        )
+
+    async def get_historical_event_odds(
+        self,
+        sport: str,
+        event_id: str,
+        date: str,
+        markets: list[str],
+        bookmakers: list[str],
+    ) -> HistoricalEventOddsResponse:
+        """
+        Fetch one event's latest historical snapshot at or before ``date``, for any market the
+        provider lists for it (``historical/sports/{sport}/events/{event_id}/odds``). The call
+        bills 10 units per market returned per region. Prices are American, as the writer reads
+        an Odds API ``price``; the body is otherwise returned as received, no market or book key
+        rewritten.
+
+        Args:
+            sport: Sport key
+            event_id: The Odds API's id for the event
+            date: ISO date string (e.g., '2026-10-15T12:00:00Z')
+            markets: Market keys to request, which the response omits when the books have none
+            bookmakers: Bookmakers to request
+        """
+        params = {
+            "markets": ",".join(markets),
+            "oddsFormat": "american",
+            "date": date,
+            "bookmakers": ",".join(bookmakers),
+        }
+        data, response_time = await self._make_request(
+            f"historical/sports/{sport}/events/{event_id}/odds", sport, params=params
+        )
+        if not isinstance(data, dict):
+            raise ValueError(f"historical event odds response is not an object: {type(data)}")
+        return HistoricalEventOddsResponse(
+            body=data,
+            response_time_ms=response_time,
+            quota_remaining=self._quota_remaining,
+            quota_used=self._quota_used,
+            units_used=self._units_used,
         )
 
     async def get_historical_events(

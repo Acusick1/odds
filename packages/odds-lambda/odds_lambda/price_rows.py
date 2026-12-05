@@ -28,6 +28,11 @@ BETFAIR_DRAW_NAMES: frozenset[str] = frozenset({"the draw", "draw"})
 FDUK_AGGREGATE_BOOKMAKERS: frozenset[str] = frozenset({"market_max", "market_avg"})
 # The Odds API's Betfair lay prices, written as lay rows of the match-odds snapshot.
 ODDS_API_LAY_MARKET = "h2h_lay"
+# The Odds API's exchange totals at every line, from its historical event-odds endpoint.
+ODDS_API_EXCHANGE_TOTALS: Mapping[str, tuple[Market, Side]] = {
+    "alternate_totals": (Market.TOTALS, Side.BACK),
+    "alternate_totals_lay": (Market.TOTALS, Side.LAY),
+}
 # One envelope's markets in the order its snapshots are stored; the first is the row the
 # envelope itself is stored on.
 MARKET_ORDER: tuple[Market, ...] = (Market.ONE_X_TWO, Market.H2H, Market.SPREADS, Market.TOTALS)
@@ -276,8 +281,11 @@ def expand_envelope(
 def stored_market(raw_market: Mapping[str, Any]) -> tuple[Market, Side] | None:
     """The market and side an envelope market's prices are stored under, ``None`` for a market
     no snapshot takes. ``h2h_lay`` is the lay side of the match odds: 1x2 when it quotes a draw,
-    else h2h."""
+    else h2h. The exchange's ``alternate_totals`` and ``alternate_totals_lay`` are the back and
+    lay sides of totals."""
     key = raw_market.get("key")
+    if key in ODDS_API_EXCHANGE_TOTALS:
+        return ODDS_API_EXCHANGE_TOTALS[key]
     if key == ODDS_API_LAY_MARKET:
         draw = any(o.get("name") == DRAW_NAME for o in raw_market.get("outcomes") or [])
         return (Market.ONE_X_TWO if draw else Market.H2H), Side.LAY
