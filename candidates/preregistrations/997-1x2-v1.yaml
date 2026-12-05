@@ -1,0 +1,31 @@
+issue: 997
+name: season-incentive-mismatch
+version: 1
+rule: season_incentive
+market: 1x2
+leagues:
+  - soccer_epl
+  - soccer_spain_la_liga
+  - soccer_italy_serie_a
+  - soccer_germany_bundesliga
+  - soccer_france_ligue_one
+  - soccer_efl_champ
+  - soccer_england_league1
+  - soccer_england_league2
+  - soccer_spl
+  - soccer_germany_bundesliga2
+  - soccer_italy_serie_b
+  - soccer_spain_segunda_division
+  - soccer_france_ligue_two
+  - soccer_netherlands_eredivisie
+  - soccer_belgium_first_div
+  - soccer_portugal_primeira_liga
+  - soccer_turkey_super_league
+  - soccer_greece_super_league
+books: uk_retail
+grid:
+  rounds: [4, 6]
+  threshold: [-0.01, 0, 0.01]
+  minutes_before_kickoff: [[1440], [360]]
+  max_input_age_minutes: [60]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481

@@ -1,0 +1,14 @@
+issue: 983
+name: nba-capped-exchange-gap
+version: 1
+rule: capped_gap
+market: h2h
+leagues:
+  - basketball_nba
+books: uk_retail
+grid:
+  threshold: [0, 0.01, 0.02]
+  max_gap: [0.05, 0.1, null]
+  minutes_before_kickoff: [[120, 60, 30], [60, 30], [30]]
+  max_input_age_minutes: [10]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481

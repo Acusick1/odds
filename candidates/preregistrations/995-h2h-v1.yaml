@@ -1,0 +1,15 @@
+issue: 995
+name: public-franchise-fade-nba
+version: 1
+rule: public_franchise_fade
+market: h2h
+leagues:
+  - basketball_nba
+books: uk_retail
+grid:
+  teams: [["Los Angeles Lakers", "Golden State Warriors", "Boston Celtics"], ["Los Angeles Lakers", "Golden State Warriors", "Boston Celtics", "New York Knicks", "Chicago Bulls", "Miami Heat"]]
+  threshold: [-0.01, 0, 0.01]
+  favourite_only: [false, true]
+  minutes_before_kickoff: [[60, 30]]
+  max_input_age_minutes: [10]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481

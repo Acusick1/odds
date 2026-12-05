@@ -1,0 +1,14 @@
+issue: 985
+name: nba-polymarket-lead-gap
+version: 1
+rule: polymarket_lead_gap
+market: h2h
+leagues:
+  - basketball_nba
+books: uk_retail
+grid:
+  min_lead: [0, 0.01, 0.02]
+  threshold: [0, 0.01]
+  minutes_before_kickoff: [[60, 30], [30]]
+  max_input_age_minutes: [10]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481

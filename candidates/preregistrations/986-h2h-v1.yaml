@@ -1,0 +1,22 @@
+issue: 986
+name: nba-back-to-back
+version: 1
+rule: back_to_back_gap
+market: h2h
+leagues:
+  - basketball_nba
+books: uk_retail
+cells:
+  - {"side": "tired", "threshold": -0.01, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "tired", "threshold": -0.01, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+  - {"side": "tired", "threshold": 0, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "tired", "threshold": 0, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+  - {"side": "tired", "threshold": 0.01, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "tired", "threshold": 0.01, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+  - {"side": "rested", "threshold": -0.01, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "rested", "threshold": -0.01, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+  - {"side": "rested", "threshold": 0, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "rested", "threshold": 0, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+  - {"side": "rested", "threshold": 0.01, "minutes_before_kickoff": [420], "max_input_age_minutes": 60}
+  - {"side": "rested", "threshold": 0.01, "minutes_before_kickoff": [120, 60, 30], "max_input_age_minutes": 10}
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481

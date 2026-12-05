@@ -1,0 +1,16 @@
+issue: 987
+name: mlb-exchange-reversal
+version: 1
+rule: exchange_reversal
+market: h2h
+leagues:
+  - baseball_mlb
+books: uk_retail
+grid:
+  min_fall: [0.03, 0.05]
+  lookbacks: [[{"minutes_before_decision": 60, "max_input_age_minutes": 60}], [{"minutes_before_decision": 180, "max_input_age_minutes": 60}]]
+  threshold: [-0.01, 0, 0.01]
+  min_spread: [null]
+  minutes_before_kickoff: [[240]]
+  max_input_age_minutes: [60]
+selection_rule: https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481
