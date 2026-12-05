@@ -17,7 +17,7 @@ import structlog
 from odds_core.alerts import send_recorded_alert
 from odds_core.config import get_settings
 from odds_core.league_teams import UnknownTeam
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name
 from odds_core.vocabulary import Source
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,7 +58,9 @@ LIVE_EVENT_STALE_THRESHOLD = timedelta(hours=1)
 def lock_order(sport_key: str, game: GameRow) -> int:
     """Sort key that resolves a run's games in game-lock order within one transaction."""
     return event_lock_key(
-        sport_key, normalize_team_name(game.home_team), normalize_team_name(game.away_team)
+        sport_key,
+        league_team_name(game.home_team, sport_key),
+        league_team_name(game.away_team, sport_key),
     )
 
 
@@ -162,8 +164,8 @@ class LiveEventFinder:
             return MlbGameKey(resolution.game_pk)
         event_id = await find_match_id(
             session,
-            normalize_team_name(game.home_team),
-            normalize_team_name(game.away_team),
+            league_team_name(game.home_team, self.sport_key),
+            league_team_name(game.away_team, self.sport_key),
             game.start,
             self.sport_key,
         )

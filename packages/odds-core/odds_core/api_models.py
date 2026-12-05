@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name
 from odds_core.time import parse_api_datetime
 
 
@@ -141,6 +141,6 @@ def parse_api_event(event_data: dict) -> ApiEvent:
         sport_key=event_data["sport_key"],
         sport_title=event_data.get("sport_title", event_data["sport_key"]),
         commence_time=parse_api_datetime(event_data["commence_time"]),
-        home_team=normalize_team_name(event_data["home_team"]),
-        away_team=normalize_team_name(event_data["away_team"]),
+        home_team=league_team_name(event_data["home_team"], event_data["sport_key"]),
+        away_team=league_team_name(event_data["away_team"], event_data["sport_key"]),
     )
