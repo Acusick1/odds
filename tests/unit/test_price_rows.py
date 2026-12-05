@@ -496,6 +496,53 @@ class TestOddsApi:
             ("betfair_exchange", Side.LAY),
         }
 
+    def test_a_two_way_h2h_that_quotes_a_draw_stores_nothing_for_that_book(self) -> None:
+        def h2h(book: str, names: tuple[str, ...]) -> dict[str, Any]:
+            outcomes = [{"name": n, "price": 150} for n in names]
+            return {"key": book, "markets": [{"key": "h2h", "outcomes": outcomes}]}
+
+        raw = {
+            "bookmakers": [
+                h2h("betclic", (HOME, "Draw", AWAY)),
+                h2h("fanduel", (HOME, AWAY)),
+            ]
+        }
+
+        expanded = _expand(raw, Source.ODDS_API)
+
+        [h2h_snapshot] = expanded.markets
+        assert {p.bookmaker for p in h2h_snapshot.prices} == {"fanduel"}
+        assert _issue_types(expanded) == ["three_way_h2h"]
+        assert expanded.issues[0].context["bookmaker"] == "betclic"
+        assert expanded.issues[0].context["market"] == "h2h"
+
+    def test_a_book_whose_only_market_is_a_three_way_h2h_leaves_no_snapshot(self) -> None:
+        raw = {
+            "bookmakers": [
+                {
+                    "key": "betclic",
+                    "markets": [
+                        {
+                            "key": "h2h",
+                            "outcomes": [{"name": n, "price": 150} for n in (HOME, "Draw", AWAY)],
+                        },
+                        {
+                            "key": "totals",
+                            "outcomes": [
+                                {"name": "Over", "price": 100, "point": 2.5},
+                                {"name": "Under", "price": -120, "point": 2.5},
+                            ],
+                        },
+                    ],
+                }
+            ]
+        }
+
+        expanded = _expand(raw, Source.ODDS_API)
+
+        assert [m.market for m in expanded.markets] == [Market.TOTALS]
+        assert _issue_types(expanded) == ["three_way_h2h"]
+
     def test_exchange_alternate_totals_become_back_and_lay_rows_of_the_totals_snapshot(
         self,
     ) -> None:

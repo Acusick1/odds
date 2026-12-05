@@ -93,6 +93,8 @@ class RowIssueType(StrEnum):
     DUPLICATE_PRICE = "duplicate_price"
     INVALID_PRICE = "invalid_price"
     UNMATCHED_OUTCOME = "unmatched_outcome"
+    # A book's ``h2h`` that quotes a Draw: a regulation-time 1X2, not the two-way price.
+    THREE_WAY_H2H = "three_way_h2h"
     UNKNOWN_MARKET = "unknown_market"
     UNKNOWN_MARKET_STATUS = "unknown_market_status"
     # A market whose snapshot key another snapshot already holds.
@@ -225,6 +227,15 @@ class _Reader:
         )
         return None
 
+    def log_three_way_h2h(self, raw_key: str) -> None:
+        book = canonical_bookmaker(self.source, raw_key)
+        self.log_issue(
+            RowIssueType.THREE_WAY_H2H,
+            f"{self.source} h2h book {book!r} quotes a {DRAW_NAME}, so its h2h is not stored",
+            market=Market.H2H.value,
+            bookmaker=book,
+        )
+
     def log_unmatched(self, market: Market, bookmaker: str, name: object) -> None:
         self.log_issue(
             RowIssueType.UNMATCHED_OUTCOME,
@@ -246,8 +257,9 @@ def expand_envelope(
     Outcomes are matched once, here: team names (normalized) to home and away, ``Draw`` on
     ``1x2``, ``Over``/``Under`` on ``totals``. Book keys go through the source's alias map
     (``odds_core.bookmakers.BOOKMAKER_ALIASES_BY_SOURCE``); when two entries name one book, the
-    first is kept. Unmatched outcomes, prices not above 1.0, alias collisions and unknown markets
-    become ``issues`` rather than rows.
+    first is kept. A retail book's ``h2h`` that quotes a Draw is a three-way price and is not read.
+    Unmatched outcomes, prices not above 1.0, alias collisions and unknown markets become
+    ``issues`` rather than rows.
     """
     reader = _Reader(source, home_team, away_team)
     for entry in envelope.get("bookmakers") or []:
@@ -287,12 +299,15 @@ def stored_market(raw_market: Mapping[str, Any]) -> tuple[Market, Side] | None:
     if key in ODDS_API_EXCHANGE_TOTALS:
         return ODDS_API_EXCHANGE_TOTALS[key]
     if key == ODDS_API_LAY_MARKET:
-        draw = any(o.get("name") == DRAW_NAME for o in raw_market.get("outcomes") or [])
-        return (Market.ONE_X_TWO if draw else Market.H2H), Side.LAY
+        return (Market.ONE_X_TWO if _quotes_draw(raw_market) else Market.H2H), Side.LAY
     try:
         return Market(key), Side.BACK
     except ValueError:
         return None
+
+
+def _quotes_draw(raw_market: Mapping[str, Any]) -> bool:
+    return any(o.get("name") == DRAW_NAME for o in raw_market.get("outcomes") or [])
 
 
 def _market_of(reader: _Reader, raw_market: Mapping[str, Any]) -> tuple[Market, Side] | None:
@@ -314,6 +329,9 @@ def _read_retail(reader: _Reader, entry: Mapping[str, Any], raw_key: str) -> Non
         if read is None:
             continue
         market, side = read
+        if market is Market.H2H and _quotes_draw(raw_market):
+            reader.log_three_way_h2h(raw_key)
+            continue
         if market not in claimed:
             claimed[market] = reader.claim_book(market, raw_key)
         book = claimed[market]
