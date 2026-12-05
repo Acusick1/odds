@@ -516,7 +516,20 @@ class TestOddsApi:
         assert expanded.issues[0].context["bookmaker"] == "betclic"
         assert expanded.issues[0].context["market"] == "h2h"
 
-    def test_a_book_whose_only_market_is_a_three_way_h2h_leaves_no_snapshot(self) -> None:
+    def test_the_whole_books_h2h_is_refused_when_another_element_is_two_way(self) -> None:
+        two_way = {"key": "h2h", "outcomes": [{"name": n, "price": 150} for n in (HOME, AWAY)]}
+        three_way = {
+            "key": "h2h",
+            "outcomes": [{"name": n, "price": 150} for n in (HOME, "Draw", AWAY)],
+        }
+        raw = {"bookmakers": [{"key": "betclic", "markets": [two_way, three_way]}]}
+
+        expanded = _expand(raw, Source.ODDS_API)
+
+        assert expanded.markets == ()
+        assert _issue_types(expanded) == ["three_way_h2h"]
+
+    def test_a_refused_three_way_h2h_leaves_the_books_other_markets_read(self) -> None:
         raw = {
             "bookmakers": [
                 {

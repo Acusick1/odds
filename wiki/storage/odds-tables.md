@@ -49,7 +49,7 @@ No column holds a tier or the hours to kick-off: readers derive the tier from th
 
 Every writer builds one envelope per event in the Odds API's per-event shape: `bookmakers[]`, each with `key`, `title`, `last_update`, and `markets[]` of `{key, outcomes[{name, price | price_decimal, point?}]}`. The Odds API's outcomes carry an integer American `price`. Other sources carry the source's decimal under `price_decimal` and no `price` (`odds_lambda.oddsportal_common.build_envelope`, `odds_lambda.betfair.adapter.betfair_book_to_bookmaker_entry`, `odds_lambda.polymarket_odds.build_envelope`); `odds_core.odds_math.outcome_price_decimal` reads either ([Odds arithmetic helpers](../foundations/odds-math.md#price-encodings)). Football three-way markets are `1x2` from every source (the Odds API's `h2h` is relabelled at fetch) and other sports use `h2h` ([Market-key dialects](../collection/sport-and-market-keys.md#market-key-dialects)).
 
-`odds_lambda.price_rows.expand_envelope` reads an envelope into price rows ([Reading an envelope](price-tables.md#reading-an-envelope)), refuses a book's `h2h` market that quotes a Draw, and ignores keys it does not know. Producers add such keys, which reach only the archived payload:
+`odds_lambda.price_rows.expand_envelope` reads an envelope into price rows ([Reading an envelope](price-tables.md#reading-an-envelope)), refuses a book's whole `h2h` when any of its `h2h` markets quotes a Draw, and ignores keys it does not know. Producers add such keys, which reach only the archived payload:
 
 | Producer | Extra keys |
 |---|---|
