@@ -6,6 +6,8 @@ import pytest
 import typer
 from odds_cli.commands.backfill import _read_event_ids
 
+PROMOTED_CLUBS = Path(__file__).parents[2] / "backfills/proposed/promoted-club-events-2026-27.txt"
+
 
 class TestReadEventIds:
     def test_no_file_means_no_restriction(self) -> None:
@@ -26,3 +28,6 @@ class TestReadEventIds:
 
         with pytest.raises(typer.Exit):
             _read_event_ids(str(path))
+
+    def test_reads_the_committed_promoted_club_file(self) -> None:
+        assert len(_read_event_ids(str(PROMOTED_CLUBS)) or ()) == 29
