@@ -3,7 +3,7 @@
 import copy
 from typing import Any
 
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name
 
 
 def is_three_way_sport(sport_key: str) -> bool:
@@ -28,5 +28,5 @@ def relabel_three_way_markets(raw_event: dict[str, Any], sport_key: str) -> dict
                 market["key"] = "1x2"
                 for outcome in outcomes:
                     if outcome.get("name") != "Draw":
-                        outcome["name"] = normalize_team_name(outcome["name"])
+                        outcome["name"] = league_team_name(outcome["name"], sport_key)
     return result
