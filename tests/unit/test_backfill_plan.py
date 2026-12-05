@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from odds_analytics.backfill_plan import (
+    Band,
     Game,
     Manifest,
     Season,
@@ -72,6 +73,24 @@ def manifest_data(**overrides: Any) -> dict[str, Any]:
 @pytest.fixture
 def manifest() -> Manifest:
     return Manifest.model_validate(manifest_data())
+
+
+# The provider's switch to 5-minute snapshots replaced the 10-minute 08:15:00Z with 08:15:38Z.
+LAST_TEN_MINUTE = datetime(2022, 9, 18, 8, 5, tzinfo=UTC)
+SWITCH = datetime(2022, 9, 18, 8, 15, 38, tzinfo=UTC)
+
+
+@pytest.fixture
+def switch_grid() -> Manifest:
+    return Manifest.model_validate(
+        manifest_data(
+            snapshot_grid=[
+                {"start": "2020-06-06T10:05:00Z", "step_minutes": 10},
+                {"start": "2022-09-18T08:15:38Z", "step_minutes": 5},
+            ],
+            probe=manifest_data()["probe"] | {"snapshots": ["2022-10-15T13:55:38Z"]},
+        )
+    )
 
 
 def random_games(seed: int, n: int) -> list[Game]:
@@ -171,6 +190,16 @@ class TestPlan:
             datetime(2022, 10, 1, 13, 45, 38, tzinfo=UTC),
             datetime(2022, 10, 1, 13, 55, 38, tzinfo=UTC),
         ]
+
+    def test_no_call_is_planned_at_a_grid_time_the_next_step_replaced(
+        self, switch_grid: Manifest
+    ) -> None:
+        single = switch_grid.model_copy(update={"coverage": (Band(**band(1, 120, 10)),)})
+        kickoff = SWITCH.replace(second=0) + timedelta(hours=2)
+
+        times = [c.time for c in plan(single, [Game(1, kickoff)])]
+
+        assert times[:2] == [LAST_TEN_MINUTE, SWITCH]
 
     def test_games_sharing_a_kickoff_share_calls(self, manifest: Manifest) -> None:
         kickoff = datetime(2022, 10, 1, 14, 0, tzinfo=UTC)
@@ -356,6 +385,34 @@ class TestManifest:
         self, manifest: Manifest, snapshot: datetime, requested: datetime
     ) -> None:
         assert manifest.request_time(snapshot) == requested
+
+    def test_a_grid_time_within_a_minute_of_the_next_step_is_that_steps_start(
+        self, switch_grid: Manifest
+    ) -> None:
+        assert switch_grid.floor_to_grid(SWITCH - timedelta(seconds=1)) == LAST_TEN_MINUTE
+        assert switch_grid.previous_grid_time(SWITCH) == LAST_TEN_MINUTE
+        assert switch_grid.next_grid_time(LAST_TEN_MINUTE) == SWITCH
+        assert switch_grid.next_grid_time(SWITCH - timedelta(seconds=30)) == SWITCH
+
+    @pytest.mark.parametrize(
+        ("step_start", "kept"),
+        [("2022-09-01T00:06:00Z", True), ("2022-09-01T00:05:59Z", False)],
+    )
+    def test_a_grid_time_a_minute_or_more_before_the_next_step_stays(
+        self, step_start: str, kept: bool
+    ) -> None:
+        grid_time = datetime(2022, 9, 1, 0, 5, tzinfo=UTC)
+        manifest = Manifest.model_validate(
+            manifest_data(
+                snapshot_grid=[
+                    {"start": "2020-06-06T00:05:00Z", "step_minutes": 10},
+                    {"start": step_start, "step_minutes": 5},
+                ],
+                probe=manifest_data()["probe"] | {"snapshots": [step_start]},
+            )
+        )
+
+        assert (manifest.floor_to_grid(grid_time) == grid_time) is kept
 
     def test_grid_step_before_the_first_snapshot_raises(self, manifest: Manifest) -> None:
         with pytest.raises(ValueError, match="before the first snapshot"):

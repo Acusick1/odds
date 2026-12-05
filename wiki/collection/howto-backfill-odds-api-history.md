@@ -27,7 +27,7 @@ Costs a historical purchase before it is bought, buys it, audits what it stored,
 1. Write or pick a manifest in `backfills/` ([acquisition manifests](odds-api-backfill.md#acquisition-manifests)).
    - List market keys only (`markets: [h2h]`); a call stores every line the books return.
    - Name books or regions; loading the manifest rejects two regions that share book keys, such as `uk` and `eu` ([shared keys](sport-and-market-keys.md#odds-api-scope)).
-   - Put each probe snapshot inside a season and on the snapshot grid, seconds included (such as `2025-09-13T09:55:38Z`); loading the manifest rejects one that is not.
+   - Put each probe snapshot inside a season and on the snapshot grid, seconds included (such as `2025-09-13T09:55:38Z`); loading the manifest rejects one that is not. Keep it away from the provider's 2022-09-18 grid switch, whose first 5-minute snapshot fails the probe's grid check ([vendor facts](odds-api-facts.md#snapshots)).
 2. Make sure the manifest's seasons are stored as FINAL events; the planner reads events from the database, and the executor stores prices only on stored events. `odds discover games --start D --end D --sport S` stores the events the Odds API lists for a window, spending league S's key, resolving each to an existing event or creating a SCHEDULED one at its pre-game start; a game a snapshot lists already under way is skipped, since the API lists it at its actual start ([commands](odds-api-backfill.md#commands)). For MLB, `odds events sync-mlb-seasons --season YEAR` stores every played game as a FINAL event from the free MLB Stats API instead ([MLB season load](mlb-season-load.md)).
 3. Print the cost.
    ```bash
