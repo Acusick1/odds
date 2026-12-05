@@ -15,6 +15,7 @@ from odds_analytics.backfill_plan import (
     Season,
     load_games,
     plan,
+    restrict_games,
     targets,
 )
 from odds_core.models import Event, EventStatus
@@ -222,6 +223,24 @@ class TestPlan:
     def test_a_decision_before_the_first_snapshot_raises(self, manifest: Manifest) -> None:
         with pytest.raises(ValueError, match="before the first snapshot"):
             plan(manifest, [Game(1, datetime(2020, 6, 6, 1, 0, tzinfo=UTC))])
+
+
+class TestRestrictGames:
+    def test_keeps_only_the_named_games_in_order(self) -> None:
+        games = [
+            Game(i, datetime(2022, 9, 17, 15, tzinfo=UTC) + timedelta(days=i)) for i in (1, 2, 3)
+        ]
+
+        assert restrict_games(games, {3, 1, 99}) == [games[0], games[2]]
+
+    def test_the_plan_serves_only_the_named_games(self, manifest: Manifest) -> None:
+        kickoff = datetime(2022, 9, 17, 15, tzinfo=UTC)
+        games = [Game(1, kickoff), Game(2, kickoff + timedelta(days=3))]
+
+        calls = plan(manifest, restrict_games(games, {2}))
+
+        assert calls
+        assert {t.game.event_id for c in calls for t in c.serves} == {2}
 
 
 class TestManifest:
