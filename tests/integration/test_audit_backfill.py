@@ -27,7 +27,7 @@ def listing(external_id: str, home: str, away: str) -> dict[str, Any]:
 
 
 async def store_payload(
-    session: AsyncSession, event: Event, market: Market, payload: dict[str, Any] | list[Any]
+    session: AsyncSession, event: Event, market: Market | None, payload: dict[str, Any] | list[Any]
 ) -> None:
     row = SnapshotPayload(payload=payload)
     session.add(row)
@@ -67,11 +67,11 @@ class TestLoadUnmatchedListings:
             [listing("api1", "Arsenal", "Chelsea"), listing("api2", "Fulham", "Everton")],
         )
 
-        rows = await audit.load_unmatched_listings(pglite_async_session, [1], Market.ONE_X_TWO)
+        rows = await audit.load_unmatched_listings(pglite_async_session, [1])
 
         assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]
 
-    async def test_object_payloads_of_other_markets_are_not_read(
+    async def test_object_payloads_are_not_read(
         self, pglite_async_session: AsyncSession, event: Event
     ) -> None:
         """Exchange totals store a single event object, which has no elements to list."""
@@ -88,6 +88,17 @@ class TestLoadUnmatchedListings:
             {"timestamp": "2026-10-03T12:55:38Z", "data": listing("api1", "Arsenal", "Chelsea")},
         )
 
-        rows = await audit.load_unmatched_listings(pglite_async_session, [1], Market.ONE_X_TWO)
+        rows = await audit.load_unmatched_listings(pglite_async_session, [1])
+
+        assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]
+
+    async def test_a_list_payload_of_a_snapshot_with_no_market_is_read(
+        self, pglite_async_session: AsyncSession, event: Event
+    ) -> None:
+        await store_payload(
+            pglite_async_session, event, None, [listing("api2", "Fulham", "Everton")]
+        )
+
+        rows = await audit.load_unmatched_listings(pglite_async_session, [1])
 
         assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]
