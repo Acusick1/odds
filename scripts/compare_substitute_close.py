@@ -31,7 +31,15 @@ from odds_analytics.close_agreement import (
     render_freshness,
 )
 from odds_analytics.holdout import require_clear
-from odds_core.close import FDUK_CLOSE, FDUK_CLOSED_LEAGUES, event_close, substitute_close
+from odds_core.as_of import by_snapshot
+from odds_core.book_price import book_price
+from odds_core.close import (
+    FDUK_CLOSE,
+    FDUK_CLOSED_LEAGUES,
+    FallbackSpec,
+    pick_close,
+    substitute_close,
+)
 from odds_core.database import async_session_maker
 from odds_core.exchange_price import EXCHANGE_BOOKMAKER, MAX_EXCHANGE_OVERROUND, ExchangePrice
 from odds_core.market_prices import market_outcomes
@@ -67,20 +75,35 @@ class EventComparison:
     age_minutes: float | None = None
 
 
+def reference_close(
+    quoted: Iterable[Quote],
+    kickoff: datetime,
+    reference: FallbackSpec,
+    max_overround: float = MAX_EXCHANGE_OVERROUND,
+) -> ExchangePrice | None:
+    """The devigged close ``odds_core.close.pick_close`` takes from ``reference``'s prices in
+    ``quoted``, or None."""
+    prices = (
+        book_price(group, MARKET, None, reference.bookmaker, reference.side, reference.book_side)
+        for group in by_snapshot(quoted)
+    )
+    return pick_close((p for p in prices if p is not None), kickoff, reference, max_overround)
+
+
 def compare_event(
     event_id: int,
     kickoff: datetime,
-    sport: str,
     fduk_quotes: Sequence[Quote],
     oddsapi_quotes: Sequence[Quote],
     max_age: timedelta | None = None,
     max_overround: float = MAX_EXCHANGE_OVERROUND,
+    reference: FallbackSpec = FDUK_CLOSE,
 ) -> EventComparison:
-    """The FDUK close of an event (``odds_core.close.event_close`` over its FDUK quotes) and the
-    Odds API price ``odds_core.close.substitute_close`` takes within ``max_age``."""
+    """The FDUK close of an event (``reference_close`` over its FDUK quotes of ``reference``)
+    and the Odds API price ``odds_core.close.substitute_close`` takes within ``max_age``."""
     if not fduk_quotes:
         return EventComparison(event_id, Status.NO_FDUK_CLOSE)
-    close = event_close(fduk_quotes, kickoff, sport, MARKET, max_overround)
+    close = reference_close(fduk_quotes, kickoff, reference, max_overround)
     if close is None:
         return EventComparison(event_id, Status.FDUK_UNUSABLE)
 
@@ -150,8 +173,10 @@ async def load_comparisons(
     start: date,
     end: date,
     max_age: timedelta | None,
+    reference: FallbackSpec = FDUK_CLOSE,
 ) -> list[EventComparison]:
-    """Compare every FINAL event of ``sport`` kicked off on ``start`` to ``end`` (UTC days).
+    """Compare every FINAL event of ``sport`` kicked off on ``start`` to ``end`` (UTC days)
+    against its FDUK close of ``reference``.
 
     Raises ``HoldoutRefused`` before any read when the range touches the sealed holdout."""
     require_clear(sport, start, end)
@@ -177,10 +202,10 @@ async def load_comparisons(
         session,
         ids,
         MARKET,
-        sources=[FDUK_CLOSE.source],
-        time_bases=[FDUK_CLOSE.time_basis],
-        bookmakers=[FDUK_CLOSE.bookmaker],
-        sides=FDUK_CLOSE.sides,
+        sources=[reference.source],
+        time_bases=[reference.time_basis],
+        bookmakers=[reference.bookmaker],
+        sides=reference.sides,
     )
     oddsapi = await quotes(
         session,
@@ -203,10 +228,10 @@ async def load_comparisons(
         compare_event(
             event.id,
             event.commence_time,
-            sport,
             by_event[0][event.id],
             by_event[1][event.id],
             max_age,
+            reference=reference,
         )
         for event in events
         if event.id is not None

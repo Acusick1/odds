@@ -5,10 +5,11 @@ description: What the substitute-close comparison script compares (the Odds API'
 sources:
   - scripts.compare_substitute_close.compare_event
   - scripts.compare_substitute_close.load_comparisons
+  - scripts.compare_substitute_close.reference_close
   - scripts.compare_substitute_close.build_report
   - scripts.compare_substitute_close.main
 mentions:
-  - odds_core.close.event_close
+  - odds_core.close.pick_close
   - odds_core.close.substitute_close
   - odds_core.exchange_price.MAX_EXCHANGE_OVERROUND
   - odds_core.quotes.quotes
@@ -32,7 +33,7 @@ uv run python scripts/compare_substitute_close.py [--sport soccer_epl] [--from 2
 
 `scripts.compare_substitute_close.load_comparisons` takes each `FINAL` event of the sport in the range, then reads its prices through `odds_core.quotes.quotes`:
 
-- **FDUK close:** Betfair Exchange back prices of the source and time basis in `odds_core.close.FDUK_CLOSE`, picked by `odds_core.close.event_close`.
+- **FDUK close:** Betfair Exchange back prices of the source and time basis in `odds_core.close.FDUK_CLOSE`, picked by `scripts.compare_substitute_close.reference_close` as `odds_core.close.pick_close` picks a fallback close. `scripts.compare_substitute_close.load_comparisons` takes another FDUK close as its `reference`; the [substitute-close history check](substitute-close-history-check.md) passes FDUK's Pinnacle close.
 - **Odds API price:** `betfair_exchange` back prices of source `odds_api` and time basis `source_stamped`, the historical backfill's ([stored shape](../collection/odds-api-backfill.md#executing-calls)). A live fetch (`observed`) is not read. With `--max-age-minutes`, only snapshots stamped at most that long before kick-off are read.
 
 `scripts.compare_substitute_close.compare_event` takes, for each event, the price `odds_core.close.substitute_close` picks with the script's `--max-age-minutes` (no age cap without it): the latest Odds API historical snapshot stamped at or before kick-off that is complete and whose back vig is at most `odds_core.exchange_price.MAX_EXCHANGE_OVERROUND`; a later, wider snapshot is skipped, as the close skips one ([ADR-0014](../../docs/adr/0014-ignore-wide-exchange-prices.md)). The FDUK close has the same vig cap. The rows, thresholds and verdicts are the [close agreement test](close-agreement-test.md), with FDUK's close as the reference.

@@ -46,7 +46,7 @@ def oddsapi(
 def compare(
     fduk_quotes: list[Quote], oddsapi_quotes: list[Quote], max_age: timedelta | None = None
 ) -> cmp.EventComparison:
-    return cmp.compare_event(1, KICKOFF, "soccer_epl", fduk_quotes, oddsapi_quotes, max_age)
+    return cmp.compare_event(1, KICKOFF, fduk_quotes, oddsapi_quotes, max_age)
 
 
 def price(fair: tuple[float, float, float]) -> ExchangePrice:
