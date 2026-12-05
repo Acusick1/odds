@@ -149,7 +149,7 @@ class TestCheckedSports:
     def test_every_football_league_is_checked_for_unsettled_events_and_betfair_closes(
         self,
     ) -> None:
-        from odds_analytics.holdout import TWELVE_LEAGUES
+        from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
         from odds_lambda.health_monitor import BETFAIR_CLOSE_SPORTS, UNSETTLED_SPORTS
 
         football = {
@@ -160,5 +160,5 @@ class TestCheckedSports:
             "soccer_germany_bundesliga",
             "soccer_france_ligue_one",
         }
-        assert set(BETFAIR_CLOSE_SPORTS) == football | set(TWELVE_LEAGUES)
+        assert set(BETFAIR_CLOSE_SPORTS) == football | set(BACKFILL_FOOTBALL_LEAGUES)
         assert set(UNSETTLED_SPORTS) == football | {"baseball_mlb", "basketball_nba"}

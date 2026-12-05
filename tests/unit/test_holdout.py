@@ -20,6 +20,7 @@ from odds_analytics import holdout, holdout_run
 from odds_analytics.candidate_report import Checkpoint, ScoredBet
 from odds_cli.main import app
 from odds_core.candidates import RuleCandidate
+from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
 from odds_core.vocabulary import Source
 from typer.testing import CliRunner
 
@@ -233,7 +234,7 @@ class TestWindows:
     def test_the_sealed_sports_are_the_seventeen_leagues_nba_and_mlb(self) -> None:
         assert [w.sport for w in holdout.holdout_windows()] == [
             *holdout.FIVE_LEAGUES,
-            *holdout.TWELVE_LEAGUES,
+            *BACKFILL_FOOTBALL_LEAGUES,
             "basketball_nba",
             "baseball_mlb",
         ]

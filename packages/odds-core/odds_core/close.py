@@ -80,15 +80,9 @@ POLYMARKET_CLOSE = FallbackSpec(
     arrives_after=timedelta(0),
 )
 
-# The football leagues FDUK closes the three-way and totals markets of: the six collected live,
-# then the twelve loaded only for the Odds API backfill.
-FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
-    "soccer_epl",
-    "soccer_efl_champ",
-    "soccer_spain_la_liga",
-    "soccer_italy_serie_a",
-    "soccer_germany_bundesliga",
-    "soccer_france_ligue_one",
+# The football leagues loaded from the Odds API's historical backfill and football-data.co.uk,
+# with no live feed.
+BACKFILL_FOOTBALL_LEAGUES: tuple[str, ...] = (
     "soccer_england_league1",
     "soccer_england_league2",
     "soccer_spl",
@@ -101,6 +95,17 @@ FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
     "soccer_portugal_primeira_liga",
     "soccer_turkey_super_league",
     "soccer_greece_super_league",
+)
+
+# The football leagues FDUK closes the three-way and totals markets of.
+FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
+    "soccer_epl",
+    "soccer_efl_champ",
+    "soccer_spain_la_liga",
+    "soccer_italy_serie_a",
+    "soccer_germany_bundesliga",
+    "soccer_france_ligue_one",
+    *BACKFILL_FOOTBALL_LEAGUES,
 )
 
 # Every (sport, market) a candidate can decide, and its close; None where it has none.

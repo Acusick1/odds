@@ -26,7 +26,7 @@ status: stable
 uv run python scripts/compare_substitute_close.py [--sport soccer_epl] [--from 2024-08-01] [--to 2026-07-31] [--max-age-minutes N] [--json report.json]
 ```
 
-`--sport` is one of `odds_core.close.FDUK_CLOSED_LEAGUES` and the market is `1x2`. `--from` and `--to` are inclusive UTC days of kick-off; a range that touches the sport's [sealed holdout](candidate-backtest.md#sealed-holdout) is refused before anything is read (`odds_analytics.holdout.require_clear`). It prints the tables below and, with `--json`, writes the same figures.
+`--sport` is one of `odds_core.close.FDUK_CLOSED_LEAGUES`, the backfill-only leagues included, and the market is `1x2`. `--from` and `--to` are inclusive UTC days of kick-off; a range that touches the sport's [sealed holdout](candidate-backtest.md#sealed-holdout) is refused before anything is read (`odds_analytics.holdout.require_clear`). It prints the tables below and, with `--json`, writes the same figures.
 
 ## What is compared
 

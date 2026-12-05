@@ -24,13 +24,13 @@ Made by the user on 2026-11-26 (the five leagues, NBA) and 2026-12-03 (the twelv
 - **It comes last.** The backtest close order is the live Betfair close, then the sport's fallback (FDUK's close for football, Polymarket for NBA under [ADR-0019](0019-nba-h2h-close-betfair-with-polymarket-fallback.md)), then the substitute.
 - **Backtests only.** The live forward test, the candidate report on paper trades and the retail-EV target are unchanged.
 - **MLB's empty < 0.25 band is not applicable.** No outcome of the 618 games was priced below 0.25: a two-way MLB moneyline rarely has a favourite above 0.75. The user accepted the test on the two bands that fill.
-- **MLB `h2h` has a live close:** the live Betfair close of ADR-0012, with no fallback (`odds_core.close.CLOSES`), so MLB candidates can register and be scored. MLB totals still have no close.
+- **MLB `h2h` has a live close:** the live Betfair close of ADR-0012, with no fallback (`odds_core.close.CLOSES`), so an MLB candidate's forward-test bets are scored by EV, not reported on P&L alone. MLB totals still have no close.
 - **Football totals get no substitute**, because the Odds API has no Betfair Exchange totals price (#859).
 
 ## Considered options
 
-- **The substitute before Polymarket for NBA.** Its evidence (164 games) is larger than Polymarket's (11 games, ADR-0019). Polymarket's history begins 2026-10-21, after every bought NBA season ends, so the order changes no bought game; keeping the fallback first leaves the backtest's order the forward test's plus one step `(inferred)`.
-- **A substitute for MLB without a live close.** A backtest-only close would let MLB ideas screen but never register, so the forward test could never decide them.
+- **The substitute before Polymarket for NBA.** Its evidence (164 games) is larger than Polymarket's (11 games, ADR-0019). Polymarket's history begins 2026-10-21, after the bought 2022-26 seasons end, so the order changes none of their games; it matters only for the 2026-27 games bought since, where both can exist. Keeping the fallback first leaves the backtest's order the forward test's plus one step `(inferred)`.
+- **A substitute for MLB without a live close.** A backtest-only close would let MLB ideas screen, but their forward tests would have no close to score EV against, so they could never be promoted or killed by EV.
 
 ## Consequences
 

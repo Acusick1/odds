@@ -37,7 +37,7 @@ A file loaded by path may be an unregistered draft. `odds_core.candidates.load_c
 
 These windows are sealed (`odds_analytics.holdout.holdout_windows`, [ADR-0021](../../docs/adr/0021-sealed-holdout-and-one-shot-gate.md), [ADR-0029](../../docs/adr/0029-seal-the-twelve-leagues-nba-and-mlb.md)):
 
-- the 2025-26 season (1 August 2025 to 31 July 2026) of the Championship, La Liga, Serie A, the Bundesliga and Ligue 1 (`odds_analytics.holdout.FIVE_LEAGUES`) and of the twelve backfill-only football leagues (`odds_analytics.holdout.TWELVE_LEAGUES`);
+- the 2025-26 season (1 August 2025 to 31 July 2026) of the Championship, La Liga, Serie A, the Bundesliga and Ligue 1 (`odds_analytics.holdout.FIVE_LEAGUES`) and of the twelve backfill-only football leagues (`odds_core.close.BACKFILL_FOOTBALL_LEAGUES`);
 - NBA 2025-26, 21 October 2025 to 30 June 2026;
 - MLB 2026, the calendar year. EPL has no sealed window: its seasons are development data ([ADR-0024](../../docs/adr/0024-epl-2022-24-is-development-data.md)), so a pre-registration that lists it runs on its other leagues and records EPL as a league without a window.
 

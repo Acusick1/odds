@@ -25,6 +25,7 @@ from typing import Annotated, Literal
 
 import yaml
 from odds_core.bookmakers import BookSet
+from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -55,21 +56,6 @@ FIVE_LEAGUES = (
     "soccer_germany_bundesliga",
     "soccer_france_ligue_one",
 )
-# The football leagues loaded only for the Odds API backfill (ADR-0029).
-TWELVE_LEAGUES = (
-    "soccer_england_league1",
-    "soccer_england_league2",
-    "soccer_spl",
-    "soccer_germany_bundesliga2",
-    "soccer_italy_serie_b",
-    "soccer_spain_segunda_division",
-    "soccer_france_ligue_two",
-    "soccer_netherlands_eredivisie",
-    "soccer_belgium_first_div",
-    "soccer_portugal_primeira_liga",
-    "soccer_turkey_super_league",
-    "soccer_greece_super_league",
-)
 
 
 class HoldoutRefused(ValueError):
@@ -90,7 +76,7 @@ class Window(BaseModel):
 def holdout_windows() -> list[Window]:
     football = [
         Window(sport=s, start=date(2025, 8, 1), end=date(2026, 7, 31))
-        for s in (*FIVE_LEAGUES, *TWELVE_LEAGUES)
+        for s in (*FIVE_LEAGUES, *BACKFILL_FOOTBALL_LEAGUES)
     ]
     return [
         *football,
