@@ -20,7 +20,6 @@ from odds_analytics.exchange_totals import (
     load_games,
     plan_calls,
 )
-from odds_core.api_models import HistoricalEventOddsResponse
 from odds_core.models import (
     Event,
     EventExternalId,
@@ -30,6 +29,7 @@ from odds_core.models import (
     SnapshotPayload,
 )
 from odds_core.vocabulary import Market, Source, TimeBasis
+from odds_lambda.data_fetcher import HistoricalEventOddsResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

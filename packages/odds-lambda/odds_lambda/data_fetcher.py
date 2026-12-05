@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import TracebackType
 from typing import Any, Self
@@ -10,7 +11,6 @@ import aiohttp
 import structlog
 from odds_core.api_models import (
     EventsResponse,
-    HistoricalEventOddsResponse,
     HistoricalOddsResponse,
     OddsResponse,
     ScoresResponse,
@@ -67,6 +67,19 @@ def _header_int(headers: Mapping[str, str], name: str) -> int | None:
 
 def _optional_datetime(value: str | None) -> datetime | None:
     return parse_api_datetime(value) if value else None
+
+
+@dataclass(slots=True)
+class HistoricalEventOddsResponse:
+    """Response from get_historical_event_odds(): ``body`` is the API's JSON as received
+    (``timestamp``, ``previous_timestamp``, ``next_timestamp`` and the event's ``data``);
+    ``units_used`` is the call's cost from ``x-requests-last``."""
+
+    body: dict[str, Any]
+    response_time_ms: int
+    quota_remaining: int | None
+    quota_used: int | None
+    units_used: int | None
 
 
 class TheOddsAPIClient:

@@ -77,19 +77,6 @@ class HistoricalOddsResponse:
     next_snapshot_time: datetime | None = None
 
 
-@dataclass(slots=True)
-class HistoricalEventOddsResponse:
-    """Response from get_historical_event_odds(): ``body`` is the API's JSON as received
-    (``timestamp``, ``previous_timestamp``, ``next_timestamp`` and the event's ``data``);
-    ``units_used`` is the call's cost from ``x-requests-last``."""
-
-    body: dict
-    response_time_ms: int
-    quota_remaining: int | None
-    quota_used: int | None
-    units_used: int | None
-
-
 def parse_scores_from_api_dict(score_data: dict) -> tuple[int | None, int | None]:
     """
     Extract home and away scores from API scores response.

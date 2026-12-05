@@ -99,7 +99,7 @@ Python 3.12+ (`pyproject.toml`), a uv workspace linted by one root ruff configur
 | `odds_core.as_of` | `odds_core.as_of.latest_snapshot`: which stored prices count as known at a decision time ([candidate rules](../evaluation/candidate-rules.md#market-state)) |
 | `utils.py` | `odds_core.utils.relabel_three_way_markets` |
 | `odds_core.sports`, `odds_core.team`, `odds_core.league_teams`, `odds_core.time`, `odds_core.logging_setup` | [Sport keys](../collection/sport-and-market-keys.md) and each league's timezone, which sets its game day ([coverage checks](../storage/coverage-checks.md#tiercoveragevalidator)), [team-name normalization](../storage/events.md#team-name-normalizer) (the football leagues, the backfill-only ones included, from the 2022-23 season (April 2023), MLB and NBA, one alias map across sources) and each league's [canonical teams](../storage/event-resolver.md#canonical-teams) with the NBA ticker abbreviations, [timezone helpers](timezones.md) (including `odds_core.time.parse_date`), structlog setup |
-| `odds_core.api_models` | The Odds API response models (including the unparsed event-odds response) and event factories ([Odds API client](../collection/odds-api-client.md)) |
+| `odds_core.api_models` | The Odds API response models and event factories ([Odds API client](../collection/odds-api-client.md)) |
 
 Importing `odds_core.alerts` builds `odds_core.config.get_settings()` ([Read at import](configuration.md#read-at-import)), and the CLI, the jobs and the MCP server all import it. Every `odds` command therefore needs `ODDS_API_KEY` and `DATABASE_URL` to resolve, even commands that never touch the API or database ([Configuration](configuration.md)).
 
