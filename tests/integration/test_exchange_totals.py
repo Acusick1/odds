@@ -115,7 +115,7 @@ def runner(session: AsyncSession, client: FakeClient, **kwargs: Any) -> Exchange
     )
 
 
-async def add_game(
+async def add_totals_game(
     session: AsyncSession,
     event_id: int = 1,
     kickoff: datetime = KICKOFF,
@@ -134,7 +134,7 @@ async def add_game(
 
 @pytest.fixture
 async def game(pglite_async_session: AsyncSession) -> TotalsGame:
-    return await add_game(pglite_async_session)
+    return await add_totals_game(pglite_async_session)
 
 
 class TestPlan:
@@ -165,10 +165,10 @@ class TestPlan:
         self, pglite_async_session: AsyncSession
     ) -> None:
         session = pglite_async_session
-        await add_game(session, 1)
-        await add_game(session, 2, status=EventStatus.SCHEDULED, odds_api_id="api2")
-        await add_game(session, 3, odds_api_id=None)
-        await add_game(session, 4, KICKOFF + timedelta(days=30), odds_api_id="api4")
+        await add_totals_game(session, 1)
+        await add_totals_game(session, 2, status=EventStatus.SCHEDULED, odds_api_id="api2")
+        await add_totals_game(session, 3, odds_api_id=None)
+        await add_totals_game(session, 4, KICKOFF + timedelta(days=30), odds_api_id="api4")
 
         games = await load_games(
             ["soccer_epl"], FIRST_SNAPSHOT, KICKOFF + timedelta(days=1), SessionFactory(session)
@@ -306,3 +306,16 @@ class TestRun:
 
         assert len(client.requests) == 1
         assert (await pglite_async_session.execute(select(Event))).first() is not None
+
+    async def test_a_snapshot_already_stored_keeps_no_second_payload(
+        self, pglite_async_session: AsyncSession, game: TotalsGame
+    ) -> None:
+        session = pglite_async_session
+        await runner(session, FakeClient(totals_body())).run([TotalsCall(game, 60)])
+        # The provider's previous snapshot answers a call after a gap.
+        client = FakeClient(totals_body())
+
+        result = await runner(session, client).run([TotalsCall(game, 55)])
+
+        assert (result.calls_made, result.snapshots_stored) == (1, 0)
+        assert len((await session.execute(select(SnapshotPayload))).all()) == 1

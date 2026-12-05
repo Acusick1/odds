@@ -19,7 +19,7 @@ from odds_core.time import parse_api_datetime, utc_isoformat
 from odds_core.vocabulary import Market, Source, TimeBasis
 from odds_lambda.data_fetcher import TheOddsAPIClient
 from odds_lambda.price_rows import ODDS_API_EXCHANGE_TOTALS
-from odds_lambda.storage.shaped_snapshots import SnapshotShape, store_payload
+from odds_lambda.storage.shaped_snapshots import SnapshotShape, discard_payload, store_payload
 from odds_lambda.storage.writers import OddsWriter
 from sqlalchemy import select
 
@@ -270,7 +270,8 @@ class ExchangeTotalsRunner:
 
     async def _store(self, call: TotalsCall, body: dict[str, Any]) -> tuple[int, datetime]:
         """Store the response's event as snapshots at its own timestamp, with the response as
-        their payload; returns the snapshots written and that timestamp."""
+        their payload, kept only when a snapshot is written; returns the snapshots written and
+        that timestamp."""
         snapshot_time = parse_api_datetime(body["timestamp"])
         async with self._session_factory() as session:
             payload_id = await store_payload(session, body)
@@ -280,6 +281,8 @@ class ExchangeTotalsRunner:
                 snapshot_time=snapshot_time,
                 shape=SnapshotShape(Source.ODDS_API, TimeBasis.SOURCE_STAMPED, payload_id),
             )
+            if not stored.inserted:
+                await discard_payload(session, payload_id)
             await session.commit()
         return stored.snapshots_written, snapshot_time
 
