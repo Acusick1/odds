@@ -22,6 +22,7 @@ When #730 ran, [ADR-0021](0021-sealed-holdout-and-one-shot-gate.md) sealed EPL 2
   The Odds API price is the latest complete snapshot stamped at or before kick-off and at most 10 minutes before it, whose back overround is within `odds_core.exchange_price.MAX_EXCHANGE_OVERROUND` ([ADR-0014](0014-ignore-wide-exchange-prices.md)). It is devigged proportionally, like the other closes.
 - **Backtests only.** The substitute scores development replays and holdout runs. The live forward test's score, the candidate report on paper trades, and the retail-EV target are unchanged.
 - **EPL `1x2` only.** The test ran on EPL. Other leagues keep the ADR-0012 close order. Totals get no substitute, because the Odds API has no Betfair Exchange totals price (#859).
+- Superseded in part: [ADR-0028](0028-substitute-close-for-every-league-backtest.md) extends the substitute to every football league's `1x2`, NBA `h2h` and MLB `h2h`.
 - **The substitute scores EPL bets wherever FDUK has no close,** including EPL 2022-23 and 2023-24, which ADR-0024 makes development data in place of ADR-0021's EPL seal. EPL development screens can therefore score EPL from 2023-04-01, when the Odds API's Betfair EPL h2h begins.
 
 ## Considered options

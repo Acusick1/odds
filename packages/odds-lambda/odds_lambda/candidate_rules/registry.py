@@ -25,7 +25,6 @@ from odds_lambda.candidate_rules.single_book_outlier import SINGLE_BOOK_OUTLIER
 from odds_lambda.candidate_rules.subsidised_outcome import SUBSIDISED_OUTCOME
 
 _FOOTBALL_MARKETS = frozenset({Market.ONE_X_TWO, Market.TOTALS})
-_BACKFILL_FOOTBALL_MARKETS = frozenset({Market.ONE_X_TWO})
 # The markets a candidate of each sport can decide.
 SPORT_MARKETS: dict[SportKey, frozenset[Market]] = {
     "soccer_epl": _FOOTBALL_MARKETS,
@@ -34,18 +33,18 @@ SPORT_MARKETS: dict[SportKey, frozenset[Market]] = {
     "soccer_italy_serie_a": _FOOTBALL_MARKETS,
     "soccer_germany_bundesliga": _FOOTBALL_MARKETS,
     "soccer_france_ligue_one": _FOOTBALL_MARKETS,
-    "soccer_england_league1": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_england_league2": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_spl": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_germany_bundesliga2": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_italy_serie_b": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_spain_segunda_division": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_france_ligue_two": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_netherlands_eredivisie": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_belgium_first_div": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_portugal_primeira_liga": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_turkey_super_league": _BACKFILL_FOOTBALL_MARKETS,
-    "soccer_greece_super_league": _BACKFILL_FOOTBALL_MARKETS,
+    "soccer_england_league1": _FOOTBALL_MARKETS,
+    "soccer_england_league2": _FOOTBALL_MARKETS,
+    "soccer_spl": _FOOTBALL_MARKETS,
+    "soccer_germany_bundesliga2": _FOOTBALL_MARKETS,
+    "soccer_italy_serie_b": _FOOTBALL_MARKETS,
+    "soccer_spain_segunda_division": _FOOTBALL_MARKETS,
+    "soccer_france_ligue_two": _FOOTBALL_MARKETS,
+    "soccer_netherlands_eredivisie": _FOOTBALL_MARKETS,
+    "soccer_belgium_first_div": _FOOTBALL_MARKETS,
+    "soccer_portugal_primeira_liga": _FOOTBALL_MARKETS,
+    "soccer_turkey_super_league": _FOOTBALL_MARKETS,
+    "soccer_greece_super_league": _FOOTBALL_MARKETS,
     "baseball_mlb": frozenset({Market.H2H, Market.TOTALS}),
     "basketball_nba": frozenset({Market.H2H}),
 }

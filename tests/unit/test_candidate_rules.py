@@ -923,7 +923,7 @@ class TestValidateCandidateRules:
             _candidate(leagues=["soccer_epl", "soccer_epl"])
 
     def test_registration_accepts_a_league_whose_close_is_none(self) -> None:
-        validate_candidate_rules([_candidate(leagues=["baseball_mlb"], market="h2h")])
+        validate_candidate_rules([_candidate(leagues=["baseball_mlb"], market="totals")])
 
     def test_registration_refuses_a_league_missing_from_closes(
         self, monkeypatch: pytest.MonkeyPatch
@@ -934,7 +934,7 @@ class TestValidateCandidateRules:
             validate_candidate_rules([_candidate(leagues=["baseball_mlb"], market="h2h")])
 
     def test_a_league_without_a_close_still_resolves_as_a_draft(self) -> None:
-        resolve_rule(_candidate(leagues=["baseball_mlb"], market="h2h"))
+        resolve_rule(_candidate(leagues=["baseball_mlb"], market="totals"))
 
     def test_market_without_a_rule_fails(self) -> None:
         with pytest.raises(ValueError, match="'gap'.*no rule decides market 'spreads'"):

@@ -354,7 +354,9 @@ class TestReplay:
         self, pglite_async_session
     ) -> None:
         session = pglite_async_session
-        event = make_nba_event(1, KICKOFF, status=EventStatus.FINAL, home_score=110, away_score=100)
+        # After NBA's sealed 2025-26 season.
+        kickoff = datetime(2026, 7, 10, 0, 0, tzinfo=UTC)
+        event = make_nba_event(1, kickoff, status=EventStatus.FINAL, home_score=110, away_score=100)
         session.add(event)
 
         def two_way(key: str, home: float, away: float) -> dict[str, Any]:
@@ -368,7 +370,7 @@ class TestReplay:
             session,
             make_tagged_snapshot(
                 1,
-                T - timedelta(minutes=5),
+                kickoff - timedelta(minutes=65),
                 [two_way("bet365", 2.2, 1.7), two_way("betfair_exchange", 2.0, 2.0)],
                 "oddsportal_live",
             ),
@@ -380,11 +382,19 @@ class TestReplay:
         }
         await store_tagged(
             session,
-            make_tagged_snapshot(1, KICKOFF - timedelta(minutes=2), [polymarket], "polymarket"),
+            make_tagged_snapshot(1, kickoff - timedelta(minutes=2), [polymarket], "polymarket"),
         )
         await session.commit()
 
-        result = await run(session, candidate(market="h2h", leagues=["basketball_nba"]))
+        result = await replay(
+            session,
+            candidate(market="h2h", leagues=["basketball_nba"]),
+            date(2026, 7, 1),
+            date(2026, 7, 31),
+            1,
+            now=NOW,
+            n_boot=N_BOOT,
+        )
 
         assert result.coverage.bets == 1 and result.coverage.bets_with_close == 1
         # The home side won at 2.2.
@@ -468,7 +478,7 @@ class TestSubstituteClose:
         assert result.league_coverage is not None
         assert result.league_coverage["soccer_epl"].closes == result.coverage.closes
 
-    async def test_another_league_gets_no_substitute(self, pglite_async_session) -> None:
+    async def test_another_football_league_takes_it(self, pglite_async_session) -> None:
         session = pglite_async_session
         # Before La Liga's sealed 2025-26 season.
         kickoff = datetime(2025, 4, 10, 15, 0, tzinfo=UTC)
@@ -485,7 +495,7 @@ class TestSubstituteClose:
             n_boot=N_BOOT,
         )
 
-        assert (result.coverage.bets, result.coverage.bets_with_close) == (1, 0)
+        assert (result.coverage.bets, result.coverage.bets_with_close) == (1, 1)
 
     async def test_the_forward_test_report_does_not_take_it(self, pglite_async_session) -> None:
         session = pglite_async_session

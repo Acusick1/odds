@@ -18,7 +18,7 @@ status: stable
 
 # Substitute-close comparison
 
-`scripts.compare_substitute_close` measures whether the Odds API's Betfair Exchange price near kick-off can stand in for a backtest's close where no Betfair close exists ([#730](https://github.com/Acusick1/odds/issues/730)). Its EPL result is the evidence of [ADR-0023](../../docs/adr/0023-odds-api-betfair-substitute-close-for-epl-backtests.md), which makes that price the EPL backtest's substitute close ([replay close](candidate-backtest.md#replay)), chosen by the same function within 10 minutes of kick-off. It reads only: its transaction is `SET TRANSACTION READ ONLY`, and it calls no API. The close it tests against is FDUK's Betfair Exchange close, which [scoring](../modelling/clv-target.md#the-retail-ev-target) uses for the football leagues in `odds_core.close.FDUK_CLOSED_LEAGUES`.
+`scripts.compare_substitute_close` measures whether the Odds API's Betfair Exchange price near kick-off can stand in for a backtest's close where no Betfair close exists ([#730](https://github.com/Acusick1/odds/issues/730)). Its EPL result is the evidence of [ADR-0023](../../docs/adr/0023-odds-api-betfair-substitute-close-for-epl-backtests.md), which makes that price the EPL backtest's substitute close ([replay close](candidate-backtest.md#replay)), chosen by the same function within 10 minutes of kick-off; its runs on the other seventeen football leagues are the football evidence of [ADR-0028](../../docs/adr/0028-substitute-close-for-every-league-backtest.md), which extends the substitute to them. NBA's and MLB's comparisons, against the live Betfair close, are not this script. It reads only: its transaction is `SET TRANSACTION READ ONLY`, and it calls no API. The close it tests against is FDUK's Betfair Exchange close, which [scoring](../modelling/clv-target.md#the-retail-ev-target) uses for the football leagues in `odds_core.close.FDUK_CLOSED_LEAGUES`.
 
 ## Usage
 
@@ -26,7 +26,7 @@ status: stable
 uv run python scripts/compare_substitute_close.py [--sport soccer_epl] [--from 2024-08-01] [--to 2026-07-31] [--max-age-minutes N] [--json report.json]
 ```
 
-`--sport` is one of `odds_core.close.FDUK_CLOSED_LEAGUES` and the market is `1x2`. `--from` and `--to` are inclusive UTC days of kick-off; a range that touches the sport's [sealed holdout](candidate-backtest.md#sealed-holdout) is refused before anything is read (`odds_analytics.holdout.require_clear`). It prints the tables below and, with `--json`, writes the same figures.
+`--sport` is one of `odds_core.close.FDUK_CLOSED_LEAGUES`, the backfill-only leagues included, and the market is `1x2`. `--from` and `--to` are inclusive UTC days of kick-off; a range that touches the sport's [sealed holdout](candidate-backtest.md#sealed-holdout) is refused before anything is read (`odds_analytics.holdout.require_clear`). It prints the tables below and, with `--json`, writes the same figures.
 
 ## What is compared
 

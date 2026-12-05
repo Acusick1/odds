@@ -25,6 +25,7 @@ from typing import Annotated, Literal
 
 import yaml
 from odds_core.bookmakers import BookSet
+from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -47,7 +48,7 @@ SELECTION_RULE_PATTERN = r"^https://github\.com/[^/\s]+/[^/\s]+/(issues|pull)/[0
 # Below this many holdout bets the gate asks only that the cell is not killed, and flags it.
 MIN_GATE_BETS = 30
 
-# Seasons run 1 August to 31 July.
+# Football seasons run 1 August to 31 July.
 FIVE_LEAGUES = (
     "soccer_efl_champ",
     "soccer_spain_la_liga",
@@ -73,7 +74,16 @@ class Window(BaseModel):
 
 
 def holdout_windows() -> list[Window]:
-    return [Window(sport=s, start=date(2025, 8, 1), end=date(2026, 7, 31)) for s in FIVE_LEAGUES]
+    football = [
+        Window(sport=s, start=date(2025, 8, 1), end=date(2026, 7, 31))
+        for s in (*FIVE_LEAGUES, *BACKFILL_FOOTBALL_LEAGUES)
+    ]
+    return [
+        *football,
+        # The 2025-26 season of backfills/odds-api-nba-2024-26.yaml (ADR-0029).
+        Window(sport="basketball_nba", start=date(2025, 10, 21), end=date(2026, 6, 30)),
+        Window(sport="baseball_mlb", start=date(2026, 1, 1), end=date(2026, 12, 31)),
+    ]
 
 
 def windows_of(sport: str) -> list[Window]:

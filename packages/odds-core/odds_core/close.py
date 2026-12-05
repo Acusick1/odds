@@ -1,5 +1,6 @@
 """The close of an event's market: the live Betfair Exchange price ADR-0012 takes, else the
-fallback of the event's sport (ADR-0019); in a backtest, else the substitute (ADR-0023)."""
+fallback of the event's sport (ADR-0019); in a backtest, else the substitute (ADR-0023,
+ADR-0028)."""
 
 from __future__ import annotations
 
@@ -79,17 +80,8 @@ POLYMARKET_CLOSE = FallbackSpec(
     arrives_after=timedelta(0),
 )
 
-# The football leagues FDUK closes the three-way and totals markets of.
-FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
-    "soccer_epl",
-    "soccer_efl_champ",
-    "soccer_spain_la_liga",
-    "soccer_italy_serie_a",
-    "soccer_germany_bundesliga",
-    "soccer_france_ligue_one",
-)
-
-# The football leagues loaded only for the Odds API backfill, whose three-way market has no close.
+# The football leagues loaded from the Odds API's historical backfill and football-data.co.uk,
+# with no live feed.
 BACKFILL_FOOTBALL_LEAGUES: tuple[str, ...] = (
     "soccer_england_league1",
     "soccer_england_league2",
@@ -105,24 +97,39 @@ BACKFILL_FOOTBALL_LEAGUES: tuple[str, ...] = (
     "soccer_greece_super_league",
 )
 
-# Every (sport, market) a candidate can decide, and its close; None where it has none (MLB,
-# the backfill-only football leagues, ADR-0019).
+# The football leagues FDUK closes the three-way and totals markets of.
+FDUK_CLOSED_LEAGUES: tuple[str, ...] = (
+    "soccer_epl",
+    "soccer_efl_champ",
+    "soccer_spain_la_liga",
+    "soccer_italy_serie_a",
+    "soccer_germany_bundesliga",
+    "soccer_france_ligue_one",
+    *BACKFILL_FOOTBALL_LEAGUES,
+)
+
+# Every (sport, market) a candidate can decide, and its close; None where it has none.
 CLOSES: dict[tuple[str, Market], CloseSpec | None] = {
     **{
         (league, market): CloseSpec(FDUK_CLOSE)
         for league in FDUK_CLOSED_LEAGUES
         for market in (Market.ONE_X_TWO, Market.TOTALS)
     },
-    **{(league, Market.ONE_X_TWO): None for league in BACKFILL_FOOTBALL_LEAGUES},
     ("basketball_nba", Market.H2H): CloseSpec(POLYMARKET_CLOSE),
-    ("baseball_mlb", Market.H2H): None,
+    ("baseball_mlb", Market.H2H): CloseSpec(None),
     ("baseball_mlb", Market.TOTALS): None,
 }
 
 
 # The (sport, market)s whose backtests take the substitute close where ``event_close`` has none
-# (ADR-0023).
-SUBSTITUTE_CLOSED: frozenset[tuple[str, Market]] = frozenset({("soccer_epl", Market.ONE_X_TWO)})
+# (ADR-0023, ADR-0028).
+SUBSTITUTE_CLOSED: frozenset[tuple[str, Market]] = frozenset(
+    {
+        *((league, Market.ONE_X_TWO) for league in FDUK_CLOSED_LEAGUES),
+        ("basketball_nba", Market.H2H),
+        ("baseball_mlb", Market.H2H),
+    }
+)
 
 
 def close_spec(sport: str, market: str) -> CloseSpec | None:

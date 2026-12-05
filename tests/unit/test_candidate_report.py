@@ -1088,7 +1088,7 @@ class TestLoadScoredBets:
         assert betfair.ev == pytest.approx(0.5 * 2.1 - 1)
         assert polymarket.p_close == pytest.approx(0.6 / 1.01)
         assert neither.p_close is None
-        assert mlb_bet.p_close is None
+        assert mlb_bet.p_close == pytest.approx(0.5)
 
     @pytest.mark.asyncio
     async def test_close_quotes_give_the_close_of_all_quotes(
