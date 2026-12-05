@@ -2769,6 +2769,7 @@ name = "odds-analytics"
 version = "0.1.0"
 source = { editable = "packages/odds-analytics" }
 dependencies = [
+    { name = "aiohttp" },
     { name = "joblib" },
     { name = "numpy" },
     { name = "odds-core" },
@@ -2801,6 +2802,7 @@ ml = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.9.0" },
     { name = "joblib", specifier = ">=1.3.0" },
     { name = "mlflow", marker = "extra == 'training'", specifier = ">=2.0.0" },
     { name = "numpy", specifier = ">=1.24.0" },
