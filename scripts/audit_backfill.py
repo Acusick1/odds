@@ -338,7 +338,8 @@ async def load_unmatched_listings(
 ) -> list[tuple[str, str, str, int]]:
     """Games listed in the stored responses of the events that attached to no event in that
     response: home, away, listed kick-off and the number of responses listing it. A response
-    that attached nothing is not stored, so it is not seen here."""
+    that attached nothing is not stored, so it is not seen here. Only list payloads are read:
+    exchange totals store a single event object, which lists no games."""
     rows = await session.execute(
         text(
             "WITH p AS (SELECT DISTINCT payload_id FROM odds_snapshots "
@@ -346,6 +347,7 @@ async def load_unmatched_listings(
             "AND payload_id IS NOT NULL) "
             "SELECT x->>'home_team', x->>'away_team', x->>'commence_time', count(*) "
             "FROM p JOIN snapshot_payloads sp ON sp.id = p.payload_id "
+            "AND jsonb_typeof(sp.payload) = 'array' "
             "CROSS JOIN LATERAL jsonb_array_elements(sp.payload) x "
             "WHERE NOT EXISTS (SELECT 1 FROM odds_snapshots s2 JOIN event_external_ids ee "
             "ON ee.event_id = s2.event_id AND ee.source = :source "
