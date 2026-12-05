@@ -11,7 +11,7 @@ from enum import StrEnum
 import structlog
 from odds_core.league_teams import league_team
 from odds_core.models import DataQualityLog, Event, EventExternalId, EventStatus
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name
 from odds_core.time import ensure_utc
 from odds_core.vocabulary import EXTERNAL_ID_SOURCES, Source
 from sqlalchemy import select, text
@@ -295,7 +295,9 @@ def _league_teams(game: ListedGame) -> tuple[str, str]:
 
 def _lock_key(game: ListedGame) -> int:
     return event_lock_key(
-        game.sport_key, normalize_team_name(game.home_team), normalize_team_name(game.away_team)
+        game.sport_key,
+        league_team_name(game.home_team, game.sport_key),
+        league_team_name(game.away_team, game.sport_key),
     )
 
 

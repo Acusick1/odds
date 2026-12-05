@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name
 
 # NBA ticker abbreviation (Polymarket's, PBPStats') → canonical team name
 NBA_ABBREV_MAP: dict[str, str] = {
@@ -760,7 +760,7 @@ class UnknownTeam(ValueError):
         if sport_key not in LEAGUE_TEAMS:
             reason = "a league with no canonical team list"
         else:
-            reason = f"normalises to {normalize_team_name(name)!r}, not a canonical team"
+            reason = f"normalises to {league_team_name(name, sport_key)!r}, not a canonical team"
         super().__init__(f"{sport_key}: team {name!r} refused, {reason}")
 
 
@@ -770,7 +770,7 @@ def league_team(sport_key: str, name: str) -> str:
     Raises:
         UnknownTeam: when ``name`` normalises to none of the league's ``LEAGUE_TEAMS``.
     """
-    canonical = normalize_team_name(name)
+    canonical = league_team_name(name, sport_key)
     if canonical not in LEAGUE_TEAMS.get(sport_key, frozenset()):
         raise UnknownTeam(sport_key, name)
     return canonical

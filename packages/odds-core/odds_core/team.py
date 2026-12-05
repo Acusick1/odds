@@ -7,6 +7,9 @@ Passthrough for names that are already canonical.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 # Each league's canonical names are listed in odds_core.league_teams.LEAGUE_TEAMS. EPL and
 # MLB names are The Odds API's.
 #
@@ -389,6 +392,30 @@ def normalize_team_name(name: str) -> str:
     if canonical is not None:
         return canonical
     return cleaned
+
+
+# The Odds API's spelling of a club that differs from the global map's in one league, by sport
+# key. Keys are lowercased spellings, as in ``_TEAM_ALIASES``, and values are canonical names of
+# that league's ``odds_core.league_teams.LEAGUE_TEAMS``.
+LEAGUE_TEAM_ALIASES: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {
+        # Celta B, the reserve side, is "Celta Vigo" in the 2026-27 Segunda
+        "soccer_spain_segunda_division": MappingProxyType({"celta vigo": "Celta Fortuna"}),
+    }
+)
+
+
+def league_team_name(name: str, sport_key: str) -> str:
+    """Normalize a team name as ``normalize_team_name`` does, reading the league's own aliases
+    (``LEAGUE_TEAM_ALIASES``) first.
+
+    >>> league_team_name("Celta Vigo", "soccer_spain_segunda_division")
+    'Celta Fortuna'
+    >>> league_team_name("Celta Vigo", "soccer_spain_la_liga")
+    'Celta Vigo'
+    """
+    scoped = LEAGUE_TEAM_ALIASES.get(sport_key, {}).get(" ".join(name.lower().split()))
+    return scoped if scoped is not None else normalize_team_name(name)
 
 
 def team_abbrev(name: str) -> str:

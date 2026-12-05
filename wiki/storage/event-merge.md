@@ -38,7 +38,7 @@ Events holding different MLB `gamePk`s (`mlb_stats_api` external ids, `odds_lamb
 
 ## Finding and merging are separate
 
-The finders only read. `odds_lambda.storage.event_merge.find_match_id` (±2 h, used by `odds_lambda.live_events.LiveEventFinder.game_key`) returns the candidate `odds_lambda.storage.event_merge.kept_event` picks; `odds_lambda.storage.event_merge.find_match_candidates` returns every candidate, for the [event resolver](event-resolver.md#steps) and the MLB claim rules ([live MLB events](event-matching.md#live-mlb-events)). `odds_lambda.storage.event_merge.find_historical_candidates` (±24 h, same league) returns every candidate for the historical loaders, which the resolver reduces to a lone candidate or the nearest within ±2 h ([Event resolver](event-resolver.md#steps)), so neighbouring events of the same teams (an NBA back-to-back) are never conflated. No finder merges or deletes.
+The finders only read. `odds_lambda.storage.event_merge.find_match_id` (±2 h, used by `odds_lambda.live_events.LiveEventFinder.game_key` with the league's team names) returns the candidate `odds_lambda.storage.event_merge.kept_event` picks; `odds_lambda.storage.event_merge.find_match_candidates` returns every candidate, for the [event resolver](event-resolver.md#steps) and the MLB claim rules ([live MLB events](event-matching.md#live-mlb-events)). `odds_lambda.storage.event_merge.find_historical_candidates` (±24 h, same league) returns every candidate for the historical loaders, which the resolver reduces to a lone candidate or the nearest within ±2 h ([Event resolver](event-resolver.md#steps)), so neighbouring events of the same teams (an NBA back-to-back) are never conflated. No finder merges or deletes.
 
 Merging happens in three places only:
 
