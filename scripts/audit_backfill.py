@@ -364,7 +364,7 @@ async def load_unmatched_listings(
 
 
 async def load_stored_times(session: AsyncSession, event_ids: Sequence[int]) -> list[datetime]:
-    """Every distinct snapshot time on the events of a stored historical-odds response, in any
+    """Every distinct snapshot time of the events' stored historical-odds responses, in any
     market or none. Historical-odds responses are lists; exchange totals store a single event
     object, from event-odds calls outside the manifest."""
     rows = await session.execute(
@@ -661,8 +661,8 @@ async def audit_season(
             )
         )
     out.append(
-        "Stored snapshot times off the grid's phase (outside their nearest grid time's "
-        f"whole minute): "
+        "Stored historical-odds snapshot times off the grid's phase (outside their nearest grid "
+        "time's whole minute): "
         f"{len(off)}" + (f" ({', '.join(_iso(t) for t in off)})." if off else ".")
     )
 
