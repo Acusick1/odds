@@ -364,11 +364,15 @@ async def load_unmatched_listings(
 
 
 async def load_stored_times(session: AsyncSession, event_ids: Sequence[int]) -> list[datetime]:
-    """Every distinct Odds API historical snapshot time on the events, in any market or none."""
+    """Every distinct snapshot time on the events of a stored historical-odds response, in any
+    market or none. Historical-odds responses are lists; exchange totals store a single event
+    object, from event-odds calls outside the manifest."""
     rows = await session.execute(
         text(
-            "SELECT DISTINCT snapshot_time FROM odds_snapshots WHERE event_id = ANY(:ids) "
-            "AND source = :source AND time_basis = :basis ORDER BY 1"
+            "SELECT DISTINCT s.snapshot_time FROM odds_snapshots s "
+            "JOIN snapshot_payloads sp ON sp.id = s.payload_id "
+            "AND jsonb_typeof(sp.payload) = 'array' WHERE s.event_id = ANY(:ids) "
+            "AND s.source = :source AND s.time_basis = :basis ORDER BY 1"
         ),
         {
             "ids": list(event_ids),
@@ -676,8 +680,8 @@ async def audit_season(
     out.append(
         f"### Calls, {name}\n\nPlanned {rec.planned:,}; stored {rec.stored:,}; covered by a "
         "recorded gap "
-        f"{rec.gap:,}; missing {len(rec.missing):,}. Distinct stored snapshot times, any "
-        f"market: {len(stored):,}, × {manifest.units_per_call} units = "
+        f"{rec.gap:,}; missing {len(rec.missing):,}. Distinct stored historical-odds "
+        f"snapshot times, any market: {len(stored):,}, × {manifest.units_per_call} units = "
         f"{len(stored) * manifest.units_per_call:,} units. `{market}` snapshot times matching no "
         f"planned call (gap returns, probes): {len(rec.unplanned):,}. Planned calls that serve "
         "only "
