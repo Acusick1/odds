@@ -14,4 +14,4 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 ## Production ops tickets
 
-`ready-for-ops` marks a fully specified production ops ticket: a fixture load or a paid backfill run on the production host. It is not a canonical role and never maps to `ready-for-agent`. The scheduled production ops task takes these tickets; `/work-queue`, `issue-to-pr` and any other `ready-for-agent` picker skips them, even when an issue carries both labels.
+`ready-for-ops` marks a fully specified production ops ticket: work run on the production host rather than code, such as a fixture load or a paid backfill run. It is not a canonical role and never maps to `ready-for-agent`. The scheduled production ops task, an agent task configured outside this repo, takes these tickets. Every `ready-for-agent` picker skips them, even when an issue carries both labels.
