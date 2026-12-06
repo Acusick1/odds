@@ -41,7 +41,7 @@ GitHub Issues on `Acusick1/odds`, added to the `Personal` project board. See `do
 
 ### Triage labels
 
-Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, plus `ready-for-ops` for production ops tickets, which only the scheduled production ops task takes. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
