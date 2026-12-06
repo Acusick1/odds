@@ -12,7 +12,8 @@ snapshot_grid:
   - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
 probe:
   snapshots:
-    - 2026-10-03T13:55:38Z
+    # 2026-10-03 fell in an international break, so the exchange listed almost no games ahead; re-probed on 2026-10-24.
+    - 2026-10-24T13:55:38Z
   min_game_lead_hours: 174
   required_bookmakers:
     h2h: [betfair_ex_uk]

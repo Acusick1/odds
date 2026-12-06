@@ -1,50 +1,14 @@
 ## 2023-24
 
-### Fixtures, 2023-24
+### Games, 2023-24
 
-306 FINAL fixtures; 267 with a stored `1x2` snapshot at or before kick-off; 39 without.
+306 FINAL games; 303 with a stored `1x2` snapshot at or before kick-off; 3 without.
 
-| Fixture | Kick-off |
+| Game | Kick-off |
 |---|---|
 | Ajax v Feyenoord | 2023-09-27T12:00:00Z |
 | AZ Alkmaar v NEC Nijmegen | 2023-12-06T18:00:00Z |
 | RKC Waalwijk v Ajax | 2023-12-06T19:00:00Z |
-| FC Twente Enschede v Almere City | 2024-04-24T16:45:00Z |
-| Ajax v Excelsior | 2024-04-24T19:00:00Z |
-| Heerenveen v PSV Eindhoven | 2024-04-25T16:45:00Z |
-| Go Ahead Eagles v Feyenoord | 2024-04-25T19:00:00Z |
-| NEC Nijmegen v AZ Alkmaar | 2024-04-28T10:15:00Z |
-| FC Zwolle v Heracles Almelo | 2024-04-28T10:15:00Z |
-| Sparta Rotterdam v FC Volendam | 2024-04-28T12:30:00Z |
-| RKC Waalwijk v FC Utrecht | 2024-04-28T12:30:00Z |
-| Vitesse Arnhem v Fortuna Sittard | 2024-04-28T14:45:00Z |
-| Almere City v Heerenveen | 2024-05-03T18:00:00Z |
-| Fortuna Sittard v Go Ahead Eagles | 2024-05-03T18:00:00Z |
-| Heracles Almelo v RKC Waalwijk | 2024-05-05T10:15:00Z |
-| PSV Eindhoven v Sparta Rotterdam | 2024-05-05T10:15:00Z |
-| FC Utrecht v Vitesse Arnhem | 2024-05-05T12:30:00Z |
-| FC Volendam v Ajax | 2024-05-05T12:30:00Z |
-| AZ Alkmaar v FC Twente Enschede | 2024-05-05T14:45:00Z |
-| Feyenoord v FC Zwolle | 2024-05-05T18:00:00Z |
-| Excelsior v NEC Nijmegen | 2024-05-06T18:00:00Z |
-| Ajax v Almere City | 2024-05-12T12:30:00Z |
-| Excelsior v Heracles Almelo | 2024-05-12T12:30:00Z |
-| Fortuna Sittard v PSV Eindhoven | 2024-05-12T12:30:00Z |
-| Go Ahead Eagles v AZ Alkmaar | 2024-05-12T12:30:00Z |
-| Heerenveen v Vitesse Arnhem | 2024-05-12T12:30:00Z |
-| NEC Nijmegen v Feyenoord | 2024-05-12T12:30:00Z |
-| FC Twente Enschede v FC Volendam | 2024-05-12T12:30:00Z |
-| FC Utrecht v Sparta Rotterdam | 2024-05-12T12:30:00Z |
-| RKC Waalwijk v FC Zwolle | 2024-05-12T12:30:00Z |
-| Almere City v NEC Nijmegen | 2024-05-19T12:30:00Z |
-| AZ Alkmaar v FC Utrecht | 2024-05-19T12:30:00Z |
-| Feyenoord v Excelsior | 2024-05-19T12:30:00Z |
-| Heracles Almelo v Fortuna Sittard | 2024-05-19T12:30:00Z |
-| PSV Eindhoven v RKC Waalwijk | 2024-05-19T12:30:00Z |
-| Sparta Rotterdam v Heerenveen | 2024-05-19T12:30:00Z |
-| Vitesse Arnhem v Ajax | 2024-05-19T12:30:00Z |
-| FC Volendam v Go Ahead Eagles | 2024-05-19T12:30:00Z |
-| FC Zwolle v FC Twente Enschede | 2024-05-19T12:30:00Z |
 
 Listings in stored responses that attached to no event: 9.
 
@@ -60,74 +24,72 @@ Listings in stored responses that attached to no event: 9.
 | AZ Alkmaar | NEC Nijmegen | 2023-10-29T15:45:00Z | 385 |
 | Almere City | Fortuna Sittard | 2024-01-20T20:00:00Z | 401 |
 
-Odds API historical snapshots of these fixtures outside `1x2`:
+Odds API historical snapshots of these games outside `1x2`:
 
-| Market | Stamped | Snapshots | Fixtures |
+| Market | Stamped | Snapshots | Games |
 |---|---|---|---|
-| h2h | after KO | 7 | 3 |
-| h2h | before KO | 26 | 26 |
-| none | after KO | 16 | 14 |
-| none | before KO | 7 | 7 |
+| h2h | after KO | 11 | 5 |
+| h2h | before KO | 31 | 31 |
+| none | after KO | 20 | 17 |
+| none | before KO | 8 | 8 |
 
 ### Bookmakers, 2023-24
 
-Share of the 306 fixtures with the book in any snapshot at or before kick-off, and of the 93,307 such snapshots.
+Share of the 306 games with the book in any snapshot at or before kick-off, and of the 99,844 such snapshots.
 
-| Book | Fixtures | Snapshots | Role | Odds API keys aliased to it |
+| Book | Games | Snapshots | Role | Odds API keys aliased to it |
 |---|---|---|---|---|
-| `888sport` | 87.3% | 96.1% | UK retail | `sport888` |
-| `betfair_exchange` | 87.3% | 56.5% | exchange | `betfair`, `betfair_ex_eu`, `betfair_ex_uk` |
-| `betway` | 87.3% | 88.0% | UK retail | none |
-| `boylesports` | 87.3% | 69.2% | UK retail | none |
-| `casumo` | 87.3% | 83.5% | neither | none |
-| `coral` | 87.3% | 57.0% | UK retail | none |
-| `ladbrokes` | 87.3% | 56.9% | UK retail | `ladbrokes_uk` |
-| `leovegas` | 87.3% | 83.5% | neither | none |
-| `livescorebet` | 87.3% | 48.9% | neither | none |
-| `mrgreen` | 87.3% | 83.5% | neither | none |
-| `paddypower` | 87.3% | 97.8% | UK retail | none |
-| `skybet` | 87.3% | 47.1% | UK retail | none |
-| `unibet_uk` | 87.3% | 83.5% | UK retail | none |
-| `virginbet` | 87.3% | 48.9% | neither | none |
-| `williamhill` | 87.3% | 63.9% | UK retail | none |
-| `betvictor` | 82.7% | 45.3% | UK retail | none |
-| `grosvenor` | 64.7% | 63.1% | neither | none |
-| `betfair_sportsbook` | 4.9% | 0.3% | UK retail | `betfair_sb_uk` |
+| `888sport` | 99.0% | 96.4% | UK retail | `sport888` |
+| `betfair_exchange` | 99.0% | 58.6% | exchange | `betfair`, `betfair_ex_eu`, `betfair_ex_uk` |
+| `betway` | 99.0% | 88.1% | UK retail | none |
+| `boylesports` | 99.0% | 69.7% | UK retail | none |
+| `casumo` | 99.0% | 83.6% | neither | none |
+| `coral` | 99.0% | 59.3% | UK retail | none |
+| `ladbrokes` | 99.0% | 59.2% | UK retail | `ladbrokes_uk` |
+| `leovegas` | 99.0% | 82.9% | neither | none |
+| `livescorebet` | 99.0% | 51.6% | neither | none |
+| `mrgreen` | 99.0% | 83.6% | neither | none |
+| `paddypower` | 99.0% | 98.0% | UK retail | none |
+| `skybet` | 99.0% | 49.5% | UK retail | none |
+| `unibet_uk` | 99.0% | 83.6% | UK retail | none |
+| `virginbet` | 99.0% | 51.6% | neither | none |
+| `williamhill` | 99.0% | 65.2% | UK retail | none |
+| `betvictor` | 82.7% | 42.3% | UK retail | none |
+| `grosvenor` | 76.5% | 64.6% | neither | none |
+| `betfair_sportsbook` | 16.7% | 6.8% | UK retail | `betfair_sb_uk` |
 
 ### Leads, 2023-24
 
-Whole-minute decisions per fixture and band, served when a stored snapshot lies in `[t − max age, t]` at its actual time. Unserved decisions are split into those before the fixture's first stored snapshot (not yet listed), those a recorded gap's planned snapshot would have served, and the rest. The last column needs `betfair_exchange` and a UK retail book in the same snapshot.
+Whole-minute decisions per game and band, served when a stored snapshot lies in `[t − max age, t]` at its actual time. Unserved decisions are split into those before the game's first stored snapshot (not yet listed), those a recorded gap's planned snapshot would have served, and the rest. The last column needs `betfair_exchange` and a UK retail book in the same snapshot.
 
-| Band | Decisions | Served | Unserved: not listed | Unserved: gap | Unserved: other | Fixtures fully served | Served, exchange + retail |
+| Band | Decisions | Served | Unserved: not listed | Unserved: gap | Unserved: other | Games fully served | Served, exchange + retail |
 |---|---|---|---|---|---|---|---|
-| KO−1m..KO−120m, max age 5m | 36,720 | 84.3% | 4,680 | 0 | 1,082 | 257/306 | 84.3% |
-| KO−121m..KO−1440m, max age 60m | 403,920 | 84.6% | 51,480 | 0 | 10,864 | 258/306 | 84.6% |
-| KO−1441m..KO−10080m, max age 360m | 2,643,840 | 85.3% | 380,542 | 0 | 6,973 | 223/306 | 78.3% |
+| KO−1m..KO−120m, max age 5m | 36,720 | 99.0% | 360 | 0 | 2 | 302/306 | 99.0% |
+| KO−121m..KO−1440m, max age 60m | 403,920 | 99.0% | 3,960 | 0 | 0 | 303/306 | 99.0% |
+| KO−1441m..KO−10080m, max age 360m | 2,643,840 | 97.0% | 78,208 | 0 | 240 | 240/306 | 89.4% |
 
-Fixtures first stored less than 174 h before kick-off: 49, first stored at leads (h: fixtures) -0: 1, 44: 1, 120: 1, 122: 1, 123: 1, 124: 1, 126: 1, 128: 2, 140: 2, 142: 2, 144: 1, 147: 1, 150: 2, 151: 1, 152: 2, 153: 1, 155: 1, 162: 1, 164: 1, 165: 4, 166: 2, 167: 5, 168: 7, 169: 1, 170: 5, 172: 1.
+Games first stored less than 174 h before kick-off: 75, first stored at leads (h: games) -0: 1, 44: 1, 117: 1, 120: 1, 122: 1, 123: 1, 124: 1, 126: 1, 128: 2, 140: 2, 142: 2, 144: 1, 147: 1, 150: 2, 151: 1, 152: 2, 153: 1, 155: 1, 160: 1, 162: 11, 164: 1, 165: 12, 166: 2, 167: 6, 168: 12, 169: 1, 170: 5, 172: 1.
 
 ### Near kick-off `betfair_exchange`, 2023-24
 
-Per fixture, the latest exchange snapshot at or before kick-off within 120 min; usable means a back price on every outcome with back overround at most 5%. Research inputs, not validated closing labels.
+Per game, the latest exchange snapshot at or before kick-off within 120 min; usable means a back price on every outcome with back overround at most 5%. Research inputs, not validated closing labels.
 
-| Price | Fixtures with one | Within 5 min | Within 10 min | p50 age (min) | p75 age (min) | p90 age (min) | p99 age (min) |
+| Price | Games with one | Within 5 min | Within 10 min | p50 age (min) | p75 age (min) | p90 age (min) | p99 age (min) |
 |---|---|---|---|---|---|---|---|
-| Any exchange quote | 258/306 | 84.3% | 84.3% | 4.3 | 4.4 | 4.4 | 4.4 |
-| Usable | 258/306 | 84.3% | 84.3% | 4.3 | 4.4 | 4.4 | 4.4 |
+| Any exchange quote | 303/306 | 99.0% | 99.0% | 4.3 | 4.4 | 4.4 | 4.4 |
+| Usable | 303/306 | 99.0% | 99.0% | 4.3 | 4.4 | 4.4 | 4.4 |
 
-Latest exchange snapshot missing an outcome's back price: 0 fixtures.
+Latest exchange snapshot missing an outcome's back price: 0 games.
 
 ### Provider gaps and off-phase snapshots, 2023-24
 
 Recorded gaps: 0.
 
-Stored snapshot times off the grid's phase (outside their nearest grid time's whole minute): 1 (2024-02-24T19:17:17Z).
+Stored historical-odds snapshot times off the grid's phase (outside their nearest grid time's whole minute): 1 (2024-02-24T19:17:17Z).
 
 ### Calls, 2023-24
 
-Planned 7,875; stored 7,000; covered by a recorded gap 0; missing 875. Distinct stored snapshot times, any market: 7,000, × 10 units = 70,000 units. `1x2` snapshot times matching no planned call (gap returns, probes): 0. Planned calls that serve only fixtures not yet stored at that time (not listed): 638.
-
-Missing calls: 2024-04-12T10:55:38Z, 2024-04-12T11:55:38Z, 2024-04-12T12:55:38Z, 2024-04-12T13:55:38Z, 2024-04-12T14:55:38Z, 2024-04-12T15:55:38Z, 2024-04-12T16:00:38Z, 2024-04-12T16:05:38Z, 2024-04-12T16:10:38Z, 2024-04-12T16:15:38Z, 2024-04-12T16:20:38Z, 2024-04-12T16:25:38Z, 2024-04-12T16:30:38Z, 2024-04-12T16:35:38Z, 2024-04-12T16:40:38Z, 2024-04-12T16:45:38Z, 2024-04-12T16:50:38Z, 2024-04-12T16:55:38Z, 2024-04-12T17:00:38Z, 2024-04-12T17:05:38Z
+Planned 7,875; stored 7,875; covered by a recorded gap 0; missing 0. Distinct stored historical-odds snapshot times, any market: 7,875, × 10 units = 78,750 units. `1x2` snapshot times matching no planned call (gap returns, probes): 0. Planned calls that serve only games not yet stored at that time (not listed): 0.
 
 ## 2024-25
 
