@@ -11,3 +11,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+
+## Production ops tickets
+
+`ready-for-ops` marks a fully specified production ops ticket: a fixture load or a paid backfill run on the production host. It is not a canonical role and never maps to `ready-for-agent`. The scheduled production ops task takes these tickets; `/work-queue`, `issue-to-pr` and any other `ready-for-agent` picker skips them, even when an issue carries both labels.
