@@ -685,7 +685,7 @@ def _new_contents(event: Event, snap: NewSnapshot) -> list[SnapshotContent]:
     """The contents of the snapshots ``store_shaped_snapshot`` writes for ``snap``, one per
     market."""
     expanded = expand_envelope(
-        snap.envelope, Source.FOOTBALL_DATA_UK, event.home_team, event.away_team
+        snap.envelope, Source.FOOTBALL_DATA_UK, event.home_team, event.away_team, event.sport_key
     )
     if not expanded.markets:
         return [(snap.time_basis, snap.snapshot_time, None, frozenset())]

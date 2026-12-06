@@ -7,13 +7,16 @@ Passthrough for names that are already canonical.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 # Each league's canonical names are listed in odds_core.league_teams.LEAGUE_TEAMS. EPL and
 # MLB names are The Odds API's.
 #
 # Pipeline canonical names of the other football leagues are The Odds API's spellings
 # ("Atlético Madrid", "Borussia Monchengladbach"), except that a club already canonical in
 # another league keeps that name in every league (an EPL club's name in the Championship and
-# League One, a Championship club's in League One), since this map ignores the league. Aliases
+# League One, a Championship club's in League One), since this map ignores the league (``LEAGUE_TEAM_ALIASES`` is the exception). Aliases
 # cover the football-data.co.uk and OddsPortal spellings of every club in those leagues' 2024-26
 # seasons, and the Odds API's own variants ("Girona FC" in its second division). A club promoted
 # since keeps the spelling of the source that first stored it: OddsPortal's ("Bolton",
@@ -389,6 +392,30 @@ def normalize_team_name(name: str) -> str:
     if canonical is not None:
         return canonical
     return cleaned
+
+
+# The Odds API's spelling of a club that differs from the global map's in one league, by sport
+# key. Keys are lowercased spellings, as in ``_TEAM_ALIASES``, and values are canonical names of
+# that league's ``odds_core.league_teams.LEAGUE_TEAMS``.
+LEAGUE_TEAM_ALIASES: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {
+        # Celta B, the reserve side, is "Celta Vigo" in the 2026-27 Segunda
+        "soccer_spain_segunda_division": MappingProxyType({"celta vigo": "Celta Fortuna"}),
+    }
+)
+
+
+def league_team_name(name: str, sport_key: str) -> str:
+    """Normalize a team name as ``normalize_team_name`` does, reading the league's own aliases
+    (``LEAGUE_TEAM_ALIASES``) first.
+
+    >>> league_team_name("Celta Vigo", "soccer_spain_segunda_division")
+    'Celta Fortuna'
+    >>> league_team_name("Celta Vigo", "soccer_spain_la_liga")
+    'Celta Vigo'
+    """
+    scoped = LEAGUE_TEAM_ALIASES.get(sport_key, {}).get(" ".join(name.lower().split()))
+    return scoped if scoped is not None else normalize_team_name(name)
 
 
 def team_abbrev(name: str) -> str:

@@ -9,7 +9,7 @@ issue: 626
 start_date: 2026-11-14
 status: active
 rule: exchange_gap
-rule_sha256: 95ba37fe67d68a31ee1017e9ab0a83a30bbb3ac84d796fd4fe728ec257dd49ae
+rule_sha256: 83528e8e2907e3d6ec4a07a887b0ca5354da65ed01411354c65d209aff2202b1
 params:
   threshold: 0.01
   minutes_before_kickoff: [60, 30]

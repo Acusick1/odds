@@ -5,12 +5,15 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from odds_core.api_models import parse_api_event
 from odds_core.league_teams import LEAGUE_TEAMS, UnknownTeam, league_team
 from odds_core.models import Event, EventStatus
-from odds_core.team import normalize_team_name
+from odds_core.team import LEAGUE_TEAM_ALIASES, league_team_name, normalize_team_name
+from odds_core.utils import relabel_three_way_markets
 from odds_core.vocabulary import Source
-from odds_lambda.live_events import LiveEventFinder
+from odds_lambda.live_events import DroppedGame, LiveEventFinder, SkipReason
 from odds_lambda.mlb_game_resolver import GameRow, ResolutionRule, ResolvedGame
+from odds_lambda.price_rows import expand_envelope
 from odds_lambda.storage.event_resolver import Resolution, ResolvedEvent, StaleListing
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1426,12 +1429,10 @@ SEASON_2021_22_SPELLINGS: dict[str, dict[str, str]] = {
 }
 
 # Listed under a league that does not play them: the Odds API files Auxerre v Rennes under Ligue 2
-# 2023-24 (Paris Saint Germain and Rennes are Ligue 1 clubs), and lists Celta B, the reserve side,
-# as "Celta Vigo" under the Segunda 2026-27 (Cádiz v Celta B, 2026-08-15, is football-data.co.uk's
-# Cadiz v Celta B). Adding either to the league would store a game of another league as its own.
+# 2023-24 (Paris Saint Germain and Rennes are Ligue 1 clubs). Adding either to the league would
+# store a game of another league as its own.
 MISFILED_SPELLINGS: dict[str, list[str]] = {
     "soccer_france_ligue_two": ["Paris Saint Germain", "Rennes"],
-    "soccer_spain_segunda_division": ["Celta Vigo"],
 }
 
 
@@ -1446,3 +1447,177 @@ class TestSeason2021To22Spellings:
         for spelling in MISFILED_SPELLINGS[sport]:
             with pytest.raises(UnknownTeam):
                 league_team(sport, spelling)
+
+
+SEGUNDA = "soccer_spain_segunda_division"
+LA_LIGA = "soccer_spain_la_liga"
+
+
+class TestLeagueScopedAliases:
+    """The Odds API lists Celta B, the reserve side, as "Celta Vigo" in the Segunda 2026-27."""
+
+    def test_celta_vigo_is_celta_b_in_the_segunda(self) -> None:
+        assert league_team(SEGUNDA, "Celta Vigo") == "Celta Fortuna"
+        assert league_team_name("Celta Vigo", SEGUNDA) == "Celta Fortuna"
+
+    def test_the_scoped_alias_ignores_case_and_spacing(self) -> None:
+        assert league_team(SEGUNDA, " celta  vigo ") == "Celta Fortuna"
+
+    def test_celta_vigo_is_the_la_liga_club_in_la_liga(self) -> None:
+        assert league_team(LA_LIGA, "Celta Vigo") == "Celta Vigo"
+        assert league_team_name("Celta Vigo", LA_LIGA) == "Celta Vigo"
+
+    @pytest.mark.parametrize("sport_key", ["soccer_epl", "soccer_italy_serie_b"])
+    def test_every_other_league_keeps_the_global_name(self, sport_key: str) -> None:
+        assert league_team_name("Celta Vigo", sport_key) == "Celta Vigo"
+
+    def test_the_global_map_keeps_celta_vigo_the_la_liga_club(self) -> None:
+        assert normalize_team_name("Celta Vigo") == "Celta Vigo"
+
+    def test_the_segunda_still_reads_its_other_names_globally(self) -> None:
+        assert league_team(SEGUNDA, "Celta B") == "Celta Fortuna"
+        assert league_team(SEGUNDA, "Cadiz") == "Cádiz CF"
+
+    def test_the_la_liga_club_is_not_a_segunda_team_under_its_own_name(self) -> None:
+        assert "Celta Vigo" not in LEAGUE_TEAMS[SEGUNDA]
+
+    def test_every_scoped_alias_names_a_team_of_its_league(self) -> None:
+        stray = {
+            (sport_key, alias, canonical)
+            for sport_key, aliases in LEAGUE_TEAM_ALIASES.items()
+            for alias, canonical in aliases.items()
+            if canonical not in LEAGUE_TEAMS[sport_key]
+        }
+        assert stray == set()
+
+    def test_the_odds_api_event_of_celta_b_is_stored_under_the_segunda_name(self) -> None:
+        event = parse_api_event(
+            {
+                "id": "abc",
+                "sport_key": SEGUNDA,
+                "sport_title": "La Liga 2 - Spain",
+                "commence_time": "2026-08-15T17:30:00Z",
+                "home_team": "Cádiz CF",
+                "away_team": "Celta Vigo",
+            }
+        )
+
+        assert event.away_team == "Celta Fortuna"
+
+    def test_the_odds_api_event_of_the_la_liga_club_is_unchanged(self) -> None:
+        event = parse_api_event(
+            {
+                "id": "abc",
+                "sport_key": LA_LIGA,
+                "commence_time": "2026-08-15T17:30:00Z",
+                "home_team": "Celta Vigo",
+                "away_team": "Levante",
+            }
+        )
+
+        assert event.home_team == "Celta Vigo"
+
+    def test_the_three_way_prices_of_celta_b_are_labelled_with_the_segunda_name(self) -> None:
+        raw = {
+            "bookmakers": [
+                {
+                    "markets": [
+                        {
+                            "key": "h2h",
+                            "outcomes": [
+                                {"name": "Cádiz CF", "price": 2.0},
+                                {"name": "Draw", "price": 3.2},
+                                {"name": "Celta Vigo", "price": 3.6},
+                            ],
+                        }
+                    ]
+                }
+            ]
+        }
+
+        segunda = relabel_three_way_markets(raw, SEGUNDA)
+        la_liga = relabel_three_way_markets(raw, LA_LIGA)
+
+        assert segunda["bookmakers"][0]["markets"][0]["outcomes"][-1]["name"] == "Celta Fortuna"
+        assert la_liga["bookmakers"][0]["markets"][0]["outcomes"][-1]["name"] == "Celta Vigo"
+
+
+class TestLeagueScopedAliasesInEnvelopes:
+    """Only an ``h2h`` quoting a Draw is relabelled, so the Betfair lay side and the spreads of an
+    Odds API envelope reach ``expand_envelope`` with the raw "Celta Vigo"."""
+
+    ENVELOPE = {
+        "bookmakers": [
+            {
+                "key": "betfair_ex_uk",
+                "markets": [
+                    {
+                        "key": "h2h_lay",
+                        "outcomes": [
+                            {"name": "Cadiz", "price": 2.1},
+                            {"name": "Celta Vigo", "price": 3.7},
+                        ],
+                    },
+                    {
+                        "key": "spreads",
+                        "outcomes": [
+                            {"name": "Cadiz", "price": 1.9, "point": -0.5},
+                            {"name": "Celta Vigo", "price": 1.95, "point": 0.5},
+                        ],
+                    },
+                ],
+            }
+        ]
+    }
+
+    def unmatched(self, sport_key: str | None, away: str) -> list[str]:
+        expanded = expand_envelope(self.ENVELOPE, Source.ODDS_API, "Cádiz CF", away, sport_key)
+        return [issue.description for issue in expanded.issues]
+
+    def test_the_segunda_matches_celta_vigo_to_its_celta_b_event(self) -> None:
+        assert self.unmatched(SEGUNDA, "Celta Fortuna") == []
+
+    def test_la_liga_leaves_celta_vigo_to_the_la_liga_club(self) -> None:
+        assert self.unmatched(LA_LIGA, "Celta Vigo") == []
+
+
+class TestLeagueScopedAliasesInTheResolver:
+    @pytest.mark.asyncio
+    async def test_the_odds_api_listing_matches_the_event_stored_under_celta_b(
+        self, test_session
+    ) -> None:
+        test_session.add(
+            Event(
+                id=1,
+                sport_key=SEGUNDA,
+                sport_title="La Liga 2 - Spain",
+                commence_time=datetime(2026, 8, 15, 17, 30, tzinfo=UTC),
+                home_team="Cádiz CF",
+                away_team="Celta Fortuna",
+                status=EventStatus.SCHEDULED,
+            )
+        )
+        await test_session.flush()
+
+        found = await _resolve(
+            test_session,
+            "Cádiz CF",
+            "Celta Vigo",
+            datetime(2026, 8, 15, 17, 30, tzinfo=UTC),
+            sport_key=SEGUNDA,
+        )
+
+        assert found == (1, False)
+
+    @pytest.mark.asyncio
+    async def test_celta_fortuna_under_la_liga_is_dropped_as_an_unknown_team(
+        self, test_session
+    ) -> None:
+        game = GameRow("Levante", "Celta Fortuna", datetime(2026, 8, 15, 17, 30, tzinfo=UTC))
+
+        dropped = await LiveEventFinder(LA_LIGA, LA_LIGA, {}).resolve(
+            test_session, game, Source.ODDSPORTAL, None
+        )
+
+        assert isinstance(dropped, DroppedGame)
+        assert dropped.reason is SkipReason.UNKNOWN_TEAM
