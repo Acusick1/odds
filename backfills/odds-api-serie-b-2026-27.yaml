@@ -1,5 +1,5 @@
-# Odds API backfill of soccer_turkey_super_league 2026-27 to the run's start day (#859).
-sport: soccer_turkey_super_league
+# Odds API backfill of soccer_italy_serie_b 2026-27 to the run's start day (#859).
+sport: soccer_italy_serie_b
 seasons:
   "2026-27": {start: 2026-07-01T00:00:00Z, end: 2026-12-04T00:00:00Z}
 markets: [h2h]
@@ -12,7 +12,8 @@ snapshot_grid:
   - {start: 2022-09-01T00:00:38Z, step_minutes: 5}
 probe:
   snapshots:
-    - 2026-10-03T13:55:38Z
+    # 2026-10-03 fell in an international break, so the exchange listed no games ahead; re-probed on 2026-10-24.
+    - 2026-10-24T13:55:38Z
   min_game_lead_hours: 174
   required_bookmakers:
     h2h: [betfair_ex_uk]
