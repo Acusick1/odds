@@ -27,7 +27,11 @@ def listing(external_id: str, home: str, away: str) -> dict[str, Any]:
 
 
 async def store_payload(
-    session: AsyncSession, event: Event, market: Market | None, payload: dict[str, Any] | list[Any]
+    session: AsyncSession,
+    event: Event,
+    market: Market | None,
+    payload: dict[str, Any] | list[Any],
+    snapshot_time: datetime = SNAPSHOT_TIME,
 ) -> None:
     row = SnapshotPayload(payload=payload)
     session.add(row)
@@ -35,7 +39,7 @@ async def store_payload(
     session.add(
         OddsSnapshot(
             event_id=event.id,
-            snapshot_time=SNAPSHOT_TIME,
+            snapshot_time=snapshot_time,
             source=Source.ODDS_API,
             market=market,
             time_basis=TimeBasis.SOURCE_STAMPED,
@@ -45,18 +49,19 @@ async def store_payload(
     await session.flush()
 
 
-class TestLoadUnmatchedListings:
-    @pytest.fixture
-    async def event(self, pglite_async_session: AsyncSession) -> Event:
-        event = make_epl_event(1, KICKOFF)
-        pglite_async_session.add(event)
-        await pglite_async_session.flush()
-        pglite_async_session.add(
-            EventExternalId(source=Source.ODDS_API, external_id="api1", event_id=1)
-        )
-        await pglite_async_session.flush()
-        return event
+@pytest.fixture
+async def event(pglite_async_session: AsyncSession) -> Event:
+    event = make_epl_event(1, KICKOFF)
+    pglite_async_session.add(event)
+    await pglite_async_session.flush()
+    pglite_async_session.add(
+        EventExternalId(source=Source.ODDS_API, external_id="api1", event_id=1)
+    )
+    await pglite_async_session.flush()
+    return event
 
+
+class TestLoadUnmatchedListings:
     async def test_a_listing_that_attached_to_no_event_is_reported(
         self, pglite_async_session: AsyncSession, event: Event
     ) -> None:
@@ -102,3 +107,36 @@ class TestLoadUnmatchedListings:
         rows = await audit.load_unmatched_listings(pglite_async_session, [1])
 
         assert rows == [("Fulham", "Everton", "2026-10-03T14:00:00Z", 1)]
+
+
+class TestLoadStoredTimes:
+    async def test_exchange_totals_snapshot_times_are_not_counted(
+        self, pglite_async_session: AsyncSession, event: Event
+    ) -> None:
+        """Exchange totals are event-odds calls outside the manifest; their responses are
+        single event objects, where historical-odds responses are lists."""
+        await store_payload(
+            pglite_async_session, event, Market.ONE_X_TWO, [listing("api1", "Arsenal", "Chelsea")]
+        )
+        await store_payload(
+            pglite_async_session,
+            event,
+            Market.TOTALS,
+            {"timestamp": "2026-10-03T13:05:38Z", "data": listing("api1", "Arsenal", "Chelsea")},
+            snapshot_time=datetime(2026, 10, 3, 13, 5, 38, tzinfo=UTC),
+        )
+
+        times = await audit.load_stored_times(pglite_async_session, [1])
+
+        assert times == [SNAPSHOT_TIME]
+
+    async def test_a_historical_snapshot_with_no_market_is_counted(
+        self, pglite_async_session: AsyncSession, event: Event
+    ) -> None:
+        await store_payload(
+            pglite_async_session, event, None, [listing("api1", "Arsenal", "Chelsea")]
+        )
+
+        times = await audit.load_stored_times(pglite_async_session, [1])
+
+        assert times == [SNAPSHOT_TIME]
