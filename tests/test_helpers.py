@@ -591,7 +591,11 @@ def make_quotes(
     snapshot per market numbered from ``snapshot_id``."""
     shape_source, time_basis = snapshot_shape(source, fduk_basis)
     expanded = expand_envelope(
-        {"bookmakers": bookmakers}, shape_source, event.home_team, event.away_team
+        {"bookmakers": bookmakers},
+        shape_source,
+        event.home_team,
+        event.away_team,
+        event.sport_key,
     )
     return [
         Quote(
