@@ -16,7 +16,7 @@ from types import MappingProxyType
 # Pipeline canonical names of the other football leagues are The Odds API's spellings
 # ("Atlético Madrid", "Borussia Monchengladbach"), except that a club already canonical in
 # another league keeps that name in every league (an EPL club's name in the Championship and
-# League One, a Championship club's in League One), since this map ignores the league. Aliases
+# League One, a Championship club's in League One), since this map ignores the league (``LEAGUE_TEAM_ALIASES`` is the exception). Aliases
 # cover the football-data.co.uk and OddsPortal spellings of every club in those leagues' 2024-26
 # seasons, and the Odds API's own variants ("Girona FC" in its second division). A club promoted
 # since keeps the spelling of the source that first stored it: OddsPortal's ("Bolton",

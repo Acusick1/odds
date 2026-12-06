@@ -82,7 +82,9 @@ async def store_shaped_snapshot(
     What the envelope held but no row could take is logged to ``data_quality_logs``, with the
     ``snapshot_time`` that identifies the scrape. Flushes; the caller commits.
     """
-    expanded = expand_envelope(envelope, shape.source, event.home_team, event.away_team)
+    expanded = expand_envelope(
+        envelope, shape.source, event.home_team, event.away_team, event.sport_key
+    )
     for issue in expanded.issues:
         context = {**issue.context, "snapshot_time": snapshot_time.isoformat()}
         record_issue(session, event.id, issue.issue_type.value, issue.description, context)

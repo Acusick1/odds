@@ -16,7 +16,7 @@ from typing import Any
 
 from odds_core.bookmakers import canonical_bookmaker
 from odds_core.odds_math import is_valid_decimal_price, outcome_price_decimal
-from odds_core.team import normalize_team_name
+from odds_core.team import league_team_name, normalize_team_name
 from odds_core.time import parse_api_datetime
 from odds_core.vocabulary import Market, MarketStatus, PriceOutcome, Side, Source
 
@@ -127,14 +127,22 @@ class _MarketRows:
 
 
 class _Reader:
-    def __init__(self, source: Source, home_team: str, away_team: str) -> None:
+    def __init__(
+        self, source: Source, home_team: str, away_team: str, sport_key: str | None
+    ) -> None:
         self.source = source
-        self.home_team = normalize_team_name(home_team)
-        self.away_team = normalize_team_name(away_team)
+        self.sport_key = sport_key
+        self.home_team = self.canonical_team(home_team)
+        self.away_team = self.canonical_team(away_team)
         self.markets: dict[Market, _MarketRows] = {}
         self.meta: dict[Market, MarketMeta] = {}
         self.issues: list[RowIssue] = []
         self.three_way_h2h_books: set[str] = set()
+
+    def canonical_team(self, name: str) -> str:
+        if self.sport_key is None:
+            return normalize_team_name(name)
+        return league_team_name(name, self.sport_key)
 
     def log_issue(self, issue_type: RowIssueType, description: str, **context: Any) -> None:
         self.issues.append(
@@ -146,7 +154,7 @@ class _Reader:
             return {"over": PriceOutcome.OVER, "under": PriceOutcome.UNDER}.get(name.lower())
         if market is Market.ONE_X_TWO and name == DRAW_NAME:
             return PriceOutcome.DRAW
-        team = normalize_team_name(name)
+        team = self.canonical_team(name)
         if team == self.home_team:
             return PriceOutcome.HOME
         if team == self.away_team:
@@ -266,18 +274,22 @@ class _Reader:
 
 
 def expand_envelope(
-    envelope: Mapping[str, Any], source: Source, home_team: str, away_team: str
+    envelope: Mapping[str, Any],
+    source: Source,
+    home_team: str,
+    away_team: str,
+    sport_key: str | None = None,
 ) -> ExpandedEnvelope:
     """Read an envelope ``source`` wrote for the event ``home_team`` v ``away_team``.
 
-    Outcomes are matched once, here: team names (normalized) to home and away, ``Draw`` on
+    Outcomes are matched once, here: team names (normalized in ``sport_key``'s league when given) to home and away, ``Draw`` on
     ``1x2``, ``Over``/``Under`` on ``totals``. Book keys go through the source's alias map
     (``odds_core.bookmakers.BOOKMAKER_ALIASES_BY_SOURCE``); when two entries name one book, the
     first is kept. A book's ``h2h`` that quotes a Draw is a three-way price and is not read.
     Unmatched outcomes, prices not above 1.0, alias collisions and unknown markets become
     ``issues`` rather than rows.
     """
-    reader = _Reader(source, home_team, away_team)
+    reader = _Reader(source, home_team, away_team, sport_key)
     for entry in envelope.get("bookmakers") or []:
         raw_key = str(entry.get("key") or "").strip()
         if not raw_key:

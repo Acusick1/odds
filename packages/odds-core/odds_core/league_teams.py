@@ -1,6 +1,6 @@
 """Each league's canonical team names: the only names an event of the league may hold.
 
-A league's list holds the canonical name (``odds_core.team.normalize_team_name``) of every
+A league's list holds the canonical name (``odds_core.team.league_team_name``) of every
 team the league's stored events name, across every season stored. A name a source lists
 normalises to one of them or the listing is refused (``league_team``), so one team cannot be
 stored under two spellings. A promoted club, or a season further back, needs its name added

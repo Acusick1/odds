@@ -13,6 +13,7 @@ from odds_core.utils import relabel_three_way_markets
 from odds_core.vocabulary import Source
 from odds_lambda.live_events import DroppedGame, LiveEventFinder, SkipReason
 from odds_lambda.mlb_game_resolver import GameRow, ResolutionRule, ResolvedGame
+from odds_lambda.price_rows import expand_envelope
 from odds_lambda.storage.event_resolver import Resolution, ResolvedEvent, StaleListing
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1537,11 +1538,47 @@ class TestLeagueScopedAliases:
         segunda = relabel_three_way_markets(raw, SEGUNDA)
         la_liga = relabel_three_way_markets(raw, LA_LIGA)
 
-        names = lambda event: [  # noqa: E731
-            o["name"] for o in event["bookmakers"][0]["markets"][0]["outcomes"]
+        assert segunda["bookmakers"][0]["markets"][0]["outcomes"][-1]["name"] == "Celta Fortuna"
+        assert la_liga["bookmakers"][0]["markets"][0]["outcomes"][-1]["name"] == "Celta Vigo"
+
+
+class TestLeagueScopedAliasesInEnvelopes:
+    """Only an ``h2h`` quoting a Draw is relabelled, so the Betfair lay side and the spreads of an
+    Odds API envelope reach ``expand_envelope`` with the raw "Celta Vigo"."""
+
+    ENVELOPE = {
+        "bookmakers": [
+            {
+                "key": "betfair_ex_uk",
+                "markets": [
+                    {
+                        "key": "h2h_lay",
+                        "outcomes": [
+                            {"name": "Cadiz", "price": 2.1},
+                            {"name": "Celta Vigo", "price": 3.7},
+                        ],
+                    },
+                    {
+                        "key": "spreads",
+                        "outcomes": [
+                            {"name": "Cadiz", "price": 1.9, "point": -0.5},
+                            {"name": "Celta Vigo", "price": 1.95, "point": 0.5},
+                        ],
+                    },
+                ],
+            }
         ]
-        assert names(segunda)[-1] == "Celta Fortuna"
-        assert names(la_liga)[-1] == "Celta Vigo"
+    }
+
+    def unmatched(self, sport_key: str | None, away: str) -> list[str]:
+        expanded = expand_envelope(self.ENVELOPE, Source.ODDS_API, "Cádiz CF", away, sport_key)
+        return [issue.description for issue in expanded.issues]
+
+    def test_the_segunda_matches_celta_vigo_to_its_celta_b_event(self) -> None:
+        assert self.unmatched(SEGUNDA, "Celta Fortuna") == []
+
+    def test_la_liga_leaves_celta_vigo_to_the_la_liga_club(self) -> None:
+        assert self.unmatched(LA_LIGA, "Celta Vigo") == []
 
 
 class TestLeagueScopedAliasesInTheResolver:
@@ -1573,7 +1610,9 @@ class TestLeagueScopedAliasesInTheResolver:
         assert found == (1, False)
 
     @pytest.mark.asyncio
-    async def test_an_odds_api_listing_of_celta_b_in_la_liga_is_refused(self, test_session) -> None:
+    async def test_celta_fortuna_under_la_liga_is_dropped_as_an_unknown_team(
+        self, test_session
+    ) -> None:
         game = GameRow("Levante", "Celta Fortuna", datetime(2026, 8, 15, 17, 30, tzinfo=UTC))
 
         dropped = await LiveEventFinder(LA_LIGA, LA_LIGA, {}).resolve(
