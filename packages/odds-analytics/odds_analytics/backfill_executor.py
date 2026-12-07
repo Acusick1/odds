@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import structlog
+from odds_core.api_models import HistoricalOddsResponse
 from odds_core.backfill_models import OddsApiSnapshotGap
 from odds_core.config import get_settings
 from odds_core.database import async_session_maker
@@ -29,6 +30,7 @@ from odds_lambda.storage.writers import OddsWriter
 from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import col
 
 from odds_analytics.backfill_checks import (
     ResponseCheck,
@@ -226,8 +228,12 @@ class BackfillExecutor:
         if gap_streak >= self.max_consecutive_provider_gaps:
             raise BackfillStopped(
                 f"{gap_streak} consecutive provider gaps, the last for the "
-                f"{utc_isoformat(check.modelled)} snapshot returned the "
-                f"{utc_isoformat(check.snapshot_time)} snapshot",
+                f"{utc_isoformat(check.modelled)} snapshot returned "
+                + (
+                    f"the {utc_isoformat(check.snapshot_time)} snapshot"
+                    if check.snapshot_time
+                    else "no snapshot"
+                ),
                 result,
             )
 
@@ -306,10 +312,13 @@ class BackfillExecutor:
         logger.info(
             "backfill_call_fetched",
             call_time=utc_isoformat(call.time),
-            snapshot_time=utc_isoformat(response.snapshot_time),
+            snapshot_time=utc_isoformat(response.snapshot_time) if response.snapshot_time else None,
             units_used=response.units_used,
             quota_remaining=response.quota_remaining,
         )
+
+        if response.snapshot_time is None:
+            return await self._record_no_snapshot(call, result, response)
 
         stored = 0
         attached: dict[int, dict[str, Any]] = {}
@@ -397,20 +406,58 @@ class BackfillExecutor:
         )
         return progress, check
 
+    async def _record_no_snapshot(
+        self, call: Call, result: BackfillResult, response: HistoricalOddsResponse
+    ) -> tuple[CallProgress, ResponseCheck]:
+        """Settle a call the provider answered with no snapshot at or before its request time (a
+        null ``timestamp``, which the API gives a request earlier than anything it holds): nothing
+        is stored, and the call is recorded as a provider gap with no returned snapshot, so a
+        rerun skips it."""
+        async with self._session_factory() as session:
+            writer = OddsWriter(session)
+            await writer.log_fetch(
+                FetchLog(
+                    sport_key=self.manifest.sport,
+                    events_count=0,
+                    bookmakers_count=0,
+                    success=True,
+                    response_time_ms=response.response_time_ms,
+                )
+            )
+            await self._record_gap(session, call.time, None, response.next_snapshot_time)
+            await session.commit()
+        result.provider_gaps += 1
+        check = check_response(
+            self.manifest,
+            response,
+            call.time,
+            judged_events=None,
+            served=len({target.game.event_id for target in call.serves}),
+        )
+        progress = CallProgress(
+            call.time,
+            "fetched",
+            units_used=response.units_used,
+            quota_remaining=response.quota_remaining,
+            message="provider gap: no snapshot at or before the request time",
+        )
+        return progress, check
+
     async def _record_gap(
         self,
         session: AsyncSession,
         planned: datetime,
-        returned: datetime,
+        returned: datetime | None,
         next_snapshot: datetime | None,
     ) -> None:
         """Record that the provider has no snapshot at ``planned``, for each requested market, so
-        a rerun skips the call."""
+        a rerun skips the call. ``returned`` is None when it holds none at or before the request
+        time."""
         logger.warning(
             "backfill_provider_gap",
             sport=self.manifest.sport,
             planned_snapshot=utc_isoformat(planned),
-            returned_snapshot=utc_isoformat(returned),
+            returned_snapshot=utc_isoformat(returned) if returned else None,
             next_snapshot=utc_isoformat(next_snapshot) if next_snapshot else None,
         )
         rows = [
@@ -457,8 +504,8 @@ class BackfillExecutor:
     async def _recorded_gap(self, call: Call) -> bool:
         """Whether a recorded provider gap of a requested market covers the call
         (``odds_analytics.backfill_checks.gap_covers``). The query keeps only gaps that could:
-        recorded for the call, or returning a snapshot before it with a next snapshot after its
-        request time."""
+        recorded for the call, or returning no snapshot or one before it, with a next snapshot
+        after its request time."""
         manifest = self.manifest
         markets = {stored_market(manifest, market) for market in manifest.markets}
         gap = OddsApiSnapshotGap
@@ -470,7 +517,10 @@ class BackfillExecutor:
                     or_(
                         gap.planned_snapshot == call.time,
                         and_(
-                            gap.returned_snapshot < call.time,
+                            or_(
+                                col(gap.returned_snapshot).is_(None),
+                                gap.returned_snapshot < call.time,
+                            ),
                             gap.next_snapshot > manifest.request_time(call.time),
                         ),
                     ),

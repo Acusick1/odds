@@ -11,8 +11,9 @@ from odds_core.vocabulary import Market, StrEnumText, closed_set_check
 
 class OddsApiSnapshotGap(SQLModel, table=True):
     """A planned historical Odds API snapshot the provider does not have: the request returned
-    the earlier snapshot ``returned_snapshot``, on the grid's phase or off it, whose
-    ``next_snapshot`` the response named. A backfill rerun skips a call it covers
+    the earlier snapshot ``returned_snapshot``, on the grid's phase or off it, or none when the
+    provider holds nothing that early (a null ``timestamp``), whose ``next_snapshot`` the
+    response named. A backfill rerun skips a call it covers
     (``odds_analytics.backfill_checks.gap_covers``)."""
 
     __tablename__ = "odds_api_snapshot_gaps"
@@ -20,7 +21,9 @@ class OddsApiSnapshotGap(SQLModel, table=True):
     sport_key: str = Field(sa_column=Column(Text, primary_key=True))
     market: Market = Field(sa_column=Column(StrEnumText(Market), primary_key=True))
     planned_snapshot: datetime = Field(sa_column=Column(DateTime(timezone=True), primary_key=True))
-    returned_snapshot: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    returned_snapshot: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True))
+    )
     next_snapshot: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     recorded_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), nullable=False), default_factory=utc_now

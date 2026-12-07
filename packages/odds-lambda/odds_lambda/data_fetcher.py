@@ -386,11 +386,13 @@ class TheOddsAPIClient:
             odds_format: Odds format ('american', 'decimal', 'fractional')
 
         Returns:
-            HistoricalOddsResponse with the listed games, raw data and the snapshot's own time
+            HistoricalOddsResponse with the listed games, raw data and the snapshot's own time,
+            None when the provider holds no snapshot at or before ``date`` (a null ``timestamp``)
 
         Raises:
-            ValueError: If both or neither of ``regions`` and ``bookmakers`` are given, or two
-                regions name books by a shared key
+            ValueError: If both or neither of ``regions`` and ``bookmakers`` are given, two
+                regions name books by a shared key, or the response lists events with a null
+                ``timestamp``
         """
         if bool(regions) == bool(bookmakers):
             raise ValueError("give exactly one of regions or bookmakers")
@@ -421,13 +423,15 @@ class TheOddsAPIClient:
         canonicalize_bookmaker_keys(raw_events_data)
 
         events = [parse_api_event(event_dict) for event_dict in raw_events_data]
-        snapshot_time = parse_api_datetime(data["timestamp"])
+        snapshot_time = _optional_datetime(data["timestamp"])
+        if snapshot_time is None and events:
+            raise ValueError("historical odds response lists events but has a null timestamp")
 
         logger.info(
             "historical_odds_fetched",
             sport=sport,
             date=date,
-            snapshot_time=snapshot_time.isoformat(),
+            snapshot_time=snapshot_time.isoformat() if snapshot_time else None,
             events_count=len(events),
             units_used=self._units_used,
             response_time_ms=response_time,

@@ -327,6 +327,48 @@ class TestHistoricalOddsRequest:
         assert response.units_used == 20
 
 
+class TestHistoricalOddsBeforeTheProvidersHistory:
+    @pytest.mark.asyncio
+    async def test_a_null_timestamp_is_no_snapshot_at_or_before_the_date(self) -> None:
+        client = TheOddsAPIClient(api_key="k")
+        body = {
+            "timestamp": None,
+            "previous_timestamp": None,
+            "next_timestamp": "2023-02-10T23:55:38Z",
+            "data": [],
+        }
+        with patch.object(client, "_make_request", AsyncMock(return_value=(body, 1))):
+            response = await client.get_historical_odds(
+                "soccer_greece_super_league",
+                "2023-02-04T17:58:08Z",
+                markets=["h2h"],
+                regions=["uk"],
+            )
+
+        assert response.snapshot_time is None
+        assert response.previous_snapshot_time is None
+        assert response.next_snapshot_time == datetime(2023, 2, 10, 23, 55, 38, tzinfo=UTC)
+        assert response.events == []
+
+    @pytest.mark.asyncio
+    async def test_a_null_timestamp_with_events_is_refused(self) -> None:
+        client = TheOddsAPIClient(api_key="k")
+        event = {
+            "id": "e1",
+            "sport_key": "soccer_epl",
+            "commence_time": "2026-04-18T14:00:00Z",
+            "home_team": "Arsenal",
+            "away_team": "Chelsea",
+            "bookmakers": [],
+        }
+        body = {"timestamp": None, "data": [event]}
+        with patch.object(client, "_make_request", AsyncMock(return_value=(body, 1))):
+            with pytest.raises(ValueError, match="null timestamp"):
+                await client.get_historical_odds(
+                    "soccer_epl", "2026-04-18T10:00:00Z", markets=["h2h"], regions=["uk"]
+                )
+
+
 class TestUnitsUsed:
     @pytest.mark.asyncio
     async def test_the_last_request_header_is_captured(self) -> None:

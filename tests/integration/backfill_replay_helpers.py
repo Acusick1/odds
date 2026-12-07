@@ -97,6 +97,20 @@ class BackfillReplay:
         self._responses[at] = response
         self._billing[at] = (billed, bill_header)
 
+    def record_before_history(
+        self, at: datetime, *, first: datetime, billed: int | None = None
+    ) -> None:
+        """The response a call for the grid snapshot at ``at`` gets when it requests a time before
+        the provider holds any snapshot: a null ``timestamp`` and no games, ``first`` the
+        provider's ``next_timestamp``."""
+        self._responses[at] = {
+            "timestamp": None,
+            "previous_timestamp": None,
+            "next_timestamp": utc_isoformat(first),
+            "data": [],
+        }
+        self._billing[at] = (billed, True)
+
     @staticmethod
     def call(manifest: Manifest, at: datetime, *serves: Event) -> Call:
         """A planned call at ``at`` serving the first band of ``manifest`` for ``serves``."""
