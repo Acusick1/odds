@@ -61,8 +61,7 @@ class HistoricalOddsResponse:
     """Response from get_historical_odds() API call.
 
     ``snapshot_time`` is the provider's own time for the snapshot, the latest at or before the
-    requested date; None when the provider holds none that early (a null ``timestamp``), with no
-    events. ``units_used`` is the call's cost from ``x-requests-last``. The neighbouring
+    requested date; ``units_used`` is the call's cost from ``x-requests-last``. The neighbouring
     snapshots' times are the API's ``previous_timestamp`` and ``next_timestamp``, None when it
     gives none.
     """
@@ -72,7 +71,7 @@ class HistoricalOddsResponse:
     response_time_ms: int
     quota_remaining: int | None
     quota_used: int | None
-    snapshot_time: datetime | None
+    snapshot_time: datetime
     units_used: int | None = None
     previous_snapshot_time: datetime | None = None
     next_snapshot_time: datetime | None = None

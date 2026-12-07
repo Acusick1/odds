@@ -70,6 +70,19 @@ def _optional_datetime(value: str | None) -> datetime | None:
 
 
 @dataclass(slots=True)
+class NoHistoricalSnapshot:
+    """Response from get_historical_odds() to a date earlier than any snapshot the provider
+    holds: a null ``timestamp`` and no games. ``next_snapshot_time`` is the API's
+    ``next_timestamp``, the first snapshot it holds, None when it gives none."""
+
+    response_time_ms: int
+    quota_remaining: int | None
+    quota_used: int | None
+    units_used: int | None
+    next_snapshot_time: datetime | None
+
+
+@dataclass(slots=True)
 class HistoricalEventOddsResponse:
     """Response from get_historical_event_odds(): ``body`` is the API's JSON as received
     (``timestamp``, ``previous_timestamp``, ``next_timestamp`` and the event's ``data``);
@@ -373,7 +386,7 @@ class TheOddsAPIClient:
         regions: list[str] | None = None,
         bookmakers: list[str] | None = None,
         odds_format: str = "american",
-    ) -> HistoricalOddsResponse:
+    ) -> HistoricalOddsResponse | NoHistoricalSnapshot:
         """
         Fetch the latest historical snapshot at or before ``date``.
 
@@ -386,8 +399,9 @@ class TheOddsAPIClient:
             odds_format: Odds format ('american', 'decimal', 'fractional')
 
         Returns:
-            HistoricalOddsResponse with the listed games, raw data and the snapshot's own time,
-            None when the provider holds no snapshot at or before ``date`` (a null ``timestamp``)
+            HistoricalOddsResponse with the listed games, raw data and the snapshot's own time;
+            NoHistoricalSnapshot when the provider holds no snapshot at or before ``date``
+            (a null ``timestamp``)
 
         Raises:
             ValueError: If both or neither of ``regions`` and ``bookmakers`` are given, two
@@ -436,6 +450,15 @@ class TheOddsAPIClient:
             units_used=self._units_used,
             response_time_ms=response_time,
         )
+
+        if snapshot_time is None:
+            return NoHistoricalSnapshot(
+                response_time_ms=response_time,
+                quota_remaining=self._quota_remaining,
+                quota_used=self._quota_used,
+                units_used=self._units_used,
+                next_snapshot_time=_optional_datetime(data.get("next_timestamp")),
+            )
 
         return HistoricalOddsResponse(
             events=events,

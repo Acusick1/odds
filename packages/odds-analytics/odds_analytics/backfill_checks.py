@@ -17,6 +17,7 @@ from odds_core.bookmakers import ODDS_API_BOOKMAKER_KEY_MAP
 from odds_core.time import parse_api_datetime
 from odds_core.utils import is_three_way_sport
 from odds_core.vocabulary import Market
+from odds_lambda.data_fetcher import NoHistoricalSnapshot
 
 from odds_analytics.backfill_plan import TIMESTAMP_TOLERANCE, Manifest, ceil_minute, floor_minute
 
@@ -252,7 +253,7 @@ class ResponseCheck:
 
 def check_response(
     manifest: Manifest,
-    response: HistoricalOddsResponse,
+    response: HistoricalOddsResponse | NoHistoricalSnapshot,
     modelled: datetime,
     *,
     judged_events: Sequence[Mapping[str, Any]] | None,
@@ -261,6 +262,20 @@ def check_response(
 ) -> ResponseCheck:
     """``response`` to a request for the grid snapshot at ``modelled``, with its required books
     counted over ``judged_events`` (None: no event is fit to judge them on)."""
+    if isinstance(response, NoHistoricalSnapshot):
+        return ResponseCheck(
+            manifest=manifest,
+            modelled=modelled,
+            snapshot_time=None,
+            units=response.units_used,
+            events=0,
+            previous_gap=None,
+            next_gap=None,
+            farthest_lead=None,
+            book_events={},
+            book_leads={},
+            served=served,
+        )
     snapshot = response.snapshot_time
     required: dict[tuple[Market, str], int] = {}
     if judged_events is not None:
@@ -271,7 +286,6 @@ def check_response(
         }
     leads: dict[tuple[Market, str], timedelta] = {}
     for raw in judged_events or ():
-        assert snapshot is not None
         lead = parse_api_datetime(raw["commence_time"]) - snapshot
         carried = {
             (market["key"], bookmaker["key"])
@@ -288,18 +302,12 @@ def check_response(
         units=response.units_used,
         events=len(response.events),
         previous_gap=(
-            snapshot - response.previous_snapshot_time
-            if snapshot and response.previous_snapshot_time
-            else None
+            snapshot - response.previous_snapshot_time if response.previous_snapshot_time else None
         ),
-        next_gap=(
-            response.next_snapshot_time - snapshot
-            if snapshot and response.next_snapshot_time
-            else None
-        ),
+        next_gap=(response.next_snapshot_time - snapshot if response.next_snapshot_time else None),
         farthest_lead=(
             max(event.commence_time for event in response.events) - snapshot
-            if snapshot and response.events
+            if response.events
             else None
         ),
         book_events=required,

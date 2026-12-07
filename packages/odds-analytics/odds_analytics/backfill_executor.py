@@ -11,14 +11,13 @@ from datetime import datetime
 from typing import Any, Literal
 
 import structlog
-from odds_core.api_models import HistoricalOddsResponse
 from odds_core.backfill_models import OddsApiSnapshotGap
 from odds_core.config import get_settings
 from odds_core.database import async_session_maker
 from odds_core.models import FetchLog, OddsSnapshot, utc_now
 from odds_core.time import utc_isoformat
 from odds_core.vocabulary import Market, Source, TimeBasis
-from odds_lambda.data_fetcher import TheOddsAPIClient
+from odds_lambda.data_fetcher import NoHistoricalSnapshot, TheOddsAPIClient
 from odds_lambda.live_events import DroppedGame, alert_dropped_games, lock_order
 from odds_lambda.odds_api_events import (
     attach_historical_odds_api_event,
@@ -312,12 +311,16 @@ class BackfillExecutor:
         logger.info(
             "backfill_call_fetched",
             call_time=utc_isoformat(call.time),
-            snapshot_time=utc_isoformat(response.snapshot_time) if response.snapshot_time else None,
+            snapshot_time=(
+                None
+                if isinstance(response, NoHistoricalSnapshot)
+                else utc_isoformat(response.snapshot_time)
+            ),
             units_used=response.units_used,
             quota_remaining=response.quota_remaining,
         )
 
-        if response.snapshot_time is None:
+        if isinstance(response, NoHistoricalSnapshot):
             return await self._record_no_snapshot(call, result, response)
 
         stored = 0
@@ -407,7 +410,7 @@ class BackfillExecutor:
         return progress, check
 
     async def _record_no_snapshot(
-        self, call: Call, result: BackfillResult, response: HistoricalOddsResponse
+        self, call: Call, result: BackfillResult, response: NoHistoricalSnapshot
     ) -> tuple[CallProgress, ResponseCheck]:
         """Settle a call the provider answered with no snapshot at or before its request time (a
         null ``timestamp``, which the API gives a request earlier than anything it holds): nothing

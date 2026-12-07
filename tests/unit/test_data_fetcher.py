@@ -8,7 +8,11 @@ import aiohttp
 import pytest
 from odds_core.config import Settings
 from odds_lambda import data_fetcher
-from odds_lambda.data_fetcher import TheOddsAPIClient, canonicalize_bookmaker_keys
+from odds_lambda.data_fetcher import (
+    NoHistoricalSnapshot,
+    TheOddsAPIClient,
+    canonicalize_bookmaker_keys,
+)
 from tenacity import wait_none
 
 
@@ -345,10 +349,8 @@ class TestHistoricalOddsBeforeTheProvidersHistory:
                 regions=["uk"],
             )
 
-        assert response.snapshot_time is None
-        assert response.previous_snapshot_time is None
+        assert isinstance(response, NoHistoricalSnapshot)
         assert response.next_snapshot_time == datetime(2023, 2, 10, 23, 55, 38, tzinfo=UTC)
-        assert response.events == []
 
     @pytest.mark.asyncio
     async def test_a_null_timestamp_with_events_is_refused(self) -> None:
