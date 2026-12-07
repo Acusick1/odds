@@ -81,7 +81,7 @@ class AuditGame:
 @dataclass(frozen=True)
 class Gap:
     planned: datetime
-    returned: datetime
+    returned: datetime | None
     next: datetime | None
 
 
@@ -411,6 +411,15 @@ def _iso(t: datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def gap_row(gap: Gap) -> tuple[str, str, str]:
+    """A recorded gap's planned, returned and next snapshot as table cells."""
+    return (
+        _iso(gap.planned),
+        _iso(gap.returned) if gap.returned else "no snapshot",
+        _iso(gap.next) if gap.next else "-",
+    )
+
+
 def _band_label(band: Band) -> str:
     return (
         f"KO−{band.min_lead_minutes}m..KO−{band.max_lead_minutes}m, "
@@ -654,10 +663,7 @@ async def audit_season(
         out.append(
             _table(
                 ["Planned", "Returned", "Next"],
-                (
-                    (_iso(g.planned), _iso(g.returned), _iso(g.next) if g.next else "-")
-                    for g in season_gaps
-                ),
+                (gap_row(g) for g in season_gaps),
             )
         )
     out.append(

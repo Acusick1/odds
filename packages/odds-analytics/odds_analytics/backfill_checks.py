@@ -17,6 +17,7 @@ from odds_core.bookmakers import ODDS_API_BOOKMAKER_KEY_MAP
 from odds_core.time import parse_api_datetime
 from odds_core.utils import is_three_way_sport
 from odds_core.vocabulary import Market
+from odds_lambda.data_fetcher import NoHistoricalSnapshot
 
 from odds_analytics.backfill_plan import TIMESTAMP_TOLERANCE, Manifest, ceil_minute, floor_minute
 
@@ -45,7 +46,8 @@ class ReturnedSnapshot(StrEnum):
     # The provider's snapshot for the planned grid step, stamped off the grid's phase: from
     # ``TIMESTAMP_TOLERANCE`` before the planned snapshot to the request time.
     OFF_PHASE = "off_phase"
-    # The provider has nothing from an earlier snapshot to the request time.
+    # The provider has nothing from an earlier snapshot to the request time, or no snapshot at all
+    # that early.
     PROVIDER_GAP = "provider_gap"
     # Later than the request time, which the API's contract rules out, or stamped for the next
     # grid time, so the request or the manifest's grid is wrong.
@@ -62,9 +64,12 @@ def next_grid_time(manifest: Manifest, modelled: datetime) -> datetime:
 
 
 def classify_snapshot(
-    manifest: Manifest, modelled: datetime, snapshot: datetime
+    manifest: Manifest, modelled: datetime, snapshot: datetime | None
 ) -> ReturnedSnapshot:
-    """Where ``snapshot``, returned for the grid snapshot at ``modelled``, lies."""
+    """Where ``snapshot``, returned for the grid snapshot at ``modelled``, lies; None, the
+    provider holding no snapshot at or before the request time, is a provider gap."""
+    if snapshot is None:
+        return ReturnedSnapshot.PROVIDER_GAP
     if (
         snapshot > manifest.request_time(modelled)
         or snapshot >= next_grid_time(manifest, modelled) - TIMESTAMP_TOLERANCE
@@ -81,15 +86,17 @@ def gap_covers(
     manifest: Manifest,
     modelled: datetime,
     planned: datetime,
-    returned: datetime,
+    returned: datetime | None,
     next_snapshot: datetime | None,
 ) -> bool:
     """Whether a call for ``modelled`` would return the snapshot a recorded provider gap
     returned, as a provider gap: the gap was recorded for ``modelled``, or the gap's
     ``returned`` snapshot is a provider gap for ``modelled`` and its ``next_snapshot`` is
     later than the call's request time. The API returns the latest snapshot at or before the
-    request time, so the call would get ``returned``. ``next_snapshot`` is trusted only when
-    later than the gap call's own request time, as that call's response implies."""
+    request time, so the call would get ``returned``; with no ``returned`` snapshot, the
+    provider holds none before ``next_snapshot``, so any call requesting before it gets none.
+    ``next_snapshot`` is trusted only when later than the gap call's own request time, as that
+    call's response implies."""
     if modelled == planned:
         return True
     if next_snapshot is None or next_snapshot <= manifest.request_time(planned):
@@ -135,7 +142,8 @@ def stored_market(manifest: Manifest, market: Market) -> Market:
 @dataclass(frozen=True)
 class ResponseCheck:
     """What a response returned, against what the manifest expects of it: ``modelled`` is the
-    grid snapshot the call requested and ``snapshot_time`` the one the provider returned.
+    grid snapshot the call requested and ``snapshot_time`` the one the provider returned, None
+    when it holds none that early.
 
     ``book_events`` counts, for each required (market, bookmaker), the events judged that carry
     it; it is empty when no event was judged. ``book_leads`` is the farthest lead, kick-off less
@@ -145,7 +153,7 @@ class ResponseCheck:
 
     manifest: Manifest
     modelled: datetime
-    snapshot_time: datetime
+    snapshot_time: datetime | None
     units: int | None
     events: int
     previous_gap: timedelta | None
@@ -165,15 +173,15 @@ class ResponseCheck:
         return self.units == self.manifest.units_per_call
 
     @property
-    def lag(self) -> timedelta:
-        return self.modelled - self.snapshot_time
+    def lag(self) -> timedelta | None:
+        return None if self.snapshot_time is None else self.modelled - self.snapshot_time
 
     @property
     def lag_ok(self) -> bool:
         """The snapshot is an input to the same whole-minute decisions, at any whole-minute max
         age, as the modelled one the planner's coverage assumes: it falls within the modelled
         time's whole minute, or exactly on the next minute."""
-        return lag_ok(self.modelled, self.snapshot_time)
+        return self.snapshot_time is not None and lag_ok(self.modelled, self.snapshot_time)
 
     @property
     def returned(self) -> ReturnedSnapshot:
@@ -187,7 +195,7 @@ class ResponseCheck:
     def grid_ok(self) -> bool:
         """Both neighbouring snapshots are one grid step away. The step before the snapshot is
         the one in force at that earlier snapshot."""
-        if self.previous_gap is None or self.next_gap is None:
+        if self.snapshot_time is None or self.previous_gap is None or self.next_gap is None:
             return False
         before = self.manifest.grid_step_at(self.snapshot_time - self.previous_gap)
         after = self.manifest.grid_step_at(self.snapshot_time)
@@ -245,7 +253,7 @@ class ResponseCheck:
 
 def check_response(
     manifest: Manifest,
-    response: HistoricalOddsResponse,
+    response: HistoricalOddsResponse | NoHistoricalSnapshot,
     modelled: datetime,
     *,
     judged_events: Sequence[Mapping[str, Any]] | None,
@@ -254,6 +262,20 @@ def check_response(
 ) -> ResponseCheck:
     """``response`` to a request for the grid snapshot at ``modelled``, with its required books
     counted over ``judged_events`` (None: no event is fit to judge them on)."""
+    if isinstance(response, NoHistoricalSnapshot):
+        return ResponseCheck(
+            manifest=manifest,
+            modelled=modelled,
+            snapshot_time=None,
+            units=response.units_used,
+            events=0,
+            previous_gap=None,
+            next_gap=None,
+            farthest_lead=None,
+            book_events={},
+            book_leads={},
+            served=served,
+        )
     snapshot = response.snapshot_time
     required: dict[tuple[Market, str], int] = {}
     if judged_events is not None:

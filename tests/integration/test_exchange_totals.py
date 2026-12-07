@@ -294,6 +294,17 @@ class TestRun:
         assert (await session.execute(select(OddsSnapshot))).first() is None
         assert (await session.execute(select(SnapshotPayload))).first() is None
 
+    async def test_a_null_timestamp_response_is_empty_and_stores_nothing(
+        self, pglite_async_session: AsyncSession, game: TotalsGame
+    ) -> None:
+        session = pglite_async_session
+        client = FakeClient(empty_body() | {"timestamp": None, "next_timestamp": None})
+
+        result = await runner(session, client).run([TotalsCall(game, 60)])
+
+        assert (result.calls_made, result.snapshots_stored) == (1, 0)
+        assert (await session.execute(select(OddsSnapshot))).first() is None
+
     async def test_a_snapshot_later_than_its_date_is_stored_and_stops_the_run(
         self, pglite_async_session: AsyncSession, game: TotalsGame
     ) -> None:

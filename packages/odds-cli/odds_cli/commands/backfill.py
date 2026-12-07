@@ -446,7 +446,7 @@ def _probe_table(manifest: Manifest, checks: list[ResponseCheck]) -> Table:
             for (market, book), count in check.book_events.items()
         )
         table.add_row(
-            utc_isoformat(check.snapshot_time),
+            utc_isoformat(check.snapshot_time) if check.snapshot_time else "no snapshot",
             mark(check.lag_ok, _precise(check.lag)),
             mark(check.units_ok, str(check.units)),
             mark(
@@ -539,7 +539,7 @@ async def _provider_gap_table(session: AsyncSession) -> Table:
             row.sport_key,
             row.market,
             utc_isoformat(row.planned_snapshot),
-            utc_isoformat(row.returned_snapshot),
+            utc_isoformat(row.returned_snapshot) if row.returned_snapshot else "no snapshot",
             utc_isoformat(row.next_snapshot) if row.next_snapshot else "none",
         )
     return table

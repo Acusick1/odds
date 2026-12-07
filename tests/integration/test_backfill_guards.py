@@ -18,10 +18,12 @@ from odds_analytics.backfill_checks import (
 )
 from odds_analytics.backfill_executor import BackfillExecutor, BackfillStopped, CallProgress
 from odds_analytics.backfill_plan import GridStep, Manifest
+from odds_cli.commands.backfill import _probe_table, _provider_gap_table
 from odds_core.backfill_models import OddsApiSnapshotGap
 from odds_core.models import FetchLog, OddsSnapshot
 from odds_core.sports import SportKey
 from odds_core.time import utc_isoformat
+from rich.console import Console
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -711,6 +713,165 @@ class TestProviderGaps:
         result = await replay.run(manifest, calls, max_consecutive_provider_gaps=2)
 
         assert (result.calls_made, result.provider_gaps) == (3, 2)
+
+
+class TestRequestBeforeTheProvidersHistory:
+    """The API answers a request earlier than any snapshot it holds with a null ``timestamp``."""
+
+    FIRST = PLANNED + timedelta(minutes=30)
+
+    async def test_the_call_is_a_provider_gap_that_stores_nothing_and_a_rerun_skips(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        session = pglite_async_session
+        manifest = history_manifest(MLB)
+        games = await load_mlb(session, mlb_schedule)
+        replay.record_before_history(PLANNED, first=self.FIRST)
+        call = replay.call(manifest, PLANNED, games[0].event)
+
+        result = await replay.run(manifest, [call])
+
+        assert (result.calls_made, result.provider_gaps, result.units_used) == (1, 1, 0)
+        assert await count(session, OddsSnapshot) == 0
+        gap = (await session.execute(select(OddsApiSnapshotGap))).scalars().one()
+        assert (gap.planned_snapshot, gap.returned_snapshot, gap.next_snapshot) == (
+            PLANNED,
+            None,
+            self.FIRST,
+        )
+        rerun = await replay.run(manifest, [call])
+        assert (rerun.calls_made, rerun.calls_skipped) == (0, 1)
+        assert len(replay.requests) == 1
+
+    async def test_calls_before_the_first_snapshot_are_skipped_and_the_one_reaching_it_is_made(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        manifest = history_manifest(MLB)
+        games = await load_mlb(pglite_async_session, mlb_schedule)
+        replay.record_before_history(PLANNED, first=self.FIRST)
+        replay.record(self.FIRST, [g.listing(self.FIRST) for g in games])
+        inside = [PLANNED + timedelta(minutes=5 * i) for i in range(1, 6)]
+        calls = [replay.call(manifest, at, games[0].event) for at in (PLANNED, *inside, self.FIRST)]
+
+        result = await replay.run(manifest, calls)
+
+        assert (result.calls_made, result.calls_skipped, result.provider_gaps) == (2, 5, 1)
+
+    async def test_an_earlier_call_is_skipped_too(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        manifest = history_manifest(MLB)
+        games = await load_mlb(pglite_async_session, mlb_schedule)
+        earlier = PLANNED - timedelta(minutes=10)
+        replay.record_before_history(PLANNED, first=self.FIRST)
+        await replay.run(manifest, [replay.call(manifest, PLANNED, games[0].event)])
+
+        result = await replay.run(manifest, [replay.call(manifest, earlier, games[0].event)])
+
+        assert (result.calls_made, result.calls_skipped) == (0, 1)
+
+    async def test_a_next_snapshot_before_the_calls_request_time_skips_only_that_call(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        manifest = history_manifest(MLB)
+        games = await load_mlb(pglite_async_session, mlb_schedule)
+        inside = PLANNED + timedelta(minutes=5)
+        replay.record_before_history(PLANNED, first=PLANNED - timedelta(minutes=1))
+        replay.record(inside, [g.listing(inside) for g in games])
+        calls = [replay.call(manifest, at, games[0].event) for at in (PLANNED, inside)]
+        await replay.run(manifest, calls[:1])
+
+        result = await replay.run(manifest, calls)
+
+        assert (result.calls_made, result.calls_skipped) == (1, 1)
+
+    async def test_consecutive_ones_stop_the_run(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        session = pglite_async_session
+        manifest = history_manifest(MLB)
+        games = await load_mlb(session, mlb_schedule)
+        calls = []
+        for at in grid_times(3):
+            replay.record_before_history(at, first=at + timedelta(minutes=1))
+            calls.append(replay.call(manifest, at, games[0].event))
+
+        with pytest.raises(BackfillStopped, match="2 consecutive provider gaps") as e:
+            await replay.run(manifest, calls, max_consecutive_provider_gaps=2)
+
+        assert e.value.result.provider_gaps == 2
+        assert await count(session, OddsApiSnapshotGap) == 2
+
+    @pytest.mark.parametrize(
+        ("modelled", "next_snapshot", "covered"),
+        [
+            (PLANNED, None, True),
+            (PLANNED - timedelta(minutes=10), FIRST, True),
+            (PLANNED + timedelta(minutes=5), FIRST, True),
+            (FIRST, FIRST, False),
+            (PLANNED - timedelta(minutes=10), None, False),
+            (PLANNED + timedelta(minutes=5), PLANNED - timedelta(minutes=1), False),
+        ],
+    )
+    def test_a_recorded_gap_with_no_returned_snapshot_covers_the_calls_before_the_next_one(
+        self, modelled: datetime, next_snapshot: datetime | None, covered: bool
+    ) -> None:
+        manifest = history_manifest(MLB)
+
+        assert gap_covers(manifest, modelled, PLANNED, None, next_snapshot) is covered
+
+    async def test_the_probe_and_status_tables_print_it(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        manifest = history_manifest(MLB)
+        replay.record_before_history(FIRST_PROBE, first=FIRST_PROBE + timedelta(days=30))
+        replay.record_before_history(SECOND_PROBE, first=SECOND_PROBE + timedelta(days=30))
+        checks = await replay.probe(manifest)
+        console = Console(width=250, record=True)
+
+        console.print(_probe_table(manifest, checks))
+        console.print(await _provider_gap_table(pglite_async_session))
+
+        output = console.export_text()
+        assert "no snapshot" in output
+        assert utc_isoformat(FIRST_PROBE + timedelta(days=30)) in output
+
+    async def test_a_probe_reports_it_as_a_gap_that_fails_its_checks(
+        self,
+        pglite_async_session: AsyncSession,
+        replay: BackfillReplay,
+        mlb_schedule: type[FakeMlbStatsFetcher],
+    ) -> None:
+        manifest = history_manifest(MLB)
+        replay.record_before_history(FIRST_PROBE, first=FIRST_PROBE + timedelta(days=30))
+        replay.record(SECOND_PROBE, [far_game(SECOND_PROBE, "betfair_ex_uk", "williamhill")])
+
+        checks = await replay.probe(manifest)
+
+        first = checks[0]
+        assert first.snapshot_time is None
+        assert first.provider_gap
+        assert not first.ok
+        assert [first.lag_ok, first.grid_ok, first.lead_ok] == [False, False, False]
+        assert checks[1].ok
 
 
 class TestProbe:
