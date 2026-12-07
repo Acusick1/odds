@@ -172,6 +172,16 @@ class TestReconcileCalls:
         assert rec.missing == (later,)
 
 
+class TestGapWithNoReturnedSnapshot:
+    def test_it_covers_the_calls_before_its_next_snapshot_and_prints_as_no_snapshot(self) -> None:
+        gap = audit.Gap(planned=GRID, returned=None, next=GRID + timedelta(minutes=12))
+        later = GRID + timedelta(minutes=5)
+        rec = audit.reconcile_calls(MANIFEST, [call(GRID, 1), call(later, 1)], {}, [gap])
+
+        assert (rec.stored, rec.gap, rec.missing) == (0, 2, ())
+        assert audit.gap_row(gap) == ("2025-03-01T14:25:38Z", "no snapshot", "2025-03-01T14:37:38Z")
+
+
 class TestCallsBeforeListing:
     def test_a_call_serving_only_unlisted_games_is_reported(self) -> None:
         listed = {1: GRID + timedelta(hours=1), 2: GRID + timedelta(hours=2)}
