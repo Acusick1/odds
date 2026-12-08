@@ -65,6 +65,65 @@ sources:
   - backfills/odds-api-super-lig-2023-24.yaml
   - backfills/odds-api-super-lig-2024-26.yaml
   - backfills/odds-api-super-lig-2026-27.yaml
+  - backfills/odds-api-belgian-pro-league-2021-23-10min.yaml
+  - backfills/odds-api-belgian-pro-league-2022-23.yaml
+  - backfills/odds-api-belgian-pro-league-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2-2023-24.yaml
+  - backfills/odds-api-bundesliga-2-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2021-23-10min.yaml
+  - backfills/odds-api-bundesliga-2022-23.yaml
+  - backfills/odds-api-bundesliga-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-totals-2024-26.yaml
+  - backfills/odds-api-championship-2021-23-10min.yaml
+  - backfills/odds-api-championship-2022-23.yaml
+  - backfills/odds-api-championship-close-sample-2021-23.yaml
+  - backfills/odds-api-championship-totals-2024-26.yaml
+  - backfills/odds-api-epl-2021-23-10min.yaml
+  - backfills/odds-api-epl-2022-23.yaml
+  - backfills/odds-api-epl-close-sample-2021-23.yaml
+  - backfills/odds-api-epl-totals-2024-26.yaml
+  - backfills/odds-api-eredivisie-2021-23-10min.yaml
+  - backfills/odds-api-eredivisie-2022-23.yaml
+  - backfills/odds-api-eredivisie-close-sample-2021-23.yaml
+  - backfills/odds-api-greek-super-league-2022-23.yaml
+  - backfills/odds-api-greek-super-league-close-sample-2021-23.yaml
+  - backfills/odds-api-la-liga-2021-23-10min.yaml
+  - backfills/odds-api-la-liga-2022-23.yaml
+  - backfills/odds-api-la-liga-close-sample-2021-23.yaml
+  - backfills/odds-api-la-liga-totals-2024-26.yaml
+  - backfills/odds-api-league-one-2021-23-10min.yaml
+  - backfills/odds-api-league-one-2022-23.yaml
+  - backfills/odds-api-league-one-close-sample-2021-23.yaml
+  - backfills/odds-api-league-two-2021-23-10min.yaml
+  - backfills/odds-api-league-two-2022-23.yaml
+  - backfills/odds-api-league-two-2023-24.yaml
+  - backfills/odds-api-league-two-close-sample-2021-23.yaml
+  - backfills/odds-api-ligue-1-2021-23-10min.yaml
+  - backfills/odds-api-ligue-1-2022-23.yaml
+  - backfills/odds-api-ligue-1-close-sample-2021-23.yaml
+  - backfills/odds-api-ligue-1-totals-2024-26.yaml
+  - backfills/odds-api-ligue-2-2023-24.yaml
+  - backfills/odds-api-ligue-2-close-sample-2021-23.yaml
+  - backfills/odds-api-mlb-2021-22.yaml
+  - backfills/odds-api-mlb-2022-late.yaml
+  - backfills/odds-api-nba-2020-22.yaml
+  - backfills/odds-api-primeira-liga-2021-23-10min.yaml
+  - backfills/odds-api-primeira-liga-2022-23.yaml
+  - backfills/odds-api-primeira-liga-close-sample-2021-23.yaml
+  - backfills/odds-api-scottish-premiership-2021-23-10min.yaml
+  - backfills/odds-api-scottish-premiership-2022-23.yaml
+  - backfills/odds-api-scottish-premiership-close-sample-2021-23.yaml
+  - backfills/odds-api-segunda-2021-23-10min.yaml
+  - backfills/odds-api-segunda-2022-23.yaml
+  - backfills/odds-api-segunda-close-sample-2021-23.yaml
+  - backfills/odds-api-serie-a-2021-23-10min.yaml
+  - backfills/odds-api-serie-a-2022-23.yaml
+  - backfills/odds-api-serie-a-close-sample-2021-23.yaml
+  - backfills/odds-api-serie-a-totals-2024-26.yaml
+  - backfills/odds-api-serie-b-close-sample-2021-23.yaml
+  - backfills/odds-api-super-lig-2021-23-10min.yaml
+  - backfills/odds-api-super-lig-2022-23.yaml
+  - backfills/odds-api-super-lig-close-sample-2021-23.yaml
   - odds_analytics.backfill_executor.BackfillExecutor
   - odds_analytics.backfill_executor.BackfillExecutor.execute
   - odds_analytics.backfill_executor.BackfillExecutor.probe
@@ -86,15 +145,19 @@ Fills in historical Odds API snapshots (the paid `/historical/odds` endpoint, 10
 
 ## Acquisition manifests
 
-A manifest in `backfills/` fixes what a historical purchase requests, validated by `odds_analytics.backfill_plan.Manifest`. Its probe's findings correct it before its full run ([#787](https://github.com/Acusick1/odds/issues/787)); after that, a top-up is a new manifest. One manifest covers each league in scope of the purchase ([#774](https://github.com/Acusick1/odds/issues/774)), all requesting the `uk` region, which bills as one region and carries Betfair Exchange but not Pinnacle, each requiring `betfair_ex_uk` on `h2h`, and `h2h` only, since the probes found no `betfair_ex_uk` totals in any league or season ([#787](https://github.com/Acusick1/odds/issues/787)). Which books each request returns, per league, is on [vendor facts](odds-api-facts.md#coverage):
+A manifest in `backfills/` fixes what a historical purchase requests, validated by `odds_analytics.backfill_plan.Manifest`. Its probe's findings correct it before its full run ([#787](https://github.com/Acusick1/odds/issues/787)); after that, a top-up is a new manifest. One manifest covers each league in scope of the purchase ([#774](https://github.com/Acusick1/odds/issues/774)). Every `h2h` manifest requests the `uk` region, which bills as one region and carries Betfair Exchange but not Pinnacle, requires `betfair_ex_uk` on `h2h`, and requests `h2h` only, since the probes found no `betfair_ex_uk` totals in any league or season ([#787](https://github.com/Acusick1/odds/issues/787)). The totals manifests request `totals` only, from Pinnacle and William Hill by name, the only books historical football totals carry ([#527](https://github.com/Acusick1/odds/issues/527)). Which books each request returns, per league, is on [vendor facts](odds-api-facts.md#coverage):
 
 - `odds-api-epl-2022-26.yaml`: EPL from 1 April 2023, the first date the probes found the `betfair_ex_uk` key on EPL `h2h` ([#729](https://github.com/Acusick1/odds/issues/729)), to the end of 2025-26; its 2022-23 window holds only that season's last months. Earlier history carries the exchange under the legacy `betfair` key ([vendor facts](odds-api-facts.md#coverage)).
 - `odds-api-la-liga-2024-26.yaml`, `odds-api-serie-a-2024-26.yaml`, `odds-api-bundesliga-2024-26.yaml`, `odds-api-ligue-1-2024-26.yaml`: each league's 2024-25 and 2025-26.
 - `odds-api-la-liga-2022-24.yaml`, `odds-api-serie-a-2022-24.yaml`, `odds-api-bundesliga-2022-24.yaml`, `odds-api-ligue-1-2022-24.yaml`, `odds-api-championship-2022-24.yaml`: each league's 2022-23 from 1 April 2023 and its 2023-24, with a 5-minute first band.
 - `odds-api-championship-2024-26.yaml`: the Championship's 2024-25 and 2025-26 league seasons, which holds no play-off events.
 - `odds-api-<league>-2024-26.yaml` for League One, League Two, the Scottish Premiership, the 2. Bundesliga, Serie B, the Segunda, Ligue 2, Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2024-25 and 2025-26. `odds-api-eredivisie-2023-26.yaml` adds the Dutch top flight's 2023-24.
-- `odds-api-<league>-2023-24.yaml` for League One, the Scottish Premiership, Serie B, the Segunda and the Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2023-24 ([#1003](https://github.com/Acusick1/odds/issues/1003)). League Two, Ligue 2 and the 2. Bundesliga 2023-24 are not bought.
+- `odds-api-<league>-2023-24.yaml` for the eleven backfill-only leagues besides the Eredivisie: their 2023-24 ([#1003](https://github.com/Acusick1/odds/issues/1003); League Two, Ligue 2 and the 2. Bundesliga under [#1012](https://github.com/Acusick1/odds/issues/1012)).
 - `odds-api-<league>-2026-27.yaml` for the twelve backfill-only leagues: 2026-27 from 2026-07-01 to 2026-12-04 ([#1004](https://github.com/Acusick1/odds/issues/1004)). Eight probe the 2026-10-24 snapshot, since 2026-10-03 fell in an international break that left the exchange with almost no games listed ahead.
+- `odds-api-<league>-2021-23-10min.yaml` and `odds-api-<league>-2022-23.yaml` for the EPL, Championship, La Liga, Serie A, Bundesliga, Ligue 1, League One, League Two, Scottish Premiership, Segunda, Eredivisie and the Belgian, Portuguese and Turkish top flights ([#1008](https://github.com/Acusick1/odds/issues/1008)). The `-10min` manifest holds 2021-22 and 2022-23 up to 2022-09-18 12:00Z, on the 10-minute grid; the `-2022-23` manifest holds the rest of 2022-23, to 2023-04-01 for the six leagues whose `2022-24` (EPL `2022-26`) manifest starts there, and to 2023-07-01 otherwise. `odds-api-greek-super-league-2022-23.yaml` holds the Greek top flight from 2023-02-10. The 2. Bundesliga, Serie B and Ligue 2 are not bought for 2021-23.
+- `odds-api-<league>-close-sample-2021-23.yaml` for each of those leagues and the 2. Bundesliga, Serie B and Ligue 2: one call per kick-off slot about 5 minutes before kick-off, the substitute-close sample of [#969](https://github.com/Acusick1/odds/issues/969). They have no audit.
+- `odds-api-<league>-totals-2024-26.yaml` for the EPL, Championship, La Liga, Serie A, Bundesliga and Ligue 1: Pinnacle's and William Hill's totals at every line they quote, for 2024-25 and 2025-26, on the bands of the 2024-26 `h2h` manifests with their 5-minute top-ups ([#1012](https://github.com/Acusick1/odds/issues/1012)).
+- `odds-api-nba-2020-22.yaml` (NBA 2021-22 only), `odds-api-mlb-2021-22.yaml` (MLB 2021 and 2022) and `odds-api-mlb-2022-late.yaml` (MLB from 2022-09-18) ([#1005](https://github.com/Acusick1/odds/issues/1005)).
 - `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded. `odds-api-nba-2022-23.yaml` and `odds-api-nba-2023-24.yaml` add the two earlier seasons.
 - `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years. `odds-api-mlb-2023.yaml` adds 2023.
 - `odds-api-<league>-2024-26-5min.yaml` for the EPL (`odds-api-epl-2022-26-5min.yaml`), La Liga, Serie A, the Bundesliga, Ligue 1, the Championship, NBA and MLB: a top-up of the league's 2024-26 manifest that tightens the first band's max age from 10 to 5 minutes, the provider's snapshot interval ([#859](https://github.com/Acusick1/odds/issues/859)). Calls the 10-minute run stored are skipped.
@@ -107,10 +170,10 @@ Each manifest holds:
 
 - **Content:** the league, the seasons as disjoint `[start, end)` kick-off ranges, the markets in the Odds API's keys (`h2h` or `totals`), each once and with no line, since a call stores every line the books return, and either named books or regions, not both, with no two regions that name books by a shared key ([shared keys](sport-and-market-keys.md#odds-api-scope)).
 - **Coverage bands:** each band (`odds_analytics.backfill_plan.Band`) is a range of leads before kick-off in whole minutes, from `min_lead_minutes` to `max_lead_minutes` inclusive, with a max input age. It promises that a decision at any whole minute in the range finds a snapshot at most the max age old, so a candidate deciding at any of those leads with at least that max input age has inputs, since it reads the latest snapshot in `[t - max age, t]` at decision time `t`, both ends inclusive (a rule that declares an extra market reads one such snapshot of each market, from one run; `odds_lambda.candidate_rules.market_state.load_market_state`, which counts only prices of the candidate's [book set](../evaluation/candidate-rules.md#book-set)). A candidate that declares lookback points also needs a snapshot at each point, within the point's own max input age, so a band serves a lookback only where it covers the point's lead (`decision lead + minutes before the decision`). Bands do not overlap.
-- **Snapshot grid:** steps by date, each a snapshot interval from its start until the next step's start. A step's start carries the provider's phase to the second, so the grid's times are the snapshots' own. A grid time less than 60 s (`odds_analytics.backfill_plan.TIMESTAMP_TOLERANCE`) before the next step's start is not a snapshot time, since the provider's snapshot for it is that step's first: at the provider's switch to 5-minute snapshots, 10-minute 08:15:00Z became 5-minute 08:15:38Z ([vendor facts](odds-api-facts.md#snapshots)). Every committed manifest has 5-minute snapshots from `2022-09-01T00:00:38Z`, since the probes found each 5-minute snapshot 37 to 42 s past its 5-minute mark, varying by date ([#729](https://github.com/Acusick1/odds/issues/729)). That start is earlier than the provider's switch, at 2022-09-18T08:15:38Z, but on its phase, and no committed manifest's seasons start before 2022-10-18. A grid reaching back to the 10-minute snapshots, at 5, 15, 25 minutes past the hour and so on with no seconds, has two steps: `{start: 2020-06-06T10:05:00Z, step_minutes: 10}` and `{start: 2022-09-18T08:15:38Z, step_minutes: 5}`.
+- **Snapshot grid:** steps by date, each a snapshot interval from its start until the next step's start. A step's start carries the provider's phase to the second, so the grid's times are the snapshots' own. A grid time less than 60 s (`odds_analytics.backfill_plan.TIMESTAMP_TOLERANCE`) before the next step's start is not a snapshot time, since the provider's snapshot for it is that step's first: at the provider's switch to 5-minute snapshots, 10-minute 08:15:00Z became 5-minute 08:15:38Z ([vendor facts](odds-api-facts.md#snapshots)). Most manifests have 5-minute snapshots from `2022-09-01T00:00:38Z`, since the probes found each 5-minute snapshot 37 to 42 s past its 5-minute mark, varying by date ([#729](https://github.com/Acusick1/odds/issues/729)). That start is earlier than the provider's switch, at 2022-09-18T08:15:38Z, but on its phase. A grid reaching back to the 10-minute snapshots, at 5, 15, 25 minutes past the hour and so on with no seconds, has two steps: `{start: 2020-06-06T10:05:00Z, step_minutes: 10}` and `{start: 2022-09-18T08:15:38Z, step_minutes: 5}`. The football `-10min` and `-2022-23` manifests (Greek 2022-23 included), the close samples of 2021-23, `odds-api-nba-2020-22.yaml`, `odds-api-mlb-2021-22.yaml` and `odds-api-mlb-2022-late.yaml` use it.
 - **Probe:** the snapshot times to request before the full run and what each must return: events at least `min_game_lead_hours` ahead, the `required_bookmakers` on each market, and an `x-requests-last` of the manifest's `odds_analytics.backfill_plan.Manifest.units_per_call`. Validation rejects a lead shorter than the earliest band's farthest lead plus its max age, required markets the manifest does not request, required books its named books leave out (a region's books are known only from a response), and a snapshot outside every season or off the grid. `odds backfill probe` makes these calls and checks each response against the manifest ([probe](#probing-a-manifest)).
 
-The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in the football 2022-24, backfill-only and 5-minute top-up manifests; NBA 2022-23, NBA 2023-24 and MLB 2023 keep 10), 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the game horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
+The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in the football 2022-24, backfill-only, `-2022-23` 5-minute top-up and totals manifests and MLB 2022-late; the football `-10min` manifests, NBA 2021-22 to 2023-24 and MLB 2021 to 2023 keep 10), 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the game horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
 
 | Manifests | Bands | `min_game_lead_hours` | Farthest event listed |
 | --- | --- | --- | --- |
@@ -118,6 +181,7 @@ The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in th
 | Championship | to KO−2h, KO−1d, KO−4d | 102 | 125 to 172 h |
 | NBA, MLB | to KO−2h, KO−8h | 9 | NBA 604 to 674 min, MLB 584 to 612 min |
 | Backfill-only leagues | to KO−2h, KO−1d, KO−7d | 174 | not probed; each audit gives the leads at which games were first stored |
+| 2021-23 football (`-10min`, `-2022-23`) | to KO−2h, then KO−1d and a far band only as far as the exchange listed games ahead at the probe snapshot: KO−2h alone for Scottish 2021-23, no far band for Eredivisie and League Two 2022-23 or Primeira | the season's horizon, 3 to 174 | per manifest on [#1001](https://github.com/Acusick1/odds/issues/1001), measured except Primeira 2021-23's 24 h, assumed for lack of evidence |
 
 The NBA close sample (`backfills/odds-api-nba-close-sample-2026-27.yaml`) has one band, from KO−6 to KO−1 minutes with a 5-minute max age, for the two grid snapshots before tip-off.
 
@@ -146,7 +210,7 @@ Betfair Exchange (`betfair_ex_uk`) quotes totals at every line, as `alternate_to
 
 `odds backfill exchange-totals` (`odds_cli.commands.backfill.exchange_totals`, `odds_analytics.exchange_totals`) buys them for every FINAL stored event of `odds_analytics.exchange_totals.BIG_FIVE` that has an Odds API id, one call per game and lead before kick-off, at the lead's time exactly, so the API returns the latest snapshot at or before it. The default leads are 60, 30, 5, 120, 360, 40, 50 and 1440 minutes, in the order a capped run buys them (`odds_analytics.exchange_totals.DEFAULT_LEADS_MINUTES`); `--lead` (repeatable) replaces them, and `--start` and `--until` bound the call times. `--dry-run` reads only the database: it prints the games, leads and calls, the plan's upper bound of 20 units a call, and how many calls are not yet stored.
 
-Each response is stored through the writer at its own `timestamp`, as a `source_stamped` Odds API snapshot: `alternate_totals` gives the totals snapshot's `back` rows and `alternate_totals_lay` its `lay` rows, each outcome's `point` as the line ([writing price rows](../storage/price-tables.md#writing-price-rows)), and the response itself is the snapshot's payload, discarded when every snapshot was already stored. Nothing is written outside the database. The snapshot is keyed like any Odds API totals snapshot (event, source, market and time, [storing a snapshot under its key](../storage/price-tables.md#storing-a-snapshot-under-its-key)), so a later Odds API totals response for other books at the same stamp is a key conflict and is not stored, and the reverse; no manifest requests `totals`. A response holding neither market stores nothing. A call is skipped when its game already holds an Odds API totals snapshot with an exchange price in the five minutes up to the call's time (`odds_analytics.exchange_totals.SNAPSHOT_STEP`), which makes a run resumable; a call answered by an older snapshot, at a provider gap, is bought again on a rerun. A 404 or 422 counts as no data and the run goes on; any other error stops it. A run also stops before a call that could pass `--max-units`, after a response stamped later than its call's time (once stored), and after `--max-consecutive-empty` responses holding neither market. It spends the acquisition key like `odds backfill execute`.
+Each response is stored through the writer at its own `timestamp`, as a `source_stamped` Odds API snapshot: `alternate_totals` gives the totals snapshot's `back` rows and `alternate_totals_lay` its `lay` rows, each outcome's `point` as the line ([writing price rows](../storage/price-tables.md#writing-price-rows)), and the response itself is the snapshot's payload, discarded when every snapshot was already stored. Nothing is written outside the database. The snapshot is keyed like any Odds API totals snapshot (event, source, market and time, [storing a snapshot under its key](../storage/price-tables.md#storing-a-snapshot-under-its-key)), so a later Odds API totals response for other books at the same stamp is a key conflict and is not stored, and the reverse; the totals manifests cover only 2024-26, before the exchange quotes totals. A response holding neither market stores nothing. A call is skipped when its game already holds an Odds API totals snapshot with an exchange price in the five minutes up to the call's time (`odds_analytics.exchange_totals.SNAPSHOT_STEP`), which makes a run resumable; a call answered by an older snapshot, at a provider gap, is bought again on a rerun. A 404 or 422 counts as no data and the run goes on; any other error stops it. A run also stops before a call that could pass `--max-units`, after a response stamped later than its call's time (once stored), and after `--max-consecutive-empty` responses holding neither market. It spends the acquisition key like `odds backfill execute`.
 
 ## Probing a manifest
 
