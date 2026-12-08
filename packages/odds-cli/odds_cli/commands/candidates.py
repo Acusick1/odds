@@ -16,6 +16,7 @@ from odds_analytics import (
     estimate_backfill,
     holdout,
     holdout_run,
+    replication,
 )
 from odds_analytics.candidate_backtest import BacktestResult, Coverage, HashStatus, replay
 from odds_analytics.candidate_parity import ParityReport, ParityStatus, check_parity
@@ -859,6 +860,86 @@ def _selection_json(result: cell_selection.GridSelection) -> dict[str, Any]:
         "longshots": result.longshots,
         "picked": None if result.picked is None else result.picked.index,
         "cells": cells,
+    }
+
+
+@app.command("replicate")
+def replicate_command(
+    names: Annotated[
+        list[str], typer.Argument(help="Registered candidate names or candidate file paths")
+    ],
+    json_path: Annotated[
+        Path | None,
+        typer.Option("--json", help="Write each candidate's block scores and placed bets here"),
+    ] = None,
+) -> None:
+    """Replay candidates on development data their cell selection never saw, for information.
+
+    Each candidate is replayed on every replication block's leagues and days and scored per
+    block: bets with a close, events, mean EV and its 90% event-clustered interval.
+    The result never kills or promotes a candidate. Reads the database only.
+    """
+    candidates = [_resolve(name) for name in names]
+
+    async def run() -> list[replication.Replication]:
+        async with async_session_maker() as session:
+            await session.execute(text("SET TRANSACTION READ ONLY"))
+            return [await replication.replicate(session, c) for c in candidates]
+
+    try:
+        results = asyncio.run(run())
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
+    for result in results:
+        console.print(_replication_table(result))
+    if json_path is not None:
+        payload = [_replication_json(r) for r in results]
+        json_path.write_text(json.dumps(payload, indent=2, default=str) + "\n")
+
+
+def _replication_table(result: replication.Replication) -> Table:
+    c = result.candidate
+    table = Table(
+        title=(
+            f"#{c.issue} {c.name} v{c.version} ({c.rule}, {c.market}): bets with a close on "
+            "data its cell selection never saw, for information"
+        )
+    )
+    table.add_column("Block")
+    for column in (
+        "Placed",
+        "Bets",
+        "Events",
+        "Mean EV",
+        f"{cell_selection.INTERVAL_LEVEL:.0%} CI",
+    ):
+        table.add_column(column, justify="right")
+    table.add_column("Close sources")
+    for b in result.blocks:
+        s = b.score
+        table.add_row(
+            b.block.name,
+            str(s.placed),
+            str(s.bets),
+            str(s.events),
+            _ev(s.mean_ev),
+            "-" if s.interval is None else _interval(s.interval),
+            _close_sources(s.closes),
+        )
+    return table
+
+
+def _replication_json(result: replication.Replication) -> dict[str, Any]:
+    c = result.candidate
+    return {
+        "candidate": {"name": c.name, "issue": c.issue, "version": c.version, "rule": c.rule},
+        "blocks": [
+            {**dataclasses.asdict(b.block), "score": dataclasses.asdict(b.score)}
+            for b in result.blocks
+        ],
+        "placed": [
+            {"block": b.block.name, **_bet_json(bet)} for b in result.blocks for bet in b.placed
+        ],
     }
 
 
