@@ -35,6 +35,7 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
@@ -52,10 +53,9 @@ from odds_analytics.retail_ev import (
     DECISION_CUTOFF,
     DECISION_WINDOW,
     HORIZON_BUCKET_LABELS,
-    LOSS_WEIGHT_SCALE,
+    RetailEvDataset,
     RetailEvFeatures,
     RetailEvRow,
-    event_weights,
     fit_retail_ev,
 )
 from odds_analytics.retail_ev_metrics import mse_gain, pick_ev_gain, weighted_mse
@@ -123,6 +123,13 @@ TIERS: dict[str, tuple[str, ...]] = {
     ),
 }
 TIER_OF: dict[str, str] = {league: tier for tier, leagues in TIERS.items() for league in leagues}
+
+
+class Drop(StrEnum):
+    """Why an event gives no rows."""
+
+    NO_CLOSE = "events_without_close"
+    NO_ROWS = "events_without_rows"
 
 
 @dataclass(frozen=True)
@@ -195,11 +202,11 @@ async def development_events() -> list[Event]:
 
 def event_rows(
     event: Event, retail: list[Quote], close: list[Quote]
-) -> tuple[list[RetailEvRow], str | None]:
+) -> tuple[list[RetailEvRow], Drop | None]:
     """One event's rows at the grid points, or none with the reason."""
     label = event_close(close, event.commence_time, event.sport_key, MARKET)
     if label is None:
-        return [], "events_without_close"
+        return [], Drop.NO_CLOSE
     seen: set[int] = set()
     rows: list[RetailEvRow] = []
     for point in GRID:
@@ -223,10 +230,11 @@ def event_rows(
         ):
             continue
         rows.extend(RetailEvRow.with_close(i, label) for i in state_inputs(state))
-    return rows, None if rows else "events_without_rows"
+    return rows, None if rows else Drop.NO_ROWS
 
 
-def _frame(rows: list[RetailEvRow], event: Event) -> pd.DataFrame:
+def _frame(dataset: RetailEvDataset, event: Event) -> pd.DataFrame:
+    rows = dataset.rows
     return pd.DataFrame(
         {
             "event_id": [r.event_id for r in rows],
@@ -242,6 +250,8 @@ def _frame(rows: list[RetailEvRow], event: Event) -> pd.DataFrame:
             "close_source": [r.close.source.value for r in rows],
             "y": [r.target for r in rows],
             "baseline": [r.baseline for r in rows],
+            "w_event": dataset.event_weights,
+            "w_loss": dataset.loss_weights,
         }
     )
 
@@ -273,7 +283,7 @@ async def build_data(events: list[Event]) -> RunData:
     features = RetailEvFeatures(market_outcomes(MARKET))
     blocks: list[np.ndarray] = []
     frames: list[pd.DataFrame] = []
-    drops = {"events_without_close": 0, "events_without_rows": 0}
+    drops = dict.fromkeys(Drop, 0)
     t0 = time.monotonic()
     for start in range(0, len(events), EVENTS_PER_QUERY):
         batch = events[start : start + EVENTS_PER_QUERY]
@@ -298,7 +308,8 @@ async def build_data(events: list[Event]) -> RunData:
                 drops[dropped] += 1
                 continue
             blocks.append(features.matrix(rows))
-            frames.append(_frame(rows, event))
+            # w_event counts rows per event, so the weights of one event's rows are its own.
+            frames.append(_frame(RetailEvDataset(rows=rows), event))
         if start // EVENTS_PER_QUERY % 20 == 0:
             n_rows = sum(len(b) for b in blocks)
             print(
@@ -306,11 +317,12 @@ async def build_data(events: list[Event]) -> RunData:
                 f"{time.monotonic() - t0:.0f} s",
                 flush=True,
             )
-    rows = pd.concat(frames, ignore_index=True)
-    # The loss weights of `odds_analytics.retail_ev.RetailEvDataset.loss_weights`.
-    rows["w_event"] = event_weights(rows["event_id"].to_numpy())
-    rows["w_loss"] = LOSS_WEIGHT_SCALE * rows["w_event"] / rows["retail_decimal"] ** 2
-    return RunData(X=np.concatenate(blocks), feature_names=features.names, rows=rows, drops=drops)
+    return RunData(
+        X=np.concatenate(blocks),
+        feature_names=features.names,
+        rows=pd.concat(frames, ignore_index=True),
+        drops={k.value: v for k, v in drops.items()},
+    )
 
 
 async def load_data(refresh: bool) -> RunData:
@@ -419,7 +431,7 @@ def tune(
     # A trial left running by an interrupted run never finishes; it is failed so it is not
     # mistaken for one in progress, and the study runs only its missing trials.
     for trial in study.get_trials(deepcopy=False, states=(TrialState.RUNNING,)):
-        study._storage.set_trial_state_values(trial._trial_id, TrialState.FAIL)
+        study.tell(trial.number, state=TrialState.FAIL)
     done = len(study.get_trials(deepcopy=False, states=(TrialState.COMPLETE,)))
     t0 = time.monotonic()
     study.optimize(objective, n_trials=max(n_trials - done, 0))
