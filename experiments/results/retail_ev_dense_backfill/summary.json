@@ -1,0 +1,221 @@
+{
+  "git_sha": "c86e85dd45120423dc5e79603730f53f75e842c3",
+  "git_dirty": true,
+  "script_sha256": "69506927c9de65f527d10f6aadddb7dce3fb24cf1ddeaa5b42364d8c65df43ea",
+  "data_sha256": "33909caf9a124305e27db1ba397d7dbb6567e3d522191b747636c496253afbcd",
+  "start": "2024-07-01",
+  "end": "2026-11-30",
+  "grid": [
+    {
+      "lead_minutes": 5.0,
+      "max_age_minutes": 10.0
+    },
+    {
+      "lead_minutes": 15.0,
+      "max_age_minutes": 10.0
+    },
+    {
+      "lead_minutes": 30.0,
+      "max_age_minutes": 10.0
+    },
+    {
+      "lead_minutes": 60.0,
+      "max_age_minutes": 10.0
+    },
+    {
+      "lead_minutes": 120.0,
+      "max_age_minutes": 10.0
+    },
+    {
+      "lead_minutes": 180.0,
+      "max_age_minutes": 60.0
+    },
+    {
+      "lead_minutes": 360.0,
+      "max_age_minutes": 60.0
+    },
+    {
+      "lead_minutes": 720.0,
+      "max_age_minutes": 60.0
+    },
+    {
+      "lead_minutes": 1440.0,
+      "max_age_minutes": 60.0
+    },
+    {
+      "lead_minutes": 2880.0,
+      "max_age_minutes": 360.0
+    },
+    {
+      "lead_minutes": 5760.0,
+      "max_age_minutes": 360.0
+    },
+    {
+      "lead_minutes": 8640.0,
+      "max_age_minutes": 360.0
+    }
+  ],
+  "n_trials": 50,
+  "resumed": true,
+  "n_boot": 2000,
+  "rows": 2907279,
+  "events": 9324,
+  "drops": {
+    "events_without_close": 19,
+    "events_without_rows": 22
+  },
+  "features": [
+    "hours_to_kickoff",
+    "retail_implied_prob",
+    "book_fair_prob",
+    "book_overround",
+    "consensus_prob",
+    "retail_consensus_diff",
+    "num_bookmakers",
+    "sharp_prob",
+    "retail_sharp_diff",
+    "exchange_overround",
+    "exchange_age_hours",
+    "baseline_ev",
+    "is_weekend",
+    "day_of_week",
+    "outcome_home",
+    "outcome_draw",
+    "outcome_away",
+    "book_10bet",
+    "book_7bet",
+    "book_888sport",
+    "book_allbritishcasino",
+    "book_bet365",
+    "book_betano",
+    "book_betfair_sportsbook",
+    "book_betfred",
+    "book_betmgm",
+    "book_betuk",
+    "book_betvictor",
+    "book_betway",
+    "book_boylesports",
+    "book_bwin",
+    "book_coral",
+    "book_ladbrokes",
+    "book_midnite",
+    "book_paddypower",
+    "book_skybet",
+    "book_spreadex",
+    "book_unibet_uk",
+    "book_williamhill"
+  ],
+  "tuning_range": {
+    "end": "2024-12-01T00:00:00+00:00",
+    "events": 2432,
+    "rows": 747843,
+    "folds": [
+      {
+        "train_events": 1015,
+        "val_events": 304,
+        "val_rows": 94683
+      },
+      {
+        "train_events": 1394,
+        "val_events": 304,
+        "val_rows": 92340
+      },
+      {
+        "train_events": 1630,
+        "val_events": 304,
+        "val_rows": 91857
+      },
+      {
+        "train_events": 1938,
+        "val_events": 304,
+        "val_rows": 91359
+      }
+    ],
+    "n_folds": 4,
+    "baseline_mean_fold_wmse": 0.0023613856772767847,
+    "shrinkage_mean_fold_wmse": 0.002361300825275824
+  },
+  "scored": {
+    "events": 6892,
+    "rows": 2159436,
+    "first_kickoff": "2024-12-01 11:15:00",
+    "last_kickoff": "2026-11-30 20:15:00"
+  },
+  "runs": [
+    {
+      "run": "residual_s42",
+      "best_trial": 42,
+      "best_tuning_cv_wmse": 0.0023447780703944555,
+      "best_params": {
+        "n_estimators": 300,
+        "max_depth": 3,
+        "learning_rate": 0.011315291840683346,
+        "min_child_weight": 1694,
+        "subsample": 0.9,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 0.8382886351925396
+      },
+      "tune_seconds": 0.0,
+      "score_seconds": 1780.2
+    },
+    {
+      "run": "residual_s7",
+      "best_trial": 38,
+      "best_tuning_cv_wmse": 0.0023449752178866107,
+      "best_params": {
+        "n_estimators": 250,
+        "max_depth": 3,
+        "learning_rate": 0.015532609586146775,
+        "min_child_weight": 970,
+        "subsample": 0.5,
+        "colsample_bytree": 0.8,
+        "reg_lambda": 0.22944379724618122
+      },
+      "tune_seconds": 2483.2,
+      "score_seconds": 1085.0
+    }
+  ],
+  "seed_7_minus_seed_42_mse_gain_e6": {
+    "gain": 1.4231915579234375,
+    "gain_ci_low": 0.9866854805599973,
+    "gain_ci_high": 1.8631818739975488
+  },
+  "concentration": {
+    "mse_gain_residual_s42": {
+      "total": 20.148496632534503,
+      "top_10_sum": 1.7497380165977485,
+      "bottom_10_sum": -1.575291685980993,
+      "total_without_top_and_bottom_10": 19.974050301917746,
+      "median_event_gain": 0.0024873053609080742,
+      "positive_events": 3884,
+      "negative_events": 3008
+    },
+    "mse_gain_residual_s7": {
+      "total": 21.571688190457806,
+      "top_10_sum": 1.8573704929210264,
+      "bottom_10_sum": -1.7123575443171415,
+      "total_without_top_and_bottom_10": 21.42667524185392,
+      "median_event_gain": 0.002642446382949106,
+      "positive_events": 3890,
+      "negative_events": 3002
+    },
+    "pick_gain_residual_s42": {
+      "total": 0.17683463509632863,
+      "top_10_sum": 0.04768100825635026,
+      "bottom_10_sum": -0.03794947671644783,
+      "total_without_top_and_bottom_10": 0.1671031035564262,
+      "median_event_gain": 0.0,
+      "positive_events": 924,
+      "negative_events": 738
+    },
+    "pick_gain_residual_s7": {
+      "total": 0.17622135364630276,
+      "top_10_sum": 0.048588747212414095,
+      "bottom_10_sum": -0.03845880860544321,
+      "total_without_top_and_bottom_10": 0.16609141503933186,
+      "median_event_gain": 0.0,
+      "positive_events": 963,
+      "negative_events": 810
+    }
+  }
+}
