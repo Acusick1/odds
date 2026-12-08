@@ -65,6 +65,65 @@ sources:
   - backfills/odds-api-super-lig-2023-24.yaml
   - backfills/odds-api-super-lig-2024-26.yaml
   - backfills/odds-api-super-lig-2026-27.yaml
+  - backfills/odds-api-belgian-pro-league-2021-23-10min.yaml
+  - backfills/odds-api-belgian-pro-league-2022-23.yaml
+  - backfills/odds-api-belgian-pro-league-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2-2023-24.yaml
+  - backfills/odds-api-bundesliga-2-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2021-23-10min.yaml
+  - backfills/odds-api-bundesliga-2022-23.yaml
+  - backfills/odds-api-bundesliga-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-totals-2024-26.yaml
+  - backfills/odds-api-championship-2021-23-10min.yaml
+  - backfills/odds-api-championship-2022-23.yaml
+  - backfills/odds-api-championship-close-sample-2021-23.yaml
+  - backfills/odds-api-championship-totals-2024-26.yaml
+  - backfills/odds-api-epl-2021-23-10min.yaml
+  - backfills/odds-api-epl-2022-23.yaml
+  - backfills/odds-api-epl-close-sample-2021-23.yaml
+  - backfills/odds-api-epl-totals-2024-26.yaml
+  - backfills/odds-api-eredivisie-2021-23-10min.yaml
+  - backfills/odds-api-eredivisie-2022-23.yaml
+  - backfills/odds-api-eredivisie-close-sample-2021-23.yaml
+  - backfills/odds-api-greek-super-league-2022-23.yaml
+  - backfills/odds-api-greek-super-league-close-sample-2021-23.yaml
+  - backfills/odds-api-la-liga-2021-23-10min.yaml
+  - backfills/odds-api-la-liga-2022-23.yaml
+  - backfills/odds-api-la-liga-close-sample-2021-23.yaml
+  - backfills/odds-api-la-liga-totals-2024-26.yaml
+  - backfills/odds-api-league-one-2021-23-10min.yaml
+  - backfills/odds-api-league-one-2022-23.yaml
+  - backfills/odds-api-league-one-close-sample-2021-23.yaml
+  - backfills/odds-api-league-two-2021-23-10min.yaml
+  - backfills/odds-api-league-two-2022-23.yaml
+  - backfills/odds-api-league-two-2023-24.yaml
+  - backfills/odds-api-league-two-close-sample-2021-23.yaml
+  - backfills/odds-api-ligue-1-2021-23-10min.yaml
+  - backfills/odds-api-ligue-1-2022-23.yaml
+  - backfills/odds-api-ligue-1-close-sample-2021-23.yaml
+  - backfills/odds-api-ligue-1-totals-2024-26.yaml
+  - backfills/odds-api-ligue-2-2023-24.yaml
+  - backfills/odds-api-ligue-2-close-sample-2021-23.yaml
+  - backfills/odds-api-mlb-2021-22.yaml
+  - backfills/odds-api-mlb-2022-late.yaml
+  - backfills/odds-api-nba-2020-22.yaml
+  - backfills/odds-api-primeira-liga-2021-23-10min.yaml
+  - backfills/odds-api-primeira-liga-2022-23.yaml
+  - backfills/odds-api-primeira-liga-close-sample-2021-23.yaml
+  - backfills/odds-api-scottish-premiership-2021-23-10min.yaml
+  - backfills/odds-api-scottish-premiership-2022-23.yaml
+  - backfills/odds-api-scottish-premiership-close-sample-2021-23.yaml
+  - backfills/odds-api-segunda-2021-23-10min.yaml
+  - backfills/odds-api-segunda-2022-23.yaml
+  - backfills/odds-api-segunda-close-sample-2021-23.yaml
+  - backfills/odds-api-serie-a-2021-23-10min.yaml
+  - backfills/odds-api-serie-a-2022-23.yaml
+  - backfills/odds-api-serie-a-close-sample-2021-23.yaml
+  - backfills/odds-api-serie-a-totals-2024-26.yaml
+  - backfills/odds-api-serie-b-close-sample-2021-23.yaml
+  - backfills/odds-api-super-lig-2021-23-10min.yaml
+  - backfills/odds-api-super-lig-2022-23.yaml
+  - backfills/odds-api-super-lig-close-sample-2021-23.yaml
   - odds_analytics.backfill_executor.BackfillExecutor
   - odds_analytics.backfill_executor.BackfillExecutor.execute
   - odds_analytics.backfill_executor.BackfillExecutor.probe
@@ -93,8 +152,13 @@ A manifest in `backfills/` fixes what a historical purchase requests, validated 
 - `odds-api-la-liga-2022-24.yaml`, `odds-api-serie-a-2022-24.yaml`, `odds-api-bundesliga-2022-24.yaml`, `odds-api-ligue-1-2022-24.yaml`, `odds-api-championship-2022-24.yaml`: each league's 2022-23 from 1 April 2023 and its 2023-24, with a 5-minute first band.
 - `odds-api-championship-2024-26.yaml`: the Championship's 2024-25 and 2025-26 league seasons, which holds no play-off events.
 - `odds-api-<league>-2024-26.yaml` for League One, League Two, the Scottish Premiership, the 2. Bundesliga, Serie B, the Segunda, Ligue 2, Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2024-25 and 2025-26. `odds-api-eredivisie-2023-26.yaml` adds the Dutch top flight's 2023-24.
-- `odds-api-<league>-2023-24.yaml` for League One, the Scottish Premiership, Serie B, the Segunda and the Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2023-24 ([#1003](https://github.com/Acusick1/odds/issues/1003)). League Two, Ligue 2 and the 2. Bundesliga 2023-24 are not bought.
+- `odds-api-<league>-2023-24.yaml` for League One, the Scottish Premiership, Serie B, the Segunda and the Belgian, Portuguese, Turkish and Greek top flights: the backfill-only leagues' 2023-24 ([#1003](https://github.com/Acusick1/odds/issues/1003)). League Two, Ligue 2 and the 2. Bundesliga 2023-24 are in a separate manifest below.
 - `odds-api-<league>-2026-27.yaml` for the twelve backfill-only leagues: 2026-27 from 2026-07-01 to 2026-12-04 ([#1004](https://github.com/Acusick1/odds/issues/1004)). Eight probe the 2026-10-24 snapshot, since 2026-10-03 fell in an international break that left the exchange with almost no games listed ahead.
+- `odds-api-<league>-2021-23-10min.yaml` and `odds-api-<league>-2022-23.yaml` for the EPL, Championship, La Liga, Serie A, Bundesliga, Ligue 1, League One, League Two, Scottish Premiership, Segunda, Eredivisie and the Belgian, Portuguese and Turkish top flights ([#1008](https://github.com/Acusick1/odds/issues/1008)). The `-10min` manifest holds 2021-22 and 2022-23 up to 2022-09-18 12:00Z, on the 10-minute grid; the `-2022-23` manifest holds the rest of 2022-23, to 2023-04-01 for the six leagues whose `2022-24` (EPL `2022-26`) manifest starts there, and to 2023-07-01 otherwise. `odds-api-greek-super-league-2022-23.yaml` holds the Greek top flight from 2023-02-10. The 2. Bundesliga, Serie B and Ligue 2 are not bought for 2021-23.
+- `odds-api-<league>-close-sample-2021-23.yaml` for each of those leagues and the 2. Bundesliga, Serie B and Ligue 2: one call per kick-off slot about 5 minutes before kick-off, the substitute-close sample of [#969](https://github.com/Acusick1/odds/issues/969). They have no audit.
+- `odds-api-<league>-2023-24.yaml` for League Two, Ligue 2 and the 2. Bundesliga: their 2023-24 ([#1012](https://github.com/Acusick1/odds/issues/1012)).
+- `odds-api-<league>-totals-2024-26.yaml` for the EPL, Championship, La Liga, Serie A, Bundesliga and Ligue 1: the exchange's over/under 2.5 totals for 2024-25 and 2025-26 ([#1012](https://github.com/Acusick1/odds/issues/1012)).
+- `odds-api-nba-2020-22.yaml` (NBA 2021-22 only), `odds-api-mlb-2021-22.yaml` (MLB 2021 and 2022) and `odds-api-mlb-2022-late.yaml` (MLB from 2022-09-18) ([#1005](https://github.com/Acusick1/odds/issues/1005)).
 - `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded. `odds-api-nba-2022-23.yaml` and `odds-api-nba-2023-24.yaml` add the two earlier seasons.
 - `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years. `odds-api-mlb-2023.yaml` adds 2023.
 - `odds-api-<league>-2024-26-5min.yaml` for the EPL (`odds-api-epl-2022-26-5min.yaml`), La Liga, Serie A, the Bundesliga, Ligue 1, the Championship, NBA and MLB: a top-up of the league's 2024-26 manifest that tightens the first band's max age from 10 to 5 minutes, the provider's snapshot interval ([#859](https://github.com/Acusick1/odds/issues/859)). Calls the 10-minute run stored are skipped.
