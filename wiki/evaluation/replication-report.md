@@ -20,7 +20,7 @@ status: stable
 
 ## Command
 
-`odds_cli.commands.candidates.replicate_command` resolves each argument as [`odds candidates backtest`](candidate-backtest.md#command) does, a registered candidate's name or a candidate file's path, opens one database session in a read-only transaction and calls `odds_analytics.replication.replicate` for each candidate in turn. `--json <path>` also writes, per candidate, its identity, the blocks, each block's score, the pooled score and every placed bet labelled with its block (`odds_cli.commands.candidates._replication_json`, each bet in the per-bet form of [the backtest's JSON](candidate-backtest.md#json-output)). An unknown candidate, an agent candidate or a rule that does not resolve prints the error and exits 1.
+`odds_cli.commands.candidates.replicate_command` resolves each argument as [`odds candidates backtest`](candidate-backtest.md#command) does, a registered candidate's name or a candidate file's path, opens one database session in a read-only transaction and calls `odds_analytics.replication.replicate` for each candidate in turn. `--json <path>` also writes, per candidate, its identity, the blocks, each block with its score, and every placed bet labelled with its block (`odds_cli.commands.candidates._replication_json`, each bet in the per-bet form of [the backtest's JSON](candidate-backtest.md#json-output)). An unknown candidate, an agent candidate or a rule that does not resolve prints the error and exits 1.
 
 ## Blocks
 
@@ -41,8 +41,8 @@ status: stable
 
 `odds_analytics.replication.replicate` replays each block with `odds_analytics.candidate_backtest.collect`, the [backtest's replay](candidate-backtest.md#replay), so the seal applies. The draft of a block (`odds_analytics.replication.block_draft`) is the candidate with the block's leagues added after its own, and only the block's leagues are replayed, on the block's days. A rule that reads the kick-offs of every league it bets in, such as the crowded-gap rule's concurrent kick-offs ([game context](candidate-rules.md#game-context)), so counts the candidate's own leagues with the block's.
 
-`odds_analytics.replication.score` scores each block, and every block's bets pooled (`odds_analytics.replication.POOLED`), over the bets with a close: the bets placed, the bets with a close and their distinct events, the mean EV and its 90% event-clustered interval from `odds_analytics.cell_selection.bootstrap_interval`, the interval the cell selection's lower bound comes from, and the bets counted by the source of their close.
+`odds_analytics.replication.score` scores each block on its own, over the bets with a close: the bets placed, the bets with a close and their distinct events, the mean EV and its 90% event-clustered interval from `odds_analytics.cell_selection.bootstrap_interval`, the interval the cell selection's lower bound comes from, and the bets counted by the source of their close.
 
 ## Output
 
-`odds_cli.commands.candidates._replication_table` prints one table per candidate: a row per block and a bold row for the blocks pooled, each with the bets placed, the bets with a close, events, mean EV, the 90% interval and the close sources.
+`odds_cli.commands.candidates._replication_table` prints one table per candidate: a row per block, each with the bets placed, the bets with a close, events, mean EV, the 90% interval and the close sources.

@@ -21,7 +21,7 @@ from odds_analytics.candidate_report import ScoredBet
 from odds_analytics.cell_selection import Block, bootstrap_interval
 from odds_analytics.holdout import FIVE_LEAGUES
 
-# The leagues issue 969's check failed for 2021-23, which were not bought for those seasons.
+# The leagues whose 2021-23 close failed issue 969's check, so their 2021-23 seasons were not bought.
 CLOSE_CHECK_FAILED: tuple[str, ...] = (
     "soccer_germany_bundesliga2",
     "soccer_italy_serie_b",
@@ -56,7 +56,6 @@ REPLICATION_BLOCKS: tuple[Block, ...] = (
     ),
     Block("twelve leagues 2023-25", date(2023, 8, 1), date(2025, 7, 31), BACKFILL_FOOTBALL_LEAGUES),
 )
-POOLED = "all blocks"
 
 
 @dataclass(frozen=True)
@@ -64,7 +63,6 @@ class Score:
     """Bets scored over those with a close: ``interval`` is the 90% event-clustered interval
     of the mean EV (``odds_analytics.cell_selection.bootstrap_interval``), None without bets."""
 
-    name: str
     placed: int
     bets: int
     events: int
@@ -73,11 +71,10 @@ class Score:
     closes: dict[Source, int]
 
 
-def score(name: str, placed: Sequence[ScoredBet]) -> Score:
+def score(placed: Sequence[ScoredBet]) -> Score:
     with_close = [b for b in placed if b.ev is not None]
     evs = [b.ev for b in with_close if b.ev is not None]
     return Score(
-        name=name,
         placed=len(placed),
         bets=len(with_close),
         events=len({b.event_id for b in with_close}),
@@ -88,13 +85,18 @@ def score(name: str, placed: Sequence[ScoredBet]) -> Score:
 
 
 @dataclass(frozen=True)
+class BlockReplication:
+    block: Block
+    bets: tuple[ScoredBet, ...]
+    score: Score
+
+
+@dataclass(frozen=True)
 class Replication:
-    """A candidate's bets and score per block, in ``REPLICATION_BLOCKS`` order, and pooled."""
+    """A candidate's bets and score per block, in the order of the blocks replayed."""
 
     candidate: RuleCandidate
-    blocks: tuple[tuple[Block, tuple[ScoredBet, ...]], ...]
-    scores: tuple[Score, ...]
-    pooled: Score
+    blocks: tuple[BlockReplication, ...]
 
 
 def block_draft(candidate: RuleCandidate, block: Block) -> RuleCandidate:
@@ -109,19 +111,15 @@ async def replicate(
     candidate: RuleCandidate,
     blocks: Sequence[Block] = REPLICATION_BLOCKS,
 ) -> Replication:
-    """Replay ``candidate`` on each block's leagues and days and score each block and the
-    blocks pooled. Reads the database only."""
-    per_block: list[tuple[Block, tuple[ScoredBet, ...]]] = []
+    """Replay ``candidate`` on each block's leagues and days and score each block on its own.
+    Reads the database only."""
+    replicated: list[BlockReplication] = []
     for block in blocks:
         replayed = await collect(
             session,
             block_draft(candidate, block),
             {league: [(block.start, block.end)] for league in block.leagues},
         )
-        per_block.append((block, tuple(replayed.bets)))
-    return Replication(
-        candidate,
-        tuple(per_block),
-        tuple(score(block.name, bets) for block, bets in per_block),
-        score(POOLED, [bet for _, bets in per_block for bet in bets]),
-    )
+        bets = tuple(replayed.bets)
+        replicated.append(BlockReplication(block, bets, score(bets)))
+    return Replication(candidate, tuple(replicated))

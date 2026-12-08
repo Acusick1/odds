@@ -876,7 +876,7 @@ def replicate_command(
     """Replay candidates on development data their cell selection never saw, for information.
 
     Each candidate is replayed on every replication block's leagues and days and scored per
-    block and pooled: bets with a close, events, mean EV and its 90% event-clustered interval.
+    block: bets with a close, events, mean EV and its 90% event-clustered interval.
     The result never kills or promotes a candidate. Reads the database only.
     """
     candidates = [_resolve(name) for name in names]
@@ -915,16 +915,16 @@ def _replication_table(result: replication.Replication) -> Table:
     ):
         table.add_column(column, justify="right")
     table.add_column("Close sources")
-    for s in (*result.scores, result.pooled):
+    for b in result.blocks:
+        s = b.score
         table.add_row(
-            s.name,
+            b.block.name,
             str(s.placed),
             str(s.bets),
             str(s.events),
             _ev(s.mean_ev),
             "-" if s.interval is None else _interval(s.interval),
             _close_sources(s.closes),
-            style="bold" if s is result.pooled else None,
         )
     return table
 
@@ -933,11 +933,12 @@ def _replication_json(result: replication.Replication) -> dict[str, Any]:
     c = result.candidate
     return {
         "candidate": {"name": c.name, "issue": c.issue, "version": c.version, "rule": c.rule},
-        "blocks": [dataclasses.asdict(b) for b, _ in result.blocks],
-        "scores": [dataclasses.asdict(s) for s in result.scores],
-        "pooled": dataclasses.asdict(result.pooled),
+        "blocks": [
+            {**dataclasses.asdict(b.block), "score": dataclasses.asdict(b.score)}
+            for b in result.blocks
+        ],
         "placed": [
-            {"block": block.name, **_bet_json(bet)} for block, bets in result.blocks for bet in bets
+            {"block": b.block.name, **_bet_json(bet)} for b in result.blocks for bet in b.bets
         ],
     }
 

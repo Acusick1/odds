@@ -38,7 +38,7 @@ class TestReplicate:
             session, candidate(leagues=["soccer_epl", "soccer_spain_la_liga"])
         )
 
-        placed = {block.name: [b.event_id for b in bets] for block, bets in result.blocks}
+        placed = {b.block.name: [bet.event_id for bet in b.bets] for b in result.blocks}
         assert placed == {
             "EPL 2021-22": [1],
             "five leagues 2021-22": [],
@@ -47,7 +47,7 @@ class TestReplicate:
             "Greek Super League 2021-23, close untested": [8],
             "twelve leagues 2023-25": [4, 3],
         }
-        assert [(s.name, s.bets, s.events) for s in result.scores] == [
+        assert [(b.block.name, b.score.bets, b.score.events) for b in result.blocks] == [
             ("EPL 2021-22", 1, 1),
             ("five leagues 2021-22", 0, 0),
             ("five leagues 2022-24", 1, 1),
@@ -55,10 +55,9 @@ class TestReplicate:
             ("Greek Super League 2021-23, close untested", 1, 1),
             ("twelve leagues 2023-25", 2, 2),
         ]
-        empty = result.scores[1]
+        empty = result.blocks[1].score
         assert (empty.mean_ev, empty.interval, empty.closes) == (None, None, {})
-        pooled = result.pooled
-        assert (pooled.name, pooled.placed, pooled.bets, pooled.events) == ("all blocks", 5, 5, 5)
-        assert pooled.mean_ev == pytest.approx(0.1)
-        assert pooled.interval == (pytest.approx(0.1), pytest.approx(0.1))
-        assert pooled.closes == {Source.BETFAIR: 5}
+        scored = result.blocks[5].score
+        assert scored.mean_ev == pytest.approx(0.1)
+        assert scored.interval == (pytest.approx(0.1), pytest.approx(0.1))
+        assert scored.closes == {Source.BETFAIR: 2}
