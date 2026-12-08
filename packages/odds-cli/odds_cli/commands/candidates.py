@@ -938,7 +938,7 @@ def _replication_json(result: replication.Replication) -> dict[str, Any]:
             for b in result.blocks
         ],
         "placed": [
-            {"block": b.block.name, **_bet_json(bet)} for b in result.blocks for bet in b.bets
+            {"block": b.block.name, **_bet_json(bet)} for b in result.blocks for bet in b.placed
         ],
     }
 

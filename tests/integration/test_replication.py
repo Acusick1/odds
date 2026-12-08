@@ -38,7 +38,7 @@ class TestReplicate:
             session, candidate(leagues=["soccer_epl", "soccer_spain_la_liga"])
         )
 
-        placed = {b.block.name: [bet.event_id for bet in b.bets] for b in result.blocks}
+        placed = {b.block.name: [bet.event_id for bet in b.placed] for b in result.blocks}
         assert placed == {
             "EPL 2021-22": [1],
             "five leagues 2021-22": [],
@@ -55,9 +55,10 @@ class TestReplicate:
             ("Greek Super League 2021-23, close untested", 1, 1),
             ("twelve leagues 2023-25", 2, 2),
         ]
-        empty = result.blocks[1].score
+        scores = {b.block.name: b.score for b in result.blocks}
+        empty = scores["five leagues 2021-22"]
         assert (empty.mean_ev, empty.interval, empty.closes) == (None, None, {})
-        scored = result.blocks[5].score
+        scored = scores["twelve leagues 2023-25"]
         assert scored.mean_ev == pytest.approx(0.1)
         assert scored.interval == (pytest.approx(0.1), pytest.approx(0.1))
         assert scored.closes == {Source.BETFAIR: 2}

@@ -87,7 +87,7 @@ def score(placed: Sequence[ScoredBet]) -> Score:
 @dataclass(frozen=True)
 class BlockReplication:
     block: Block
-    bets: tuple[ScoredBet, ...]
+    placed: tuple[ScoredBet, ...]
     score: Score
 
 
@@ -111,7 +111,7 @@ async def replicate(
     candidate: RuleCandidate,
     blocks: Sequence[Block] = REPLICATION_BLOCKS,
 ) -> Replication:
-    """Replay ``candidate`` on each block's leagues and days and score each block on its own.
+    """Replay ``candidate`` on each block's leagues and days and score each block.
     Reads the database only."""
     replicated: list[BlockReplication] = []
     for block in blocks:
@@ -120,6 +120,6 @@ async def replicate(
             block_draft(candidate, block),
             {league: [(block.start, block.end)] for league in block.leagues},
         )
-        bets = tuple(replayed.bets)
-        replicated.append(BlockReplication(block, bets, score(bets)))
+        placed = tuple(replayed.bets)
+        replicated.append(BlockReplication(block, placed, score(placed)))
     return Replication(candidate, tuple(replicated))
