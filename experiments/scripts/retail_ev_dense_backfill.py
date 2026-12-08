@@ -70,6 +70,7 @@ from odds_core.quotes import Quote, quotes
 from odds_core.vocabulary import Market, Side, Source
 from odds_lambda.candidate_rules import build_market_state
 from odds_lambda.candidate_rules.inputs import RULE_BOOKMAKERS, SharpInput
+from optuna.trial import TrialState
 from retail_ev_price_only import (
     METRIC_SCALE,
     TOP_EVENTS,
@@ -388,7 +389,7 @@ def _fit(data: RunData, rows: np.ndarray, params: dict[str, Any]) -> Any:
 
 
 def tune(
-    data: RunData, folds: list[Fold], seed: int, n_trials: int, n_jobs: int
+    data: RunData, folds: list[Fold], seed: int, n_trials: int, n_jobs: int, resume: bool
 ) -> tuple[optuna.Study, float]:
     y, w = data.y, data.rows["w_loss"].to_numpy()
 
@@ -403,18 +404,25 @@ def tune(
     OPTUNA_DIR.mkdir(parents=True, exist_ok=True)
     name = f"retail_ev_dense_backfill_s{seed}"
     storage = f"sqlite:///{OPTUNA_DIR / f'{name}.db'}"
-    try:
-        optuna.delete_study(study_name=name, storage=storage)
-    except KeyError:
-        pass
+    if not resume:
+        try:
+            optuna.delete_study(study_name=name, storage=storage)
+        except KeyError:
+            pass
     study = optuna.create_study(
         study_name=name,
         storage=storage,
         direction="minimize",
         sampler=optuna.samplers.TPESampler(seed=seed),
+        load_if_exists=resume,
     )
+    # A trial left running by an interrupted run never finishes; it is failed so it is not
+    # mistaken for one in progress, and the study runs only its missing trials.
+    for trial in study.get_trials(deepcopy=False, states=(TrialState.RUNNING,)):
+        study._storage.set_trial_state_values(trial._trial_id, TrialState.FAIL)
+    done = len(study.get_trials(deepcopy=False, states=(TrialState.COMPLETE,)))
     t0 = time.monotonic()
-    study.optimize(objective, n_trials=n_trials)
+    study.optimize(objective, n_trials=max(n_trials - done, 0))
     return study, time.monotonic() - t0
 
 
@@ -444,10 +452,11 @@ def score_seed(
     seed: int,
     n_trials: int,
     n_jobs: int,
+    resume: bool,
 ) -> dict[str, Any]:
     """Tune on the tuning folds, then refit the best trial on every scoring fold."""
     label = f"residual_s{seed}"
-    study, tune_seconds = tune(data, tuning_folds, seed, n_trials, n_jobs)
+    study, tune_seconds = tune(data, tuning_folds, seed, n_trials, n_jobs, resume)
     params = _params(study.best_params, seed, n_jobs)
     y, w, b = data.y, data.rows["w_loss"].to_numpy(), data.rows["baseline"].to_numpy()
     preds: list[pd.DataFrame] = []
@@ -637,7 +646,9 @@ def row_counts(data: RunData, n_tuning_rows: int) -> pd.DataFrame:
     )
 
 
-async def main(n_trials: int, n_boot: int, n_jobs: int, refresh: bool, output_dir: Path) -> None:
+async def main(
+    n_trials: int, n_boot: int, n_jobs: int, refresh: bool, resume: bool, output_dir: Path
+) -> None:
     sha, dirty = git_sha(), git_dirty()
     output_dir.mkdir(parents=True, exist_ok=True)
     data = await load_data(refresh)
@@ -653,7 +664,8 @@ async def main(n_trials: int, n_boot: int, n_jobs: int, refresh: bool, output_di
     )
 
     results = [
-        score_seed(data, tuning_folds, scoring_folds, seed, n_trials, n_jobs) for seed in SEEDS
+        score_seed(data, tuning_folds, scoring_folds, seed, n_trials, n_jobs, resume)
+        for seed in SEEDS
     ]
     oof = data.rows.copy()
     scored = results[0]["preds"]["row"].to_numpy()
@@ -702,6 +714,7 @@ async def main(n_trials: int, n_boot: int, n_jobs: int, refresh: bool, output_di
             for p in GRID
         ],
         "n_trials": n_trials,
+        "resumed": resume,
         "n_boot": n_boot,
         "rows": len(data.rows),
         "events": len(index),
@@ -765,6 +778,11 @@ if __name__ == "__main__":
     parser.add_argument("--n-boot", type=int, default=2000)
     parser.add_argument("--n-jobs", type=int, default=4)
     parser.add_argument("--refresh", action="store_true", help="rebuild the cached rows")
+    parser.add_argument(
+        "--resume", action="store_true", help="complete the Optuna studies of an interrupted run"
+    )
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     args = parser.parse_args()
-    asyncio.run(main(args.n_trials, args.n_boot, args.n_jobs, args.refresh, args.output_dir))
+    asyncio.run(
+        main(args.n_trials, args.n_boot, args.n_jobs, args.refresh, args.resume, args.output_dir)
+    )
