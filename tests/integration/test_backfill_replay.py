@@ -78,7 +78,11 @@ LOADERS: dict[SportKey, Loader] = {
     NBA: load_nba,
     MLB: load_mlb,
 }
-REPLAYS = [pytest.param(file, id=Path(file).stem) for file in MANIFEST_FILES]
+# The replay fakes h2h listings; the totals manifests' prices are checked in test_backfill_plan.
+H2H_MANIFEST_FILES: list[str] = [
+    file for file in MANIFEST_FILES if [str(m) for m in load_manifest(file).markets] != ["totals"]
+]
+REPLAYS = [pytest.param(file, id=Path(file).stem) for file in H2H_MANIFEST_FILES]
 
 
 async def stored_rows(
@@ -116,7 +120,7 @@ class TestManifestsAreReplayed:
     def test_every_manifest_has_a_replay(self) -> None:
         assert {load_manifest(file).sport for file in MANIFEST_FILES} <= set(LOADERS)
 
-    @pytest.mark.parametrize("file", MANIFEST_FILES)
+    @pytest.mark.parametrize("file", H2H_MANIFEST_FILES)
     def test_manifest_requests_uk_h2h_with_the_exchange_required(self, file: str) -> None:
         manifest = load_manifest(file)
         assert [str(m) for m in manifest.markets] == ["h2h"]

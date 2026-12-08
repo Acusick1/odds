@@ -26,6 +26,14 @@ from tests.test_helpers import add_event
 REPO = Path(__file__).resolve().parents[2]
 COMMITTED = sorted((REPO / "backfills").glob("*.yaml"))
 REFERENCE: Manifest = Manifest.load(REPO / "backfills" / "odds-api-epl-2022-26.yaml")
+# Each market's manifests request the same prices as that market's reference.
+PRICE_REFERENCES: dict[tuple[str, ...], Manifest] = {
+    tuple(str(m) for m in reference.markets): reference
+    for reference in (
+        REFERENCE,
+        Manifest.load(REPO / "backfills" / "odds-api-epl-totals-2024-26.yaml"),
+    )
+}
 # A close sample covers only the last minutes before kick-off, with a band of its own; every other
 # manifest is a full grid and starts with the reference's nearest band.
 CLOSE_SAMPLE_REACH_MINUTES = 10
@@ -255,13 +263,13 @@ class TestManifest:
     @pytest.mark.parametrize("path", COMMITTED, ids=lambda p: p.stem)
     def test_every_committed_manifest_requests_the_same_prices(self, path: Path) -> None:
         committed = Manifest.load(path)
+        reference = PRICE_REFERENCES[tuple(str(m) for m in committed.markets)]
 
         assert (committed.bookmakers, committed.regions) == (
-            REFERENCE.bookmakers,
-            REFERENCE.regions,
+            reference.bookmakers,
+            reference.regions,
         )
-        assert committed.probe.required_bookmakers == REFERENCE.probe.required_bookmakers
-        assert committed.markets == REFERENCE.markets
+        assert committed.probe.required_bookmakers == reference.probe.required_bookmakers
 
     @pytest.mark.parametrize("path", FULL_GRIDS, ids=lambda p: p.stem)
     def test_a_full_grid_manifest_starts_with_the_reference_close_band(self, path: Path) -> None:
