@@ -78,7 +78,7 @@ LOADERS: dict[SportKey, Loader] = {
     NBA: load_nba,
     MLB: load_mlb,
 }
-# The replay fakes h2h listings; the totals manifests' prices are checked in test_backfill_plan.
+# The replay fakes h2h listings; test_backfill_plan checks the totals manifests' books and regions.
 H2H_MANIFEST_FILES: list[str] = [
     file for file in MANIFEST_FILES if [str(m) for m in load_manifest(file).markets] != ["totals"]
 ]
