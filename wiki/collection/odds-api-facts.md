@@ -63,7 +63,20 @@ Measured on historical `h2h` and `totals` responses.
 - **Exchange totals.** No probed league or season carries `betfair_ex_uk` on `totals` ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
 - **Football totals.** Historical football `totals` carry only Pinnacle and William Hill ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
 - **Exchange from 2020.** `regions=uk` carries the exchange under the legacy key `betfair`, with its `h2h_lay`, from 2020 in every probed league with history then except Primeira Liga 2021-23, where no probe snapshot listed a game the exchange priced, so it is unverified there ([#968 probes](https://github.com/Acusick1/odds/issues/968)). A request naming `betfair_ex_uk` finds that key on EPL `h2h` only from 2023-04-01, absent on 2023-03-25 ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)).
-- **Legacy keys in early history.** Under `regions=uk`, early history names the exchange `betfair` and Ladbrokes `ladbrokes`; on EPL 2023-04-01 `betfair` sits beside `betfair_sb_uk`. By 2023-09-02 the keys are `betfair_ex_uk` and `ladbrokes_uk`. The legacy `betfair` is the exchange, not the sportsbook: its `h2h` prices equal a `bookmakers=betfair_ex_uk` request on the same snapshot for 18 of 26 events and differ by one tick on the rest, and its median vig is 2.1% against about 7% for `betfair_sb_uk` (measured 2026-11-11 on the paid historical endpoint). `odds_core.bookmakers.ODDS_API_BOOKMAKER_KEY_MAP` maps it to `betfair_exchange` for Odds API responses only; OddsPortal's `betfair` stays the sportsbook ([league and market keys](sport-and-market-keys.md)).
+- **Legacy keys in early history.** Under `regions=uk`, responses before about 2022-23 carry legacy book keys; on EPL 2023-04-01 `betfair` sits beside `betfair_sb_uk`, and by 2023-09-02 the keys are `betfair_ex_uk` and `ladbrokes_uk`. A key with no entry in `odds_core.bookmakers.ODDS_API_BOOKMAKER_KEY_MAP` is stored under its raw name (`odds_lambda.data_fetcher.canonicalize_bookmaker_keys`), and a legacy key is mapped to a modern one only when prices match across the key change ([#967](https://github.com/Acusick1/odds/issues/967)). `snapshot_payloads` holds the keys after this rewrite, not the raw ones. The keys of 2020-23 `uk` responses ([#967](https://github.com/Acusick1/odds/issues/967#issuecomment-7410858039)):
+
+| Legacy key | Stored as | In `uk_retail` | Why |
+| --- | --- | --- | --- |
+| `betfair` | `betfair_exchange` | no | mapped: the exchange, as its prices show (below) |
+| `ladbrokes` | `ladbrokes` | yes | same key as the canonical one, so it merges with modern `ladbrokes_uk`; prices agree across the switch (below) |
+| `betfred` | `betfred` | yes | same key as the canonical one, so it merges with modern `betfred_uk`; prices agree across the switch (below) |
+| `unibet` | `unibet` | no | raw: not shown to be `unibet_uk`, which no `uk` response carries beside it, and today's EU `unibet` prices differ from `unibet_uk` |
+| `betclic` | `betclic` | no | raw |
+| `marathonbet` | `marathonbet` | no | raw |
+| `nordicbet` | `nordicbet` | no | raw |
+
+- **The legacy `betfair` is the exchange,** not the sportsbook: its `h2h` prices equal a `bookmakers=betfair_ex_uk` request on the same snapshot for 18 of 26 events and differ by one tick on the rest, and its median vig is 2.1% against about 7% for `betfair_sb_uk` (measured 2026-11-11 on the paid historical endpoint). The map applies to Odds API responses only; OddsPortal's `betfair` stays the sportsbook ([league and market keys](sport-and-market-keys.md)).
+- **Ladbrokes and Betfred across the key switch.** Within 60 minutes of kick-off, Ladbrokes keeps each league's vig (about 4.5% on MLB, 6 to 7% in top flights, 11 to 12% in second tiers) and its devigged gap to the exchange within 0.2 percentage points from 2022-07 to 2023-09, with no step in any month. The legacy `betfred` runs from 2021-04 to 2022-06 and `betfred_uk` from 2026-04, so Betfred was compared against Ladbrokes on the same events in each era: its football margins are wider now (EPL vig 3.7% then, 5.5% now), but it keeps its rank against Ladbrokes in each league ([price check](https://github.com/Acusick1/odds/issues/967#issuecomment-7530951046)).
 - **Game horizon.** How far ahead a snapshot lists events ([probe results](https://github.com/Acusick1/odds/issues/527#issuecomment-6798104166)):
 
 | League | Farthest event listed |
@@ -106,7 +119,7 @@ Measured on historical `h2h` and `totals` responses.
 | MLB, 2024-07 | 17 |
 | NBA, 2025-01 | 11 |
 
-- **Betfred.** `betfred_uk` appears in no probe response, by name or in the `uk` region (measured 2026-11-11), so 10 named books including it return 8 or 9. The Bundesliga run's `uk` region responses carry it from 2026-04-13 to the season's end, on 45 of 306 2025-26 events, and on no 2024-25 event ([Bundesliga audit](../../backfills/odds-api-bundesliga-2024-26.audit.md#bookmakers-2025-26)).
+- **Betfred.** The stored `uk` responses carry the legacy `betfred` key from 2021-04 to 2022-06 and none after. `betfred_uk` appears in no probe response, by name or in the `uk` region (measured 2026-11-11), so 10 named books including it return 8 or 9. The Bundesliga run's `uk` region responses carry it from 2026-04-13 to the season's end, on 45 of 306 2025-26 events, and on no 2024-25 event ([Bundesliga audit](../../backfills/odds-api-bundesliga-2024-26.audit.md#bookmakers-2025-26)).
 - How each key is stored is on [league, market and book keys](sport-and-market-keys.md).
 
 ## Throughput
