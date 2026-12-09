@@ -23,9 +23,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gc
 import hashlib
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
@@ -57,6 +60,8 @@ from retail_ev_price_only import METRIC_SCALE, _est, git_dirty, git_sha
 
 OUTPUT_DIR = EXPERIMENTS_DIR / "results" / "retail_ev_substitute_history"
 HISTORY_CACHE_PATH = EXPERIMENTS_DIR / "cache" / "retail_ev_substitute_history.pkl"
+# Each seed's scored predictions per arm, so an interrupted run repeats no finished fits.
+CHECKPOINT_DIR = EXPERIMENTS_DIR / "cache" / "retail_ev_substitute_history_runs"
 NATIVE_SUMMARY = EXPERIMENTS_DIR / "results" / "retail_ev_dense_backfill" / "summary.json"
 
 HISTORY_START = date(2021, 7, 1)
@@ -79,36 +84,91 @@ async def load_history(refresh: bool) -> RunData:
     return data
 
 
+@dataclass(frozen=True)
+class History:
+    """The history rows arm (b) trains on, and what the outputs record of them."""
+
+    X: np.ndarray
+    y: np.ndarray
+    w_loss: np.ndarray
+    counts: pd.DataFrame
+    record: dict[str, Any]
+
+
+def history_arrays(data: RunData) -> History:
+    rows = data.rows
+    return History(
+        X=data.X,
+        y=data.y.astype(np.float32),
+        w_loss=rows["w_loss"].to_numpy(),
+        counts=history_counts(data),
+        record={
+            "data_sha256": data_fingerprint(data),
+            "rows": len(rows),
+            "events": int(rows["event_id"].nunique()),
+            "drops": data.drops,
+            "close_sources": rows.groupby("close_source")["event_id"].nunique().to_dict(),
+            "first_kickoff": str(data.kickoffs.min()),
+            "last_kickoff": str(data.kickoffs.max()),
+        },
+    )
+
+
 def score_with_history(
-    native: RunData, history: RunData, folds: list[Fold], params: dict[str, Any], label: str
+    native: RunData, history: History, folds: list[Fold], params: dict[str, Any], label: str
 ) -> tuple[np.ndarray, pd.DataFrame]:
-    """Arm (b): refit each fold on the history's rows and the fold's own training rows."""
-    y_hist = history.y.astype(np.float32)
-    w_hist = history.rows["w_loss"].to_numpy()
+    """Arm (b): refit each fold on the history's rows and the fold's own training rows.
+
+    One buffer holds the history's rows followed by a fold's; each fit takes a leading view
+    of it, so no fold allocates its own copy of several million rows."""
+    n_hist = len(history.y)
+    size = n_hist + max(len(f.train) for f in folds)
+    X = np.empty((size, native.X.shape[1]), dtype=native.X.dtype)
+    y_train = np.empty(size, dtype=np.float32)
+    w_train = np.empty(size, dtype=history.w_loss.dtype)
+    X[:n_hist], y_train[:n_hist], w_train[:n_hist] = history.X, history.y, history.w_loss
     y, w = native.y, native.rows["w_loss"].to_numpy()
     preds: list[np.ndarray] = []
     records: list[dict[str, Any]] = []
     for fold in folds:
+        end = n_hist + len(fold.train)
+        X[n_hist:end] = native.X[fold.train]
+        y_train[n_hist:end] = y[fold.train]
+        w_train[n_hist:end] = w[fold.train]
         strategy = fit_retail_ev(
-            np.concatenate([history.X, native.X[fold.train]]),
-            np.concatenate([y_hist, y[fold.train].astype(np.float32)]),
-            np.concatenate([w_hist, w[fold.train]]),
+            X[:end],
+            y_train[:end],
+            w_train[:end],
             native.feature_names,
             params,
             RetailEvArm.RESIDUAL,
         )
         pred = strategy.predict(native.X[fold.val]).astype(np.float64)
+        del strategy
+        gc.collect()
         preds.append(pred)
         records.append(
             {
                 "run": label,
                 "fold": fold.index,
-                "n_train_rows": len(history.rows) + len(fold.train),
+                "n_train_rows": end,
                 "wmse_model": weighted_mse(y[fold.val], pred, w[fold.val]) * METRIC_SCALE,
             }
         )
         print(f"{label} fold {fold.index}: {records[-1]['wmse_model']:.1f}", flush=True)
     return np.concatenate(preds), pd.DataFrame(records)
+
+
+def checkpointed(label: str, refresh: bool, run: Callable[[], Any]) -> Any:
+    """``run()``'s result, read from the checkpoint of an earlier run unless ``refresh``."""
+    path = CHECKPOINT_DIR / f"{label}.pkl"
+    if path.exists() and not refresh:
+        print(f"{label}: read from {path}", flush=True)
+        return pd.read_pickle(path)
+    result = run()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.to_pickle(result, path)
+    return result
 
 
 def slice_metrics(oof: pd.DataFrame, n_boot: int) -> dict[str, Any]:
@@ -183,23 +243,31 @@ async def main(
     sha, dirty = git_sha(), git_dirty()
     output_dir.mkdir(parents=True, exist_ok=True)
     native = await load_data(refresh)
-    history = await load_history(refresh)
+    history = history_arrays(await load_history(refresh))
+    gc.collect()
     index = EventIndex(native)
     n_tuning = index.before(TUNING_END)
     tuning_folds = walk_forward(index, n_tuning // 2, n_tuning, TUNING_BLOCKS)
     scoring_folds = walk_forward(index, n_tuning, len(index), NATIVE_SCORING_BLOCKS)
     gap = np.timedelta64(int(DECISION_WINDOW.total_seconds() * 1e6), "us")
-    if history.kickoffs.max() > index.kickoffs[n_tuning] - gap:
+    last_history_kickoff = np.datetime64(history.record["last_kickoff"], "us")
+    if last_history_kickoff > index.kickoffs[n_tuning] - gap:
         raise RuntimeError("a history event kicks off too close to the first scoring block")
     print(
         f"native {len(native.rows):,} rows, {len(index)} events; "
-        f"history {len(history.rows):,} rows, {history.rows['event_id'].nunique()} events",
+        f"history {history.record['rows']:,} rows, {history.record['events']} events",
         flush=True,
     )
 
     results_a = [
-        score_seed(native, tuning_folds, scoring_folds, seed, n_trials, n_jobs, resume)
-        for seed in SEEDS
+        checkpointed(
+            label,
+            refresh,
+            lambda seed=seed: score_seed(
+                native, tuning_folds, scoring_folds, seed, n_trials, n_jobs, resume
+            ),
+        )
+        for seed, label in zip(SEEDS, ARM_A, strict=True)
     ]
     oof = native.rows.copy()
     scored = results_a[0]["preds"]["row"].to_numpy()
@@ -217,17 +285,23 @@ async def main(
     timings: dict[str, float] = {}
     for seed, label, r in zip(SEEDS, ARM_B, results_a, strict=True):
         t0 = time.monotonic()
-        pred, folds = score_with_history(
-            native, history, scoring_folds, _params(r["best_params"], seed, n_jobs), label
+        pred, folds, timings[label] = checkpointed(
+            label,
+            refresh,
+            lambda seed=seed, label=label, r=r, t0=t0: (
+                *score_with_history(
+                    native, history, scoring_folds, _params(r["best_params"], seed, n_jobs), label
+                ),
+                round(time.monotonic() - t0, 1),
+            ),
         )
-        timings[label] = round(time.monotonic() - t0, 1)
         oof.loc[scored, label] = pred
         folds_b.append(folds)
     oof = oof.loc[scored].reset_index(drop=True)
 
     table = slice_table(oof, n_boot)
     table.to_csv(output_dir / "results.csv", index=False)
-    history_counts(history).to_csv(output_dir / "history_rows.csv", index=False)
+    history.counts.to_csv(output_dir / "history_rows.csv", index=False)
     folds_a.merge(
         pd.concat(folds_b)
         .assign(run=lambda f: f["run"].str.replace("b_", "a_"))
@@ -242,21 +316,13 @@ async def main(
         "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "native_data_sha256": data_fingerprint(native),
         "native_data_sha256_of_971": native_summary["data_sha256"],
-        "history_data_sha256": data_fingerprint(history),
         "history_start": HISTORY_START.isoformat(),
         "history_end": HISTORY_END.isoformat(),
         "n_trials": n_trials,
         "resumed": resume,
         "n_boot": n_boot,
         "native": {"rows": len(native.rows), "events": len(index), "drops": native.drops},
-        "history": {
-            "rows": len(history.rows),
-            "events": int(history.rows["event_id"].nunique()),
-            "drops": history.drops,
-            "close_sources": history.rows.groupby("close_source")["event_id"].nunique().to_dict(),
-            "first_kickoff": str(history.kickoffs.min()),
-            "last_kickoff": str(history.kickoffs.max()),
-        },
+        "history": history.record,
         "scored": {
             "events": int(oof["event_id"].nunique()),
             "rows": len(oof),

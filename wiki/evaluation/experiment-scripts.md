@@ -7,6 +7,7 @@ sources:
   - odds_analytics.training.config.MLTrainingConfig
   - experiments/scripts/retail_ev_target_report.py
   - experiments/scripts/retail_ev_power.py
+  - experiments/scripts/retail_ev_substitute_history.py
   - experiments/configs/xgboost_epl_retail_ev.yaml
   - experiments/configs/xgboost_epl_retail_ev_price_only.yaml
 status: stable
@@ -19,7 +20,7 @@ status: stable
 ## Script and config conventions
 
 - Scripts load training data through `odds_analytics.feature_groups.prepare_training_data` or `odds_analytics.retail_ev.load_retail_ev_dataset` (both read price rows through `odds_core.quotes.quotes`; the first reads the static groups `tabular`, `injuries` and `rest` and samples `raw` rows only of the sources whose last snapshot has a sharp book and measures each against its own source's last snapshot), with an `odds_analytics.training.config.MLTrainingConfig` (whose `data_source` is a price source, [training config](../modelling/training-config.md)) read from `experiments/configs/` (the loader validates strategy type, tuning metric and search-space keys, target fields, the validation split a non-CV tuning run needs and the limits of the `retail_ev` residual arm, and rejects a `direction` key) ([training config](../modelling/training-config.md)).
-- `experiments/scripts/retail_ev_dense_backfill.py` is the exception: it builds its rows from co-timed market states, as the [retail-EV model rule](candidate-rules.md#the-retail-ev-model-rule) does, and holds its settings in constants that its `summary.json` records ([dense backfill](exp-retail-ev-dense-backfill.md#setup)).
+- `experiments/scripts/retail_ev_dense_backfill.py` and `experiments/scripts/retail_ev_substitute_history.py`, which imports it, are the exception: they build their rows from co-timed market states, as the [retail-EV model rule](candidate-rules.md#the-retail-ev-model-rule) does, and hold their settings in constants that their `summary.json` records ([dense backfill](exp-retail-ev-dense-backfill.md#setup), [substitute-close history](exp-retail-ev-substitute-history.md#setup)).
 - A YAML can name a parent in `base`; the loader deep-merges the child's keys over the parent's, so `experiments/configs/xgboost_epl_retail_ev_price_only.yaml` overrides only what differs from `experiments/configs/xgboost_epl_retail_ev.yaml`.
 - The default CV protocol is not walk-forward, so a YAML must set the target and protocol itself; `experiments/configs/xgboost_epl_retail_ev.yaml` sets `target_type: retail_ev` with expanding walk-forward ([target functions](../modelling/clv-target-functions.md), [cross-validation](../modelling/cross-validation.md)).
 - Scripts run as `uv run python experiments/scripts/<script>.py`.
@@ -51,6 +52,7 @@ A results directory holds CSV tables and a `summary.json`. The historical [price
 | `retail_ev_as_of_t_groups` | The `retail_ev_price_only` protocol with each as-of-t feature group added alone and all together, against the baseline and the price-only model | [As-of-t feature groups on the retail-EV target](exp-epl-retail-ev-as-of-t-groups.md) |
 | `retail_ev_nested_tuning` | Residual-arm retail-EV models for price-only, Polymarket at t and all four as-of-t groups, re-tuned for every scoring fold by nested walk-forward inside 2025-26, against the baseline, price-only and the frozen 2024-25 settings | [Nested tuning on the as-of-t columns](exp-epl-retail-ev-nested-tuning.md) |
 | `retail_ev_dense_backfill` | The residual arm over two seeds on the co-timed Odds API snapshots of the 18 football leagues' development events at a fixed grid of times before kick-off, against the martingale baseline and a constant shrinkage, by league tier and horizon | [The retail-EV model on the dense backfill](exp-retail-ev-dense-backfill.md) |
+| `retail_ev_substitute_history` | `retail_ev_dense_backfill`'s run against the same run with each scoring block's training rows extended by the 2021-24 seasons, labelled with the backtest substitute close, scored on the same rows, with the difference between the two | [Substitute-close history in the retail-EV model](exp-retail-ev-substitute-history.md) |
 | `betfair_historical_analysis` | Parses Betfair historical NBA files | none |
 | `betfair_nba_explore` | Live Betfair NBA market survey | none |
 | `polymarket_mlb_discover`, `polymarket_mlb_orderbooks`, `polymarket_mlb_volume` | MLB Polymarket survey | [Polymarket market research](../collection/polymarket-market-research.md) |
