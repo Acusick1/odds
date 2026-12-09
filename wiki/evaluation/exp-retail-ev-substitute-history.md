@@ -37,7 +37,7 @@ This page records the run of #1037: does training the [retail-EV](../foundations
 - **Arm (b).** Each of arm (a)'s 12 scoring blocks is refitted on its own training rows plus every history row, with arm (a)'s tuned hyperparameters for the seed. The training rows grow from 0.70M–2.64M to 5.28M–7.22M (`folds.csv`). The last history kick-off, 2024-06-02, is more than the 7-day gap before the first scoring block.
 - **Evaluation rows.** Both arms are scored on arm (a)'s 6,892 scored events (2,159,436 rows), each closed by live Betfair (270) or FDUK (6,622). No substitute-labelled row is scored.
 - **Metrics.** `odds_analytics.retail_ev_metrics.mse_gain` and `odds_analytics.retail_ev_metrics.pick_ev_gain`, with event-clustered bootstrap 95% CIs over 2,000 resamples. Both are linear in the challenger, so (b) − (a) is each metric with arm (a) in the baseline's place, resampled over the same events. MSE is in units of 10⁻⁶, picks in event units.
-- **How it ran.** The first process stopped without a traceback during arm (b)'s seed-42 block 6, probably out of memory on the 11 GB host (inferred: the run allocated a new copy of every block's training rows). The script now writes each arm's per-seed results to `experiments/cache/retail_ev_substitute_history_runs/` and reuses one training buffer across blocks. A second run with `--resume` reused the cached rows and both finished Optuna studies, rescored arm (a), whose block results equal the first run's, then scored arm (b) and wrote the results. `summary.json` records `resumed` true.
+- **How it ran.** The first process stopped without a traceback during arm (b)'s seed-42 block 6, probably out of memory on the 11 GB host (inferred: the run allocated a new copy of every block's training rows). A second run of the script, which writes each arm's per-seed results to `experiments/cache/retail_ev_substitute_history_runs/` and reuses one training buffer across blocks, ran with `--resume`: it reused the cached rows and the two Optuna studies the first process had finished, rescored arm (a), whose block results equal the first run's, then scored arm (b) and wrote the results. `summary.json` records `resumed` true, and `tune_seconds` 0 because the studies ran no new trials; the first process's trials took a median of 61 and 50 seconds (seeds 42 and 7).
 
 ## Results
 
@@ -55,7 +55,7 @@ Pick gain over the baseline, in event units. The baseline makes 19,508 picks:
 | Seed 42 | 0.177 [0.119, 0.236] | 0.184 [0.122, 0.245] | 0.007 [−0.022, 0.036] |
 | Seed 7 | 0.152 [0.095, 0.210] | 0.167 [0.106, 0.228] | 0.015 [−0.012, 0.044] |
 
-Arm (b) makes fewer picks: 18,560 and 18,932, against arm (a)'s 19,144 and 19,509.
+Arm (b) makes fewer picks: 18,560 and 18,932, against arm (a)'s 19,144 and 19,509. The shrinkage reference gains 0.2 [0.1, 0.3] in MSE and makes the baseline's picks, as in the dense-backfill run.
 
 ### By tier and horizon
 
@@ -93,7 +93,33 @@ The same for seed 7:
 | Other top flights | 1.5 [0.3, 2.7] | −0.4 [−7.6, 6.9] | 5.9 [−5.8, 17.9] | 8.8 [−9.8, 29.3] | −60.2 [−118.4, −1.1] |
 | Second and third tiers | 1.3 [0.2, 2.4] | −2.7 [−9.6, 4.2] | −7.2 [−17.6, 2.1] | −4.4 [−20.1, 11.6] | 43.0 [−20.2, 103.0] |
 
-Pick gain differences by tier and by horizon are within ±0.02 event units, and every CI but seed 42's 1–6 h (−0.009 [−0.017, −0.002]) includes zero.
+Pick gain over the baseline for each arm, and (b) − (a), in event units, seed 42:
+
+| Slice | Arm (a) | Arm (b) | (b) − (a) |
+|---|---|---|---|
+| Big six | 0.060 [0.012, 0.105] | 0.063 [0.013, 0.111] | 0.002 [−0.014, 0.018] |
+| Other top flights | 0.085 [0.056, 0.117] | 0.104 [0.070, 0.139] | 0.019 [−0.001, 0.036] |
+| Second and third tiers | 0.031 [0.010, 0.052] | 0.017 [−0.006, 0.040] | −0.014 [−0.030, 0.001] |
+| 0–1 h | −0.005 [−0.009, −0.002] | −0.003 [−0.007, −0.000] | 0.002 [−0.001, 0.005] |
+| 1–6 h | 0.009 [−0.003, 0.021] | 0.000 [−0.012, 0.012] | −0.009 [−0.017, −0.002] |
+| 6–24 h | 0.033 [0.018, 0.048] | 0.026 [0.009, 0.042] | −0.007 [−0.018, 0.003] |
+| 1–3 d | 0.067 [0.039, 0.097] | 0.085 [0.052, 0.116] | 0.018 [−0.001, 0.038] |
+| 3–7 d | 0.073 [0.026, 0.117] | 0.077 [0.027, 0.121] | 0.003 [−0.012, 0.017] |
+
+The same for seed 7:
+
+| Slice | Arm (a) | Arm (b) | (b) − (a) |
+|---|---|---|---|
+| Big six | 0.048 [0.001, 0.091] | 0.058 [0.008, 0.103] | 0.010 [−0.007, 0.026] |
+| Other top flights | 0.089 [0.060, 0.119] | 0.092 [0.059, 0.125] | 0.003 [−0.014, 0.019] |
+| Second and third tiers | 0.016 [−0.003, 0.034] | 0.018 [−0.004, 0.040] | 0.002 [−0.012, 0.018] |
+| 0–1 h | −0.005 [−0.008, −0.001] | −0.002 [−0.005, 0.001] | 0.003 [−0.000, 0.006] |
+| 1–6 h | 0.008 [−0.002, 0.018] | 0.002 [−0.010, 0.013] | −0.006 [−0.013, 0.001] |
+| 6–24 h | 0.021 [0.006, 0.035] | 0.025 [0.010, 0.040] | 0.004 [−0.008, 0.016] |
+| 1–3 d | 0.067 [0.040, 0.097] | 0.071 [0.040, 0.103] | 0.004 [−0.013, 0.021] |
+| 3–7 d | 0.061 [0.014, 0.103] | 0.071 [0.020, 0.117] | 0.010 [−0.008, 0.026] |
+
+Every pick gain difference is within ±0.02 event units, and every CI but seed 42's 1–6 h includes zero.
 
 - **Within an hour arm (b) loses less.** 335,226 history rows (7.3%) have a target equal to their baseline, because the grid's 5- and 15-minute points take the same snapshot the substitute close comes from; that is 24% of the history's 0–1 h rows. Those rows teach the model to keep its prediction at the baseline near kick-off, where arm (a) adds noise (inferred).
 - **Far out arm (b) is worse.** The 3–7 d bucket, the one with the most gain to lose, loses a fifth of arm (a)'s gain under seed 42. Whether the substitute labels' noise or a change in how far-out exchange prices relate to the close between 2021-24 and 2024-27 drives this is not separated here.
@@ -126,7 +152,7 @@ Only block 0, with the fewest native rows, shows a clear gain from the history. 
 
 ## Caveats
 
-- **Arm (b) is not retuned.** It keeps arm (a)'s hyperparameters, so the arms differ only in their rows. Retuning on 5 to 7 million rows would take about ten hours per seed on the host (inferred: 50 trials at arm (a)'s 48 to 100 seconds each, on about ten times the tuning folds' rows). A model with more rows may want more capacity, so this measures the history under arm (a)'s settings, not at its best.
+- **Arm (b) is not retuned.** It keeps arm (a)'s hyperparameters, so the arms differ only in their rows. Retuning on 5 to 7 million rows would take about ten hours per seed on the host (inferred: 50 trials at arm (a)'s median of 50 to 61 seconds each, on about ten times the tuning folds' rows). A model with more rows may want more capacity, so this measures the history under arm (a)'s settings, not at its best.
 - **The history's labels are the substitute.** The substitute's Δp standard deviation against FDUK's close, 0.29 to 0.75 pp in the twelve backfill-only leagues ([ADR-0028](../../docs/adr/0028-substitute-close-for-every-league-backtest.md)), is, squared, of the order of the model's gain of about 20 × 10⁻⁶. This run measures the history and its labels together, and does not separate the two.
 - **Development data.** The 2021-24 seasons have been read by the [manifest audits](../collection/howto-backfill-odds-api-history.md#audit-a-finished-manifest) of their backfills; every number here is exploratory.
 
