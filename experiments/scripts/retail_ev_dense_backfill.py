@@ -62,8 +62,15 @@ from odds_analytics.retail_ev_metrics import mse_gain, pick_ev_gain, weighted_ms
 from odds_analytics.training.config import RetailEvArm
 from odds_analytics.training.tuner import suggest_params_from_search_space
 from odds_core.bookmakers import UK_RETAIL_BOOKMAKERS
-from odds_core.close import FDUK_CLOSED_LEAGUES, close_quotes, event_close
+from odds_core.close import (
+    FDUK_CLOSED_LEAGUES,
+    backtest_close,
+    backtest_close_quotes,
+    close_quotes,
+    event_close,
+)
 from odds_core.database import async_session_maker
+from odds_core.exchange_price import ExchangePrice
 from odds_core.market_prices import market_outcomes
 from odds_core.models import Event, OddsSnapshot
 from odds_core.quotes import Quote, quotes
@@ -176,12 +183,12 @@ class RunData:
         return self.rows["commence_time"].to_numpy()
 
 
-async def development_events() -> list[Event]:
-    """Every event of the 18 leagues kicking off on a development day in START..END."""
+async def development_events(start: date = START, end: date = END) -> list[Event]:
+    """Every event of the 18 leagues kicking off on a development day in start..end."""
     events: list[Event] = []
     async with async_session_maker() as session:
         for league in FDUK_CLOSED_LEAGUES:
-            for first, last in development_segments(league, START, END):
+            for first, last in development_segments(league, start, end):
                 result = await session.execute(
                     select(Event).where(
                         col(Event.sport_key) == league,
@@ -201,10 +208,9 @@ async def development_events() -> list[Event]:
 
 
 def event_rows(
-    event: Event, retail: list[Quote], close: list[Quote]
+    event: Event, retail: list[Quote], label: ExchangePrice | None
 ) -> tuple[list[RetailEvRow], Drop | None]:
-    """One event's rows at the grid points, or none with the reason."""
-    label = event_close(close, event.commence_time, event.sport_key, MARKET)
+    """One event's rows at the grid points, labelled with ``label``, or none with the reason."""
     if label is None:
         return [], Drop.NO_CLOSE
     seen: set[int] = set()
@@ -279,7 +285,13 @@ async def grid_snapshot_ids(session: AsyncSession, events: list[Event]) -> list[
     ]
 
 
-async def build_data(events: list[Event]) -> RunData:
+async def build_data(events: list[Event], substitute: bool = False) -> RunData:
+    """The rows of ``events``, labelled with the ADR-0012 close, or with
+    `odds_core.close.backtest_close` (the substitute where no ADR-0012 close exists) when
+    ``substitute``."""
+    close_rule, close_reader = (
+        (backtest_close, backtest_close_quotes) if substitute else (event_close, close_quotes)
+    )
     features = RetailEvFeatures(market_outcomes(MARKET))
     blocks: list[np.ndarray] = []
     frames: list[pd.DataFrame] = []
@@ -297,13 +309,14 @@ async def build_data(events: list[Event]) -> RunData:
                 sides=[Side.BACK],
                 snapshot_ids=await grid_snapshot_ids(session, batch),
             )
-            closes = await close_quotes(session, batch, MARKET)
+            closes = await close_reader(session, batch, MARKET)
         by_event: dict[int, list[Quote]] = {e.id: [] for e in batch if e.id is not None}
         for q in retail_quotes:
             by_event[q.event_id].append(q)
         for event in batch:
             assert event.id is not None
-            rows, dropped = event_rows(event, by_event[event.id], closes[event.id])
+            label = close_rule(closes[event.id], event.commence_time, event.sport_key, MARKET)
+            rows, dropped = event_rows(event, by_event[event.id], label)
             if dropped is not None:
                 drops[dropped] += 1
                 continue
