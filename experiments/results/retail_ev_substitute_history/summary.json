@@ -1,0 +1,78 @@
+{
+  "git_sha": "47ae24a2928ae377bb39f528ecd6aba35a655524",
+  "git_dirty": false,
+  "script_sha256": "b5da85c1512986e1d9fa212d0a39a46097efcb4e856e954417d12db327736ce1",
+  "native_data_sha256": "33909caf9a124305e27db1ba397d7dbb6567e3d522191b747636c496253afbcd",
+  "native_data_sha256_of_971": "33909caf9a124305e27db1ba397d7dbb6567e3d522191b747636c496253afbcd",
+  "history_start": "2021-07-01",
+  "history_end": "2024-06-30",
+  "n_trials": 50,
+  "resumed": true,
+  "n_boot": 2000,
+  "native": {
+    "rows": 2907279,
+    "events": 9324,
+    "drops": {
+      "events_without_close": 19,
+      "events_without_rows": 22
+    }
+  },
+  "history": {
+    "data_sha256": "9b9c2dad1c825686d1231e54b39be9a39170ab63fde3623aca0c6f0409339cdb",
+    "rows": 4582081,
+    "events": 18567,
+    "drops": {
+      "events_without_close": 1414,
+      "events_without_rows": 0
+    },
+    "close_sources": {
+      "odds_api": 18567
+    },
+    "first_kickoff": "2021-07-23T18:45:00.000000000",
+    "last_kickoff": "2024-06-02T19:00:00.000000000"
+  },
+  "scored": {
+    "events": 6892,
+    "rows": 2159436,
+    "close_sources": {
+      "betfair": 270,
+      "football_data_uk": 6622
+    }
+  },
+  "runs": [
+    {
+      "run": "a_s42",
+      "best_trial": 42,
+      "best_tuning_cv_wmse": 0.0023447780703944555,
+      "best_params": {
+        "n_estimators": 300,
+        "max_depth": 3,
+        "learning_rate": 0.011315291840683346,
+        "min_child_weight": 1694,
+        "subsample": 0.9,
+        "colsample_bytree": 0.7,
+        "reg_lambda": 0.8382886351925396
+      },
+      "tune_seconds": 0.0,
+      "score_seconds_a": 573.7,
+      "score_seconds_b": 2258.6
+    },
+    {
+      "run": "a_s7",
+      "best_trial": 18,
+      "best_tuning_cv_wmse": 0.0023450612846168868,
+      "best_params": {
+        "n_estimators": 200,
+        "max_depth": 4,
+        "learning_rate": 0.01080831483643767,
+        "min_child_weight": 826,
+        "subsample": 0.6,
+        "colsample_bytree": 0.6,
+        "reg_lambda": 3.3600847810464938
+      },
+      "tune_seconds": 0.0,
+      "score_seconds_a": 490.3,
+      "score_seconds_b": 2086.3
+    }
+  ]
+}
