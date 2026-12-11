@@ -124,6 +124,31 @@ sources:
   - backfills/odds-api-super-lig-2021-23-10min.yaml
   - backfills/odds-api-super-lig-2022-23.yaml
   - backfills/odds-api-super-lig-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2-2026-27-topup.yaml
+  - backfills/odds-api-bundesliga-2026-27-topup.yaml
+  - backfills/odds-api-bundesliga-2026-27.yaml
+  - backfills/odds-api-championship-2026-27-topup.yaml
+  - backfills/odds-api-championship-2026-27.yaml
+  - backfills/odds-api-epl-2026-27-topup.yaml
+  - backfills/odds-api-epl-2026-27.yaml
+  - backfills/odds-api-eredivisie-2026-27-topup.yaml
+  - backfills/odds-api-greek-super-league-2026-27-topup.yaml
+  - backfills/odds-api-la-liga-2026-27-topup.yaml
+  - backfills/odds-api-la-liga-2026-27.yaml
+  - backfills/odds-api-league-one-2026-27-topup.yaml
+  - backfills/odds-api-league-two-2026-27-topup.yaml
+  - backfills/odds-api-ligue-1-2026-27-topup.yaml
+  - backfills/odds-api-ligue-1-2026-27.yaml
+  - backfills/odds-api-ligue-2-2026-27-topup.yaml
+  - backfills/odds-api-nba-2026-27-topup.yaml
+  - backfills/odds-api-nba-2026-27.yaml
+  - backfills/odds-api-primeira-liga-2026-27-topup.yaml
+  - backfills/odds-api-scottish-premiership-2026-27-topup.yaml
+  - backfills/odds-api-segunda-2026-27-topup.yaml
+  - backfills/odds-api-serie-a-2026-27-topup.yaml
+  - backfills/odds-api-serie-a-2026-27.yaml
+  - backfills/odds-api-serie-b-2026-27-topup.yaml
+  - backfills/odds-api-super-lig-2026-27-topup.yaml
   - odds_analytics.backfill_executor.BackfillExecutor
   - odds_analytics.backfill_executor.BackfillExecutor.execute
   - odds_analytics.backfill_executor.BackfillExecutor.probe
@@ -161,8 +186,10 @@ A manifest in `backfills/` fixes what a historical purchase requests, validated 
 - `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded. `odds-api-nba-2022-23.yaml` and `odds-api-nba-2023-24.yaml` add the two earlier seasons.
 - `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years. `odds-api-mlb-2023.yaml` adds 2023.
 - `odds-api-<league>-2024-26-5min.yaml` for the EPL (`odds-api-epl-2022-26-5min.yaml`), La Liga, Serie A, the Bundesliga, Ligue 1, the Championship, NBA and MLB: a top-up of the league's 2024-26 manifest that tightens the first band's max age from 10 to 5 minutes, the provider's snapshot interval ([#859](https://github.com/Acusick1/odds/issues/859)). Calls the 10-minute run stored are skipped.
+- `odds-api-<league>-2026-27.yaml` for the EPL, La Liga, Serie A, the Bundesliga, Ligue 1 and the Championship, and `odds-api-nba-2026-27.yaml`: 2026-27 to 2026-12-01 (item 6 of [extra purchases](../../backfills/extra-purchases-2026-11.md)).
+- `odds-api-<league>-2026-27-topup.yaml` for those six leagues and NBA, from 2026-11-30, and for eleven of the backfill-only leagues, from 2026-12-04: 2026-27 to 2026-12-10 ([#1011](https://github.com/Acusick1/odds/issues/1011)). The Belgian Pro League had no FINAL game in its window and has none.
 
-Manifests not bought are in `backfills/proposed/`, costed with a recommendation each in [extra purchases](../../backfills/extra-purchases-2026-11.md).
+`backfills/promoted-club-events-2026-27.txt` lists the 29 promoted-club games re-bought with `--events-file` ([#1006](https://github.com/Acusick1/odds/issues/1006)). The options costed but not bought, with a recommendation each, are in [extra purchases](../../backfills/extra-purchases-2026-11.md).
 
 The planner prices every stored FINAL event in a window, so the MLB manifest's cost includes the 2026 All-Star Game. `odds backfill plan --manifest M --cost` prints each manifest's cost ([cost and execute a manifest](howto-backfill-odds-api-history.md#cost-and-execute-a-manifest)).
 
