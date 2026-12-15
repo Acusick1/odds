@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -36,7 +36,13 @@ from odds_lambda.scheduling import helpers as scheduling_helpers
 from odds_lambda.scheduling.decision import ScheduleDecision
 from odds_lambda.scheduling.jobs import JobContext
 
-from tests.test_helpers import make_tagged_snapshot, store_tagged, three_way_bookmaker, totals_book
+from tests.test_helpers import (
+    fake_betfair_session,
+    make_tagged_snapshot,
+    store_tagged,
+    three_way_bookmaker,
+    totals_book,
+)
 
 NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 OP = Source.ODDSPORTAL
@@ -1282,11 +1288,7 @@ class TestBetfairJob:
         monkeypatch.setattr(
             fetch_betfair_exchange, "resolve_cert_paths", lambda bf: ("cert", "key")
         )
-
-        async def run(fetch: Callable[[MagicMock], Awaitable[Any]]) -> Any:
-            return await fetch(MagicMock())
-
-        session = MagicMock(run=AsyncMock(side_effect=run))
+        session = fake_betfair_session()
         monkeypatch.setattr(fetch_betfair_exchange, "shared_session", lambda **_: session)
 
     @staticmethod

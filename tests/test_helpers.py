@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 from apscheduler import AsyncScheduler, Schedule
@@ -902,3 +903,12 @@ def as_odds_web_login(engine: AsyncEngine) -> Iterator[None]:
         yield
     finally:
         sqlalchemy_event.remove(engine.sync_engine, "begin", set_role)
+
+
+def fake_betfair_session() -> MagicMock:
+    """A shared Betfair session whose ``run`` hands the fetch a mock client."""
+
+    async def run(fetch: Callable[[MagicMock], Awaitable[Any]]) -> Any:
+        return await fetch(MagicMock())
+
+    return MagicMock(run=AsyncMock(side_effect=run))

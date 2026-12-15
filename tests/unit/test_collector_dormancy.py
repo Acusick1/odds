@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -13,6 +13,8 @@ from odds_lambda.jobs import fetch_betfair_exchange, fetch_polymarket_odds
 from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS
 from odds_lambda.scheduling.jobs import JobContext
 
+from tests.test_helpers import fake_betfair_session
+
 EPL = "soccer_epl"
 
 
@@ -22,13 +24,6 @@ def _settings() -> MagicMock:
     settings.betfair.enabled = True
     settings.polymarket.enabled = True
     return settings
-
-
-def _session() -> MagicMock:
-    async def run(fetch: Callable[[MagicMock], Awaitable[object]]) -> object:
-        return await fetch(MagicMock())
-
-    return MagicMock(run=AsyncMock(side_effect=run))
 
 
 @pytest.fixture
@@ -64,7 +59,7 @@ class TestBetfairDormancy:
             patch.object(fetch_betfair_exchange, "get_settings", return_value=_settings()),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
             patch.object(
-                fetch_betfair_exchange, "shared_session", return_value=_session()
+                fetch_betfair_exchange, "shared_session", return_value=fake_betfair_session()
             ) as session,
             patch(
                 "odds_lambda.collection_calendar.next_game_kickoff",
@@ -101,7 +96,7 @@ class TestBetfairDormancy:
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
             patch.object(fetch_betfair_exchange, "resolve_cert_paths", return_value=(None, None)),
             patch.object(
-                fetch_betfair_exchange, "shared_session", return_value=_session()
+                fetch_betfair_exchange, "shared_session", return_value=fake_betfair_session()
             ) as session,
             patch.object(fetch_betfair_exchange, "require_rows_for_games", new_callable=AsyncMock),
             patch.object(

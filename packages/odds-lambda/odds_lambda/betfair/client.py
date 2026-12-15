@@ -24,7 +24,7 @@ from odds_lambda.betfair.constants import SportBetfairConfig
 
 logger = structlog.get_logger()
 
-# betfairlightweight's 3.05 s connect timeout lapses when several leagues log in at once.
+# identitysso took longer than betfairlightweight's 3.05 s connect timeout under load (#1042).
 LOGIN_CONNECT_TIMEOUT_SECONDS = 15.0
 LOGIN_READ_TIMEOUT_SECONDS = 30.0
 

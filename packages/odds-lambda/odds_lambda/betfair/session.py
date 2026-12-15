@@ -31,6 +31,10 @@ _REJECTED_SESSION_CODES = frozenset({"INVALID_SESSION_INFORMATION", "NO_SESSION"
 _TRANSIENT_LOGIN_ERRORS = (APIError, StatusCodeError, InvalidResponse)
 
 
+class BetfairLoginFailed(Exception):
+    """No session could be opened, so no fetch ran."""
+
+
 def is_session_rejected(error: BaseException) -> bool:
     """Whether Betfair refused a request because the session is no longer valid."""
     if not isinstance(error, APIError) or not isinstance(error.response, dict):
@@ -58,7 +62,10 @@ class BetfairSession:
         self._lock = asyncio.Lock()
 
     async def run(self, fetch: Callable[[BetfairExchangeClient], Awaitable[T]]) -> T:
-        """Run ``fetch`` on a logged-in client, logging in again once if Betfair rejects the session."""
+        """Run ``fetch`` on a logged-in client, logging in again once if Betfair rejects the session.
+
+        Raises ``BetfairLoginFailed`` when no session can be opened.
+        """
         token = await self._acquire()
         try:
             return await fetch(self._client)
@@ -81,9 +88,13 @@ class BetfairSession:
                     logger.warning("betfair_keep_alive_failed", error=str(e))
                     trading.client_logout()
             if trading.session_token is None:
-                await self._login()
+                try:
+                    await self._login()
+                except BetfairError as e:
+                    raise BetfairLoginFailed(str(e)) from e
             token = trading.session_token
-            assert token is not None
+            if token is None:
+                raise BetfairLoginFailed("Betfair login returned no session token")
             return token
 
     def _invalidate(self, token: str) -> None:

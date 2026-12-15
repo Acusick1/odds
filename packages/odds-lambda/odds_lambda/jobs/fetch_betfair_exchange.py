@@ -37,7 +37,7 @@ from odds_lambda.betfair import (
 from odds_lambda.betfair.cert_loader import resolve_cert_paths
 from odds_lambda.betfair.constants import BetfairMarketSpec
 from odds_lambda.betfair.kickoff import next_betfair_kickoff
-from odds_lambda.betfair.session import is_session_rejected, shared_session
+from odds_lambda.betfair.session import BetfairLoginFailed, shared_session
 from odds_lambda.collection_calendar import (
     CollectionSource,
     GameKey,
@@ -378,27 +378,6 @@ async def main(ctx: JobContext) -> None:
 
     async def collect() -> CollectionResult:
         assert snapshot_time is not None
-        at = snapshot_time
-
-        async def ingest(client: BetfairExchangeClient) -> IngestionStats:
-            try:
-                return await ingest_sport(
-                    SPORT_CONFIG[sport],
-                    client=client,
-                    lookahead_hours=bf.lookahead_hours,
-                    snapshot_time=at,
-                )
-            except Exception as e:
-                if is_session_rejected(e):
-                    raise
-                logger.error(
-                    "betfair_sport_ingestion_failed",
-                    sport=sport,
-                    error=str(e),
-                    exc_info=True,
-                )
-                return IngestionStats(sport=sport, errors=[str(e)])
-
         session = shared_session(
             username=bf.username,
             password=bf.password,
@@ -406,7 +385,25 @@ async def main(ctx: JobContext) -> None:
             cert_file=cert_file,
             cert_key=cert_key,
         )
-        stats = await session.run(ingest)
+        try:
+            stats = await session.run(
+                lambda client: ingest_sport(
+                    SPORT_CONFIG[sport],
+                    client=client,
+                    lookahead_hours=bf.lookahead_hours,
+                    snapshot_time=snapshot_time,
+                )
+            )
+        except BetfairLoginFailed:
+            raise
+        except Exception as e:
+            logger.error(
+                "betfair_sport_ingestion_failed",
+                sport=sport,
+                error=str(e),
+                exc_info=True,
+            )
+            stats = IngestionStats(sport=sport, errors=[str(e)])
         await alert_dropped_games(compound_job_name, stats.dropped_games)
         if stats.accounted_games and not stats.snapshots_stored:
             logger.warning(

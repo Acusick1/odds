@@ -13,6 +13,7 @@ import pytest
 from betfairlightweight.exceptions import LoginError
 from odds_lambda.betfair.client import BetfairBook
 from odds_lambda.betfair.constants import SPORT_CONFIG
+from odds_lambda.betfair.session import BetfairLoginFailed
 from odds_lambda.fetch_tier import FetchTier
 from odds_lambda.jobs.fetch_betfair_exchange import (
     CADENCE,
@@ -20,6 +21,7 @@ from odds_lambda.jobs.fetch_betfair_exchange import (
     _should_skip_book,
     main,
 )
+from odds_lambda.scheduling.decision import ScheduleDecision
 from odds_lambda.scheduling.jobs import JobContext
 
 
@@ -140,8 +142,6 @@ class TestBetfairPreparation:
 class TestBetfairSharedLogin:
     @pytest.fixture
     def job(self) -> Iterator[SimpleNamespace]:
-        from odds_lambda.scheduling.decision import ScheduleDecision
-
         settings = SimpleNamespace(
             betfair=SimpleNamespace(
                 enabled=True, username="u", password="p", app_key="k", lookahead_hours=168
@@ -182,7 +182,6 @@ class TestBetfairSharedLogin:
             ingest.side_effect = lambda cfg, **_: IngestionStats(sport=cfg.sport_key)
             yield SimpleNamespace(client=client, ingest=ingest)
 
-    @pytest.mark.asyncio
     async def test_two_leagues_runs_share_one_login(self, job: SimpleNamespace) -> None:
         await main(JobContext(sport="soccer_epl"))
         await main(JobContext(sport="soccer_spain_la_liga"))
@@ -191,10 +190,9 @@ class TestBetfairSharedLogin:
         assert job.ingest.await_count == 2
         job.client.logout.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_a_login_that_never_succeeds_fails_the_run(self, job: SimpleNamespace) -> None:
         job.client.login.side_effect = LoginError({"loginStatus": "CERT_AUTH_REQUIRED"})
 
-        with pytest.raises(LoginError):
+        with pytest.raises(BetfairLoginFailed):
             await main(JobContext(sport="soccer_epl"))
         job.ingest.assert_not_awaited()

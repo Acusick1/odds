@@ -13,7 +13,7 @@ from odds_lambda.betfair.client import (
     LOGIN_READ_TIMEOUT_SECONDS,
     BetfairExchangeClient,
 )
-from odds_lambda.betfair.session import BetfairSession, shared_session
+from odds_lambda.betfair.session import BetfairLoginFailed, BetfairSession, shared_session
 
 
 def _timeout() -> APIError:
@@ -137,7 +137,7 @@ class TestLoginAgain:
         assert tokens == ["token-1", "token-2"]
         assert client.logins == 2
 
-    async def test_a_failure_other_than_rejection_is_raised_without_logging_in(
+    async def test_a_failure_other_than_rejection_is_raised_without_logging_in_again(
         self, sleeps: _Sleeps
     ) -> None:
         client = FakeClient()
@@ -163,7 +163,7 @@ class TestLoginRetry:
         client = FakeClient(login_errors=[_timeout()] * 3)
         session = _session(client, sleeps)
 
-        with pytest.raises(APIError):
+        with pytest.raises(BetfairLoginFailed):
             await session.run(_token)
         assert client.logins == 3
         assert sleeps.delays == [5.0, 10.0]
@@ -174,7 +174,7 @@ class TestLoginRetry:
         )
         session = _session(client, sleeps)
 
-        with pytest.raises(LoginError):
+        with pytest.raises(BetfairLoginFailed):
             await session.run(_token)
         assert client.logins == 1
         assert sleeps.delays == []
