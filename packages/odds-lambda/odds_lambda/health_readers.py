@@ -154,19 +154,19 @@ def heartbeat_late(last_beat: datetime, max_hours: float, now: datetime) -> bool
     return last_beat < now - timedelta(hours=max_hours)
 
 
-def schedule_heartbeat_name(schedule_id: str) -> str:
+def schedule_heartbeat_name(job_name: str) -> str:
     """The name a scheduled job records its heartbeat under.
 
     A job with declared heartbeats (``odds_core.job_specs.Heartbeat``) records the one of its
-    sport, which for a few jobs is a legacy bare name; any other job records its schedule id.
+    sport, which for a few jobs is a legacy bare name; any other job records its job name.
     """
-    base_name, sport = resolve_job_name(schedule_id)
+    base_name, sport = resolve_job_name(job_name)
     if base_name in JOB_SPECS:
         try:
             return heartbeat_name(base_name, sport)
         except ValueError:
             pass
-    return schedule_id
+    return job_name
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,6 +13,8 @@ from odds_lambda.scheduling.exceptions import (
 )
 from odds_lambda.scheduling.jobs import JobContext
 
+from tests.test_helpers import job_schedule
+
 
 def _in_memory_scheduler(**kwargs) -> AsyncScheduler:
     """Build an in-memory AsyncScheduler for tests (no Postgres needed)."""
@@ -387,7 +389,7 @@ class TestLocalSchedulerBackend:
                 await backend.schedule_cron(job_name="test-cron", cron_expr="0 8 * * *")
 
                 assert backend._scheduler is not None
-                sched = await backend._scheduler.get_schedule("test-cron")
+                sched = await job_schedule(backend._scheduler, "test-cron")
                 assert isinstance(sched.trigger, CronTrigger)
 
                 jobs = await backend.get_scheduled_jobs()
@@ -413,11 +415,9 @@ class TestLocalSchedulerBackend:
                 await backend.schedule_cron(job_name="test-cron", cron_expr="0 8 * * *")
                 await backend.schedule_cron(job_name="test-cron", cron_expr="0 9 * * *")
 
-                jobs = await backend.get_scheduled_jobs()
-                assert len(jobs) == 1
-
                 assert backend._scheduler is not None
-                sched = await backend._scheduler.get_schedule("test-cron")
+                assert len(await backend._scheduler.get_schedules()) == 1
+                sched = await job_schedule(backend._scheduler, "test-cron")
                 assert isinstance(sched.trigger, CronTrigger)
                 # CronTrigger stringifies to a canonical crontab; assert the
                 # minute/hour reflect the second (replaced) expression.
@@ -444,8 +444,8 @@ class TestLocalSchedulerBackend:
                 assert {j.job_name for j in jobs} == {"cron-job", "date-job"}
 
                 assert backend._scheduler is not None
-                cron_sched = await backend._scheduler.get_schedule("cron-job")
-                date_sched = await backend._scheduler.get_schedule("date-job")
+                cron_sched = await job_schedule(backend._scheduler, "cron-job")
+                date_sched = await job_schedule(backend._scheduler, "date-job")
                 assert isinstance(cron_sched.trigger, CronTrigger)
                 assert isinstance(date_sched.trigger, DateTrigger)
 

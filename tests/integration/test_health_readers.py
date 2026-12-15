@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -15,6 +16,7 @@ from odds_lambda.health_readers import (
     schedule_heartbeat_name,
     source_freshness,
 )
+from odds_lambda.scheduling.backends.local import BOOKED_AT
 from odds_lambda.scheduling.schedule_store import (
     StoredSchedule,
     read_outstanding_job_names,
@@ -144,7 +146,7 @@ class TestHeartbeats:
         }
 
     @pytest.mark.parametrize(
-        ("schedule_id", "heartbeat"),
+        ("job_name", "heartbeat"),
         [
             ("fetch-oddsportal-epl", "fetch-oddsportal-epl"),
             ("fetch-espn-games-epl", "fetch-espn-games"),
@@ -153,17 +155,20 @@ class TestHeartbeats:
             ("run-candidates-epl", "run-candidates-epl"),
         ],
     )
-    def test_a_schedule_maps_to_the_heartbeat_its_job_records(
-        self, schedule_id: str, heartbeat: str
-    ) -> None:
-        assert schedule_heartbeat_name(schedule_id) == heartbeat
+    def test_a_job_maps_to_the_heartbeat_it_records(self, job_name: str, heartbeat: str) -> None:
+        assert schedule_heartbeat_name(job_name) == heartbeat
 
 
 class TestReadSchedules:
-    async def test_reads_each_schedule_and_counts_its_acquired_jobs(
+    async def test_reads_each_jobs_latest_booking_and_counts_its_acquired_jobs(
         self, pglite_async_session: AsyncSession
     ) -> None:
         await create_scheduler_tables(pglite_async_session)
+        bookings = [
+            ("check-health", "fired", NOW - timedelta(minutes=10), None),
+            ("check-health", "next", NOW - timedelta(minutes=1), NOW + timedelta(minutes=30)),
+            ("fetch-odds-epl", "only", NOW - timedelta(hours=1), NOW + timedelta(minutes=20)),
+        ]
         for task in ("check-health", "fetch-odds-epl"):
             await pglite_async_session.execute(
                 text(
@@ -172,18 +177,26 @@ class TestReadSchedules:
                 ),
                 {"id": task},
             )
+        for task, schedule_id, booked_at, next_run in bookings:
             await pglite_async_session.execute(
                 text(
                     "INSERT INTO schedules (id, task_id, coalesce, job_executor, metadata, "
-                    "next_fire_time) VALUES (:id, :id, 'latest', 'async', '{}', :next)"
+                    "next_fire_time) VALUES (:id, :task, 'latest', 'async', :metadata, :next)"
                 ),
-                {"id": task, "next": NOW + timedelta(minutes=30)},
+                {
+                    "id": f"{task}:{schedule_id}",
+                    "task": task,
+                    "metadata": json.dumps(
+                        {BOOKED_AT: booked_at.isoformat(timespec="microseconds")}
+                    ),
+                    "next": next_run,
+                },
             )
         await pglite_async_session.execute(
             text(
                 "INSERT INTO jobs (id, task_id, args, kwargs, schedule_id, executor, metadata, "
-                "created_at, acquired_by) VALUES (:id, 'check-health', '', '', 'check-health', "
-                "'async', '{}', :now, 'worker')"
+                "created_at, acquired_by) VALUES (:id, 'check-health', '', '', "
+                "'check-health:fired', 'async', '{}', :now, 'worker')"
             ),
             {"id": uuid.uuid4(), "now": NOW},
         )
@@ -192,8 +205,8 @@ class TestReadSchedules:
         schedules = await read_schedules(pglite_async_session)
 
         assert schedules == [
-            StoredSchedule("check-health", NOW + timedelta(minutes=30), None, False, 1),
-            StoredSchedule("fetch-odds-epl", NOW + timedelta(minutes=30), None, False, 0),
+            StoredSchedule("check-health", NOW + timedelta(minutes=30), False, 1),
+            StoredSchedule("fetch-odds-epl", NOW + timedelta(minutes=20), False, 0),
         ]
 
     async def test_a_database_the_scheduler_never_booted_on_has_none(
@@ -208,7 +221,7 @@ class TestReadSchedules:
 
 
 class TestReadOutstandingJobNames:
-    async def test_a_released_job_is_outstanding_under_its_schedule_id(
+    async def test_a_released_job_is_outstanding_under_its_job_name(
         self, pglite_async_session: AsyncSession
     ) -> None:
         await create_scheduler_tables(pglite_async_session)
@@ -218,7 +231,7 @@ class TestReadOutstandingJobNames:
                 "VALUES ('check-health', 'f', 'async', '{}')"
             )
         )
-        for schedule_id in ("check-health", "check-health", None):
+        for schedule_id in ("booking-1", "booking-2", None):
             await pglite_async_session.execute(
                 text(
                     "INSERT INTO jobs (id, task_id, args, kwargs, schedule_id, executor, "

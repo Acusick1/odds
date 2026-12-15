@@ -8,7 +8,8 @@ from types import TracebackType
 from typing import TYPE_CHECKING
 
 import structlog
-from apscheduler import AsyncScheduler, ConflictPolicy, Event, SchedulerRole
+from apscheduler import AsyncScheduler, Event, Schedule, SchedulerRole
+from apscheduler.abc import Trigger
 from apscheduler.datastores.sqlalchemy import SQLAlchemyDataStore
 from apscheduler.eventbrokers.asyncpg import AsyncpgEventBroker
 from apscheduler.triggers.cron import CronTrigger
@@ -34,6 +35,9 @@ from odds_lambda.scheduling.exceptions import (
 )
 
 logger = structlog.get_logger()
+
+BOOKED_AT = "booked_at"
+"""Schedule metadata key holding when the booking was made, as a microsecond UTC ISO string."""
 
 
 _shared_engine: AsyncEngine | None = None
@@ -77,6 +81,26 @@ def utc_cron_trigger(cron_expr: str, *, now: datetime) -> CronTrigger:
     UTC cron's first fire lands an hour late.
     """
     return CronTrigger.from_crontab(cron_expr, timezone=UTC, start_time=now.astimezone(UTC))
+
+
+def _booked_at(schedule: Schedule) -> str:
+    return str(schedule.metadata.get(BOOKED_AT, ""))
+
+
+def schedules_by_job(schedules: Iterable[Schedule]) -> dict[str, Schedule]:
+    """Each job's current schedule, by job name (the schedule's task id).
+
+    Every booking is its own schedule, so a job briefly has more than one while a new booking
+    replaces the old; the latest booking is the job's schedule.
+    """
+    by_job: dict[str, Schedule] = {}
+    for schedule in sorted(schedules, key=_booked_at):
+        by_job[schedule.task_id] = schedule
+    return by_job
+
+
+async def _job_schedules(scheduler: AsyncScheduler, job_name: str) -> list[Schedule]:
+    return [s for s in await scheduler.get_schedules() if s.task_id == job_name]
 
 
 class LocalSchedulerBackend(SchedulerBackend):
@@ -158,14 +182,14 @@ class LocalSchedulerBackend(SchedulerBackend):
 
     @staticmethod
     async def _fetch_schedules(scheduler: AsyncScheduler) -> list[ScheduledJob]:
-        schedules = await scheduler.get_schedules()
+        schedules = schedules_by_job(await scheduler.get_schedules())
         return [
             ScheduledJob(
-                job_name=sched.id,
+                job_name=job_name,
                 next_run_time=sched.next_fire_time,
                 status=JobStatus.SCHEDULED,
             )
-            for sched in schedules
+            for job_name, sched in sorted(schedules.items())
         ]
 
     async def get_job_status(self, job_name: str) -> ScheduledJob | None:
@@ -181,11 +205,8 @@ class LocalSchedulerBackend(SchedulerBackend):
 
     @staticmethod
     async def _fetch_schedule(scheduler: AsyncScheduler, job_name: str) -> ScheduledJob | None:
-        from apscheduler import ScheduleLookupError
-
-        try:
-            sched = await scheduler.get_schedule(job_name)
-        except ScheduleLookupError:
+        sched = schedules_by_job(await _job_schedules(scheduler, job_name)).get(job_name)
+        if sched is None:
             return None
 
         return ScheduledJob(
@@ -207,16 +228,13 @@ class LocalSchedulerBackend(SchedulerBackend):
 
     @staticmethod
     async def _fetch_one_off_run(scheduler: AsyncScheduler, job_name: str) -> datetime | None:
-        from apscheduler import ScheduleLookupError
-
-        try:
-            sched = await scheduler.get_schedule(job_name)
-        except ScheduleLookupError:
+        sched = schedules_by_job(await _job_schedules(scheduler, job_name)).get(job_name)
+        if sched is None or not isinstance(sched.trigger, DateTrigger):
             return None
-        return sched.next_fire_time if isinstance(sched.trigger, DateTrigger) else None
+        return sched.next_fire_time
 
     async def get_outstanding_job_names(self) -> set[str]:
-        """Schedule ids of jobs that have been released but not finished (queued or running)."""
+        """Names of scheduled jobs with a run released but not finished (queued or running)."""
         from apscheduler import current_async_scheduler
 
         live = self._scheduler or current_async_scheduler.get(None)
@@ -228,7 +246,7 @@ class LocalSchedulerBackend(SchedulerBackend):
 
     @staticmethod
     async def _fetch_outstanding(scheduler: AsyncScheduler) -> set[str]:
-        return {job.schedule_id for job in await scheduler.get_jobs() if job.schedule_id}
+        return {job.task_id for job in await scheduler.get_jobs() if job.schedule_id}
 
     async def schedule_next_execution(
         self,
@@ -364,7 +382,7 @@ class LocalSchedulerBackend(SchedulerBackend):
             await self._write_cron_schedule(scheduler, job_name, cron_expr, ctx)
 
     async def _configure_chain_task(self, scheduler: AsyncScheduler, job_name: str) -> None:
-        """Give each schedule id its own task, so a hung run blocks only its own chain.
+        """Give each job name its own task, so a hung run blocks only its own chain.
 
         APScheduler allows one running job per task by default, and a task is
         otherwise keyed by function, which every sport of a job shares.
@@ -382,14 +400,31 @@ class LocalSchedulerBackend(SchedulerBackend):
         cron_expr: str,
         ctx: JobContext,
     ) -> None:
-        await self._configure_chain_task(scheduler, job_name)
-        await scheduler.add_schedule(
-            job_name,
-            trigger=utc_cron_trigger(cron_expr, now=datetime.now(UTC)),
-            id=job_name,
-            args=[job_name, ctx],
-            conflict_policy=ConflictPolicy.replace,
+        await self._book(
+            scheduler, job_name, utc_cron_trigger(cron_expr, now=datetime.now(UTC)), ctx
         )
+
+    async def _book(
+        self, scheduler: AsyncScheduler, job_name: str, trigger: Trigger, ctx: JobContext
+    ) -> None:
+        """Add a schedule for the job, then remove the job's schedules booked before it.
+
+        Each booking gets its own schedule id. A run that books its successor does so while
+        the scheduler still holds the schedule that fired it, and releasing that schedule
+        writes its exhausted trigger back by id; under a shared id it would erase the new
+        booking. Removing only earlier bookings means two concurrent bookings leave the later.
+        """
+        await self._configure_chain_task(scheduler, job_name)
+        booked_at = datetime.now(UTC).isoformat(timespec="microseconds")
+        schedule_id = await scheduler.add_schedule(
+            job_name,
+            trigger=trigger,
+            args=[job_name, ctx],
+            metadata={BOOKED_AT: booked_at},
+        )
+        for sched in await _job_schedules(scheduler, job_name):
+            if sched.id != schedule_id and _booked_at(sched) < booked_at:
+                await scheduler.remove_schedule(sched.id)
 
     async def _add_schedule(
         self,
@@ -422,14 +457,7 @@ class LocalSchedulerBackend(SchedulerBackend):
         next_time: datetime,
         ctx: JobContext,
     ) -> None:
-        await self._configure_chain_task(scheduler, job_name)
-        await scheduler.add_schedule(
-            job_name,
-            trigger=DateTrigger(run_time=next_time),
-            id=job_name,
-            args=[job_name, ctx],
-            conflict_policy=ConflictPolicy.replace,
-        )
+        await self._book(scheduler, job_name, DateTrigger(run_time=next_time), ctx)
 
     def subscribe(
         self,
@@ -450,15 +478,11 @@ class LocalSchedulerBackend(SchedulerBackend):
             raise BackendUnavailableError("Scheduler not started")
 
         try:
-            from apscheduler import ScheduleLookupError
-
-            # Verify schedule exists before removing (remove silently ignores missing IDs)
-            try:
-                await self._scheduler.get_schedule(job_name)
-            except ScheduleLookupError as e:
-                raise JobNotFoundError(f"Job {job_name} not found") from e
-
-            await self._scheduler.remove_schedule(job_name)
+            schedules = await _job_schedules(self._scheduler, job_name)
+            if not schedules:
+                raise JobNotFoundError(f"Job {job_name} not found")
+            for sched in schedules:
+                await self._scheduler.remove_schedule(sched.id)
             logger.info("local_job_cancelled", job=job_name)
         except (JobNotFoundError, BackendUnavailableError):
             raise
