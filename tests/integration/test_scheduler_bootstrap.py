@@ -70,6 +70,8 @@ class TestBootstrapSelfSchedulingJob:
         pending = datetime.now(UTC) + timedelta(minutes=14)
         async with LocalSchedulerBackend() as backend:
             await backend.schedule_next_execution(f"{job}-epl", pending)
+            assert backend._scheduler is not None
+            booked = await job_schedule(backend._scheduler, f"{job}-epl")
 
             result = await bootstrap_job(backend, job, "soccer_epl")
 
@@ -77,10 +79,8 @@ class TestBootstrapSelfSchedulingJob:
             status = await backend.get_job_status(f"{job}-epl")
             assert status is not None
             assert status.next_run_time == pending
-            assert backend._scheduler is not None
-            assert len(await backend._scheduler.get_schedules()) == 1
-            schedule = await job_schedule(backend._scheduler, f"{job}-epl")
-            assert isinstance(schedule.trigger, DateTrigger)
+            assert [s.id for s in await backend._scheduler.get_schedules()] == [booked.id]
+            assert isinstance(booked.trigger, DateTrigger)
         assert recorded_bootstraps == []
 
     @pytest.mark.asyncio

@@ -42,9 +42,9 @@ async def bootstrap_job(
     A cron job has its cron re-applied, so an edit to ``JobSpec.cron`` takes
     effect. A self-scheduling job keeps a pending one-off run, which it
     computed itself, untouched: the scheduler is already running, so re-booking
-    it could fire the run twice. Without one, any other stored schedule (such as a cron left from
-    before the job self-scheduled) is removed and the job's bootstrap function
-    runs under the run timeout.
+    it could fire the run twice. Without one, any other stored schedule (such
+    as a cron left from before the job self-scheduled) is removed and the job's
+    bootstrap function runs under the run timeout.
     """
     job_name = make_compound_job_name(base_name, sport)
     cron_expr = get_job_cron(base_name)
