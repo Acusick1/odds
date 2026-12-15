@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 import weakref
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
@@ -61,7 +60,8 @@ class BetfairSession:
         self._backoff_seconds = backoff_seconds
         self._sleep = sleep
         self._lock = asyncio.Lock()
-        self._login_failed_at: float | None = None
+        self._login_failures = 0
+        self._last_login_error: BetfairError | None = None
 
     async def run(self, fetch: Callable[[BetfairExchangeClient], Awaitable[T]]) -> T:
         """Run ``fetch`` on a logged-in client, logging in again once if Betfair rejects the session.
@@ -86,7 +86,7 @@ class BetfairSession:
             raise
 
     async def _acquire(self) -> str:
-        waiting_since = time.monotonic()
+        failures_before = self._login_failures
         async with self._lock:
             trading = self._client.trading
             if trading.session_token is not None and trading.session_expired:
@@ -99,12 +99,15 @@ class BetfairSession:
             if trading.session_token is None:
                 # Runs queued behind a login that just failed fail with it rather than each
                 # spending a full retry cycle in turn.
-                if self._login_failed_at is not None and self._login_failed_at >= waiting_since:
-                    raise BetfairLoginFailed("Betfair login failed while this run waited for it")
+                if self._login_failures > failures_before:
+                    raise BetfairLoginFailed(
+                        f"Betfair login failed while this run waited for it: {self._last_login_error}"
+                    ) from self._last_login_error
                 try:
                     await self._login()
                 except BetfairError as e:
-                    self._login_failed_at = time.monotonic()
+                    self._login_failures += 1
+                    self._last_login_error = e
                     raise BetfairLoginFailed(str(e)) from e
             token = trading.session_token
             if token is None:
