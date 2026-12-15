@@ -1,7 +1,7 @@
 """Betfair Exchange API client wrapping ``betfairlightweight``.
 
 Read-only data access via the delayed application key. Provides:
-  - ``BetfairExchangeClient.connect()`` — login (cert-based or interactive)
+  - ``BetfairExchangeClient.login()`` — login (cert-based or interactive)
   - ``list_events(sport_cfg, lookahead_hours)``
   - ``list_books(sport_cfg, events)``
 
@@ -12,8 +12,6 @@ and feed the adapter layer.
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,11 +19,14 @@ from typing import Any
 import betfairlightweight
 import structlog
 from betfairlightweight import filters
-from betfairlightweight.exceptions import APIError, BetfairError
 
 from odds_lambda.betfair.constants import SportBetfairConfig
 
 logger = structlog.get_logger()
+
+# betfairlightweight's 3.05 s connect timeout lapses when several leagues log in at once.
+LOGIN_CONNECT_TIMEOUT_SECONDS = 15.0
+LOGIN_READ_TIMEOUT_SECONDS = 30.0
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,13 @@ class BetfairExchangeClient:
         if cert_file and cert_key:
             kwargs["cert_files"] = (cert_file, cert_key)
         self._trading = betfairlightweight.APIClient(**kwargs)
+        for endpoint in (
+            self._trading.login,
+            self._trading.login_interactive,
+            self._trading.keep_alive,
+        ):
+            endpoint.connect_timeout = LOGIN_CONNECT_TIMEOUT_SECONDS
+            endpoint.read_timeout = LOGIN_READ_TIMEOUT_SECONDS
 
     @property
     def trading(self) -> betfairlightweight.APIClient:
@@ -117,12 +125,6 @@ class BetfairExchangeClient:
 
     def keep_alive(self) -> None:
         self._trading.keep_alive()
-
-    def logout(self) -> None:
-        try:
-            self._trading.logout()
-        except (BetfairError, APIError) as e:  # pragma: no cover — best-effort cleanup
-            logger.warning("betfair_logout_failed", error=str(e))
 
     # ---------------------------------------------------------------- discovery
 
@@ -318,35 +320,6 @@ class BetfairExchangeClient:
             )
 
         return results
-
-
-@asynccontextmanager
-async def betfair_session(
-    *,
-    username: str | None,
-    password: str | None,
-    app_key: str | None,
-    cert_file: str | None = None,
-    cert_key: str | None = None,
-) -> AsyncIterator[BetfairExchangeClient]:
-    """Context manager: login, yield client, logout on exit."""
-    if not (username and password and app_key):
-        raise ValueError(
-            "Betfair credentials missing: BETFAIR_USERNAME / BETFAIR_PASSWORD / BETFAIR_APP_KEY"
-        )
-
-    client = BetfairExchangeClient(
-        username=username,
-        password=password,
-        app_key=app_key,
-        cert_file=cert_file,
-        cert_key=cert_key,
-    )
-    client.login()
-    try:
-        yield client
-    finally:
-        client.logout()
 
 
 def client_from_env() -> BetfairExchangeClient:

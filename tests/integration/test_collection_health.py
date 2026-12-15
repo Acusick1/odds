@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -1282,7 +1282,12 @@ class TestBetfairJob:
         monkeypatch.setattr(
             fetch_betfair_exchange, "resolve_cert_paths", lambda bf: ("cert", "key")
         )
-        monkeypatch.setattr(fetch_betfair_exchange, "BetfairExchangeClient", MagicMock())
+
+        async def run(fetch: Callable[[MagicMock], Awaitable[Any]]) -> Any:
+            return await fetch(MagicMock())
+
+        session = MagicMock(run=AsyncMock(side_effect=run))
+        monkeypatch.setattr(fetch_betfair_exchange, "shared_session", lambda **_: session)
 
     @staticmethod
     def _ingest(monkeypatch: pytest.MonkeyPatch, snapshots_stored: int) -> None:
