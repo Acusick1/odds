@@ -13,6 +13,8 @@ from odds_lambda.jobs import fetch_betfair_exchange, fetch_polymarket_odds
 from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS
 from odds_lambda.scheduling.jobs import JobContext
 
+from tests.test_helpers import fake_betfair_session
+
 EPL = "soccer_epl"
 
 
@@ -56,7 +58,9 @@ class TestBetfairDormancy:
         with (
             patch.object(fetch_betfair_exchange, "get_settings", return_value=_settings()),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
-            patch.object(fetch_betfair_exchange, "BetfairExchangeClient") as client,
+            patch.object(
+                fetch_betfair_exchange, "shared_session", return_value=fake_betfair_session()
+            ) as session,
             patch(
                 "odds_lambda.collection_calendar.next_game_kickoff",
                 new_callable=AsyncMock,
@@ -71,7 +75,7 @@ class TestBetfairDormancy:
         ):
             await fetch_betfair_exchange.main(JobContext(sport=EPL))
 
-        client.assert_not_called()
+        session.assert_not_called()
         assert heartbeats == ["fetch-betfair-exchange-epl"]
         booked.betfair.assert_awaited_once()
         next_time = booked.betfair.call_args.kwargs["next_time"]
@@ -91,7 +95,9 @@ class TestBetfairDormancy:
             patch.object(fetch_betfair_exchange, "get_settings", return_value=settings),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
             patch.object(fetch_betfair_exchange, "resolve_cert_paths", return_value=(None, None)),
-            patch.object(fetch_betfair_exchange, "BetfairExchangeClient") as client,
+            patch.object(
+                fetch_betfair_exchange, "shared_session", return_value=fake_betfair_session()
+            ) as session,
             patch.object(fetch_betfair_exchange, "require_rows_for_games", new_callable=AsyncMock),
             patch.object(
                 fetch_betfair_exchange,
@@ -113,7 +119,7 @@ class TestBetfairDormancy:
         ):
             await fetch_betfair_exchange.main(JobContext(sport=EPL))
 
-        client.assert_called_once()
+        session.return_value.run.assert_awaited_once()
 
 
 class TestPolymarketDormancy:

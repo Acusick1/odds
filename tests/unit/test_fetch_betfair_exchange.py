@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import weakref
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from betfairlightweight.exceptions import LoginError
 from odds_lambda.betfair.client import BetfairBook
 from odds_lambda.betfair.constants import SPORT_CONFIG
+from odds_lambda.betfair.session import BetfairLoginFailed
 from odds_lambda.fetch_tier import FetchTier
-from odds_lambda.jobs.fetch_betfair_exchange import CADENCE, _should_skip_book
+from odds_lambda.jobs.fetch_betfair_exchange import (
+    CADENCE,
+    IngestionStats,
+    _should_skip_book,
+    main,
+)
+from odds_lambda.scheduling.decision import ScheduleDecision
+from odds_lambda.scheduling.jobs import JobContext
 
 
 def _book(
@@ -118,10 +130,79 @@ class TestBetfairPreparation:
                 "odds_lambda.jobs.fetch_betfair_exchange.resolve_cert_paths",
                 side_effect=ValueError("certificate unavailable"),
             ),
-            patch("odds_lambda.jobs.fetch_betfair_exchange.BetfairExchangeClient") as client,
+            patch("odds_lambda.jobs.fetch_betfair_exchange.shared_session") as session,
         ):
             with pytest.raises(ValueError, match="certificate unavailable"):
                 await main(JobContext(sport="soccer_epl"))
         book.assert_awaited_once()
         alerts.assert_not_called()
-        client.assert_not_called()
+        session.assert_not_called()
+
+
+class TestBetfairSharedLogin:
+    @pytest.fixture
+    def job(self) -> Iterator[SimpleNamespace]:
+        settings = SimpleNamespace(
+            betfair=SimpleNamespace(
+                enabled=True, username="u", password="p", app_key="k", lookahead_hours=168
+            ),
+            scheduler=SimpleNamespace(dry_run=False),
+        )
+        decision = ScheduleDecision(
+            should_execute=True,
+            reason="scheduled game",
+            next_execution=datetime.now(UTC) + timedelta(hours=1),
+            tier=FetchTier.CLOSING,
+        )
+
+        @asynccontextmanager
+        async def alert_context(name: str) -> AsyncIterator[None]:
+            yield
+
+        client = Mock()
+        client.trading.session_token = None
+        client.trading.session_expired = False
+
+        def login() -> None:
+            client.trading.session_token = "token"
+
+        client.login.side_effect = login
+        module = "odds_lambda.jobs.fetch_betfair_exchange"
+        with (
+            patch(f"{module}.get_settings", return_value=settings),
+            patch(f"{module}.decide_collection_run", AsyncMock(return_value=decision)),
+            patch("odds_lambda.scheduling.collection.self_schedule", new_callable=AsyncMock),
+            patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
+            patch(f"{module}.resolve_cert_paths", return_value=("cert", "key")),
+            patch(f"{module}.require_rows_for_games", new_callable=AsyncMock) as require_rows,
+            patch(f"{module}.ingest_sport", new_callable=AsyncMock) as ingest,
+            patch("odds_lambda.betfair.session.BetfairExchangeClient", return_value=client),
+            patch("odds_lambda.betfair.session._sessions", weakref.WeakKeyDictionary()),
+        ):
+            ingest.side_effect = lambda cfg, **_: IngestionStats(sport=cfg.sport_key)
+            yield SimpleNamespace(client=client, ingest=ingest, require_rows=require_rows)
+
+    async def test_two_leagues_runs_share_one_login(self, job: SimpleNamespace) -> None:
+        await main(JobContext(sport="soccer_epl"))
+        await main(JobContext(sport="soccer_spain_la_liga"))
+
+        assert job.client.login.call_count == 1
+        assert job.ingest.await_count == 2
+        job.client.logout.assert_not_called()
+
+    async def test_a_login_that_never_succeeds_fails_the_run(self, job: SimpleNamespace) -> None:
+        job.client.login.side_effect = LoginError({"loginStatus": "CERT_AUTH_REQUIRED"})
+
+        with pytest.raises(BetfairLoginFailed):
+            await main(JobContext(sport="soccer_epl"))
+        job.ingest.assert_not_awaited()
+
+    async def test_an_ingestion_error_is_recorded_without_failing_the_run(
+        self, job: SimpleNamespace
+    ) -> None:
+        job.ingest.side_effect = RuntimeError("catalogue unreadable")
+
+        await main(JobContext(sport="soccer_epl"))
+
+        errors = job.require_rows.await_args.kwargs["errors_by_sport"]
+        assert errors == {"soccer_epl": ["catalogue unreadable"]}

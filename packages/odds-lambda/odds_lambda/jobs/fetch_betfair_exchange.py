@@ -37,6 +37,7 @@ from odds_lambda.betfair import (
 from odds_lambda.betfair.cert_loader import resolve_cert_paths
 from odds_lambda.betfair.constants import BetfairMarketSpec
 from odds_lambda.betfair.kickoff import next_betfair_kickoff
+from odds_lambda.betfair.session import BetfairLoginFailed, shared_session
 from odds_lambda.collection_calendar import (
     CollectionSource,
     GameKey,
@@ -377,32 +378,32 @@ async def main(ctx: JobContext) -> None:
 
     async def collect() -> CollectionResult:
         assert snapshot_time is not None
-        client = BetfairExchangeClient(
+        session = shared_session(
             username=bf.username,
             password=bf.password,
             app_key=bf.app_key,
             cert_file=cert_file,
             cert_key=cert_key,
         )
-        await asyncio.to_thread(client.login)
         try:
-            try:
-                stats = await ingest_sport(
+            stats = await session.run(
+                lambda client: ingest_sport(
                     SPORT_CONFIG[sport],
                     client=client,
                     lookahead_hours=bf.lookahead_hours,
                     snapshot_time=snapshot_time,
                 )
-            except Exception as e:
-                logger.error(
-                    "betfair_sport_ingestion_failed",
-                    sport=sport,
-                    error=str(e),
-                    exc_info=True,
-                )
-                stats = IngestionStats(sport=sport, errors=[str(e)])
-        finally:
-            await asyncio.to_thread(client.logout)
+            )
+        except BetfairLoginFailed:
+            raise
+        except Exception as e:
+            logger.error(
+                "betfair_sport_ingestion_failed",
+                sport=sport,
+                error=str(e),
+                exc_info=True,
+            )
+            stats = IngestionStats(sport=sport, errors=[str(e)])
         await alert_dropped_games(compound_job_name, stats.dropped_games)
         if stats.accounted_games and not stats.snapshots_stored:
             logger.warning(
