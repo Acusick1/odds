@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import weakref
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
@@ -60,24 +61,32 @@ class BetfairSession:
         self._backoff_seconds = backoff_seconds
         self._sleep = sleep
         self._lock = asyncio.Lock()
+        self._login_failed_at: float | None = None
 
     async def run(self, fetch: Callable[[BetfairExchangeClient], Awaitable[T]]) -> T:
         """Run ``fetch`` on a logged-in client, logging in again once if Betfair rejects the session.
 
         Raises ``BetfairLoginFailed`` when no session can be opened.
         """
+        try:
+            return await self._fetch(fetch)
+        except APIError as e:
+            if not is_session_rejected(e):
+                raise
+        return await self._fetch(fetch)
+
+    async def _fetch(self, fetch: Callable[[BetfairExchangeClient], Awaitable[T]]) -> T:
         token = await self._acquire()
         try:
             return await fetch(self._client)
         except APIError as e:
-            if not is_session_rejected(e):
-                raise
-            logger.warning("betfair_session_rejected")
-            self._invalidate(token)
-        await self._acquire()
-        return await fetch(self._client)
+            if is_session_rejected(e):
+                logger.warning("betfair_session_rejected")
+                self._invalidate(token)
+            raise
 
     async def _acquire(self) -> str:
+        waiting_since = time.monotonic()
         async with self._lock:
             trading = self._client.trading
             if trading.session_token is not None and trading.session_expired:
@@ -88,9 +97,14 @@ class BetfairSession:
                     logger.warning("betfair_keep_alive_failed", error=str(e))
                     trading.client_logout()
             if trading.session_token is None:
+                # Runs queued behind a login that just failed fail with it rather than each
+                # spending a full retry cycle in turn.
+                if self._login_failed_at is not None and self._login_failed_at >= waiting_since:
+                    raise BetfairLoginFailed("Betfair login failed while this run waited for it")
                 try:
                     await self._login()
                 except BetfairError as e:
+                    self._login_failed_at = time.monotonic()
                     raise BetfairLoginFailed(str(e)) from e
             token = trading.session_token
             if token is None:

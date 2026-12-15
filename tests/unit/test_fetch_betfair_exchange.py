@@ -174,13 +174,13 @@ class TestBetfairSharedLogin:
             patch("odds_lambda.scheduling.collection.self_schedule", new_callable=AsyncMock),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
             patch(f"{module}.resolve_cert_paths", return_value=("cert", "key")),
-            patch(f"{module}.require_rows_for_games", new_callable=AsyncMock),
+            patch(f"{module}.require_rows_for_games", new_callable=AsyncMock) as require_rows,
             patch(f"{module}.ingest_sport", new_callable=AsyncMock) as ingest,
             patch("odds_lambda.betfair.session.BetfairExchangeClient", return_value=client),
             patch("odds_lambda.betfair.session._sessions", weakref.WeakKeyDictionary()),
         ):
             ingest.side_effect = lambda cfg, **_: IngestionStats(sport=cfg.sport_key)
-            yield SimpleNamespace(client=client, ingest=ingest)
+            yield SimpleNamespace(client=client, ingest=ingest, require_rows=require_rows)
 
     async def test_two_leagues_runs_share_one_login(self, job: SimpleNamespace) -> None:
         await main(JobContext(sport="soccer_epl"))
@@ -196,3 +196,13 @@ class TestBetfairSharedLogin:
         with pytest.raises(BetfairLoginFailed):
             await main(JobContext(sport="soccer_epl"))
         job.ingest.assert_not_awaited()
+
+    async def test_an_ingestion_error_is_recorded_without_failing_the_run(
+        self, job: SimpleNamespace
+    ) -> None:
+        job.ingest.side_effect = RuntimeError("catalogue unreadable")
+
+        await main(JobContext(sport="soccer_epl"))
+
+        errors = job.require_rows.await_args.kwargs["errors_by_sport"]
+        assert errors == {"soccer_epl": ["catalogue unreadable"]}

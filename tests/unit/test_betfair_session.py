@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import weakref
 from typing import Any
 
 import pytest
@@ -137,6 +138,20 @@ class TestLoginAgain:
         assert tokens == ["token-1", "token-2"]
         assert client.logins == 2
 
+    async def test_a_second_rejection_is_raised_and_drops_the_rejected_token(
+        self, sleeps: _Sleeps
+    ) -> None:
+        client = FakeClient()
+        session = _session(client, sleeps)
+
+        async def fetch(c: BetfairExchangeClient) -> Any:
+            raise _rejected()
+
+        with pytest.raises(APIError):
+            await session.run(fetch)
+        assert client.logins == 2
+        assert client.trading.session_token is None
+
     async def test_a_failure_other_than_rejection_is_raised_without_logging_in_again(
         self, sleeps: _Sleeps
     ) -> None:
@@ -168,6 +183,25 @@ class TestLoginRetry:
         assert client.logins == 3
         assert sleeps.delays == [5.0, 10.0]
 
+    async def test_runs_queued_behind_a_failed_login_fail_with_it(self, sleeps: _Sleeps) -> None:
+        client = FakeClient(login_errors=[_timeout()] * 3)
+        session = _session(client, sleeps)
+
+        results = await asyncio.gather(
+            *(session.run(_token) for _ in range(3)), return_exceptions=True
+        )
+
+        assert all(isinstance(r, BetfairLoginFailed) for r in results)
+        assert client.logins == 3
+
+    async def test_a_run_after_a_failed_login_tries_again(self, sleeps: _Sleeps) -> None:
+        client = FakeClient(login_errors=[_timeout()] * 3)
+        session = _session(client, sleeps)
+        with pytest.raises(BetfairLoginFailed):
+            await session.run(_token)
+
+        assert await session.run(_token) == "token-4"
+
     async def test_a_refused_login_is_not_retried(self, sleeps: _Sleeps) -> None:
         client = FakeClient(
             login_errors=[LoginError({"loginStatus": "INVALID_USERNAME_OR_PASSWORD"})]
@@ -181,7 +215,10 @@ class TestLoginRetry:
 
 
 class TestSharedSession:
-    async def test_the_same_credentials_get_the_same_session(self) -> None:
+    async def test_the_same_credentials_get_the_same_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("odds_lambda.betfair.session._sessions", weakref.WeakKeyDictionary())
         kwargs: dict[str, Any] = {"username": "u", "password": "p", "app_key": "k"}
 
         assert shared_session(**kwargs) is shared_session(**kwargs)

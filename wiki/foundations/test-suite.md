@@ -16,6 +16,7 @@ sources:
   - .github/workflows/live-api.yml
 mentions:
   - odds_core.config.APIConfig.keys
+  - odds_lambda.betfair.session.BetfairSession.run
 status: stable
 ---
 
