@@ -1173,10 +1173,10 @@ async def get_scheduled_jobs(
     """
     try:
         from apscheduler import SchedulerRole
-        from odds_lambda.scheduling.backends.local import build_scheduler
+        from odds_lambda.scheduling.backends.local import build_scheduler, schedules_by_job
 
         async with build_scheduler(role=SchedulerRole.scheduler) as scheduler:
-            schedules = await scheduler.get_schedules()
+            schedules = schedules_by_job(await scheduler.get_schedules())
     except Exception as e:
         logger.warning("get_scheduled_jobs_failed", error=repr(e))
         return {
@@ -1186,11 +1186,11 @@ async def get_scheduled_jobs(
 
     jobs = [
         {
-            "job_name": s.id,
+            "job_name": job_name,
             "next_run_time": s.next_fire_time.isoformat() if s.next_fire_time else None,
             "status": "scheduled",
         }
-        for s in schedules
+        for job_name, s in sorted(schedules.items())
     ]
 
     if sport:

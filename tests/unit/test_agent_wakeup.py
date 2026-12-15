@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -38,8 +39,10 @@ def _patch_build_scheduler(*, schedules=None, error=None):
     )
 
 
-def _make_schedule(job_id: str, next_fire_time: datetime | None):
-    return SimpleNamespace(id=job_id, next_fire_time=next_fire_time)
+def _make_schedule(job_id: str, next_fire_time: datetime | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id=str(uuid.uuid4()), task_id=job_id, next_fire_time=next_fire_time, metadata={}
+    )
 
 
 class TestScheduleNextWakeup:

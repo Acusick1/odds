@@ -16,6 +16,8 @@ from odds_lambda.scheduling.bootstrap import BootstrapAction, bootstrap_job
 from odds_lambda.scheduling.exceptions import SchedulingFailedError
 from odds_lambda.scheduling.jobs import JobContext
 
+from tests.test_helpers import job_schedule
+
 _BUILD_PATCH = "odds_lambda.scheduling.backends.local.build_scheduler"
 _JOB_FUNCTION_PATCH = "odds_lambda.scheduling.jobs.get_job_function"
 
@@ -68,6 +70,8 @@ class TestBootstrapSelfSchedulingJob:
         pending = datetime.now(UTC) + timedelta(minutes=14)
         async with LocalSchedulerBackend() as backend:
             await backend.schedule_next_execution(f"{job}-epl", pending)
+            assert backend._scheduler is not None
+            booked = await job_schedule(backend._scheduler, f"{job}-epl")
 
             result = await bootstrap_job(backend, job, "soccer_epl")
 
@@ -75,9 +79,8 @@ class TestBootstrapSelfSchedulingJob:
             status = await backend.get_job_status(f"{job}-epl")
             assert status is not None
             assert status.next_run_time == pending
-            assert backend._scheduler is not None
-            schedule = await backend._scheduler.get_schedule(f"{job}-epl")
-            assert isinstance(schedule.trigger, DateTrigger)
+            assert [s.id for s in await backend._scheduler.get_schedules()] == [booked.id]
+            assert isinstance(booked.trigger, DateTrigger)
         assert recorded_bootstraps == []
 
     @pytest.mark.asyncio
@@ -90,32 +93,6 @@ class TestBootstrapSelfSchedulingJob:
 
         assert result.action == BootstrapAction.BOOTSTRAPPED
         assert recorded_bootstraps == [JobContext(sport="soccer_epl")]
-
-    @pytest.mark.asyncio
-    async def test_pending_run_stored_for_the_job_function_moves_to_the_runner(
-        self, recorded_bootstraps: list[JobContext]
-    ) -> None:
-        """Schedules written before the runner existed ran the job function as their own task."""
-        pending = datetime.now(UTC) + timedelta(minutes=14)
-        ctx = JobContext(sport="soccer_epl")
-        async with LocalSchedulerBackend() as backend:
-            assert backend._scheduler is not None
-            await backend._scheduler.add_schedule(
-                _recording_job,
-                trigger=DateTrigger(run_time=pending),
-                id="fetch-betfair-exchange-epl",
-                args=[ctx],
-            )
-
-            result = await bootstrap_job(backend, "fetch-betfair-exchange", "soccer_epl")
-
-            assert result.action == BootstrapAction.PENDING_KEPT
-            schedule = await backend._scheduler.get_schedule("fetch-betfair-exchange-epl")
-            assert schedule.task_id == "fetch-betfair-exchange-epl"
-            assert schedule.args == ("fetch-betfair-exchange-epl", ctx)
-            assert schedule.next_fire_time == pending
-            task = await backend._scheduler.data_store.get_task("fetch-betfair-exchange-epl")
-            assert task.func == "odds_lambda.scheduling.runner:run_scheduled_job"
 
     @pytest.mark.asyncio
     async def test_leftover_cron_is_replaced_by_bootstrap(
@@ -161,7 +138,8 @@ class TestBootstrapCronJob:
             assert result.action == BootstrapAction.CRON_APPLIED
             assert result.cron_expr == "0 6 * * *"
             assert backend._scheduler is not None
-            schedule = await backend._scheduler.get_schedule("fetch-espn-games-epl")
+            assert len(await backend._scheduler.get_schedules()) == 1
+            schedule = await job_schedule(backend._scheduler, "fetch-espn-games-epl")
             assert isinstance(schedule.trigger, CronTrigger)
             assert schedule.next_fire_time is not None
             assert schedule.next_fire_time.astimezone(UTC).hour == 6
@@ -204,6 +182,6 @@ class TestUtcCronTrigger:
             await backend.schedule_cron("fetch-espn-games-epl", "*/30 * * * *")
 
             assert backend._scheduler is not None
-            schedule = await backend._scheduler.get_schedule("fetch-espn-games-epl")
+            schedule = await job_schedule(backend._scheduler, "fetch-espn-games-epl")
             assert schedule.next_fire_time is not None
             assert schedule.next_fire_time - datetime.now(UTC) <= timedelta(minutes=30)

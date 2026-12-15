@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
+from apscheduler import AsyncScheduler, Schedule
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from odds_core.api_models import EventsResponse, OddsResponse
@@ -19,6 +20,7 @@ from odds_core.vocabulary import Source, TimeBasis
 from odds_lambda.fetch_tier import FetchTier
 from odds_lambda.mlb_stats_fetcher import MlbGameResult, MlbGameState
 from odds_lambda.price_rows import expand_envelope
+from odds_lambda.scheduling.backends.local import schedules_by_job
 from odds_lambda.storage.event_resolver import ListedGame, MatchWindow, resolve_event
 from odds_lambda.storage.game_pks import game_pks_of
 from odds_lambda.storage.shaped_snapshots import SnapshotShape, store_shaped_snapshot
@@ -762,6 +764,11 @@ def odds_api_game(
             for key, markets in books.items()
         ],
     }
+
+
+async def job_schedule(scheduler: AsyncScheduler, job_name: str) -> Schedule:
+    """The job's current schedule, as the local backend picks it from the job's bookings."""
+    return schedules_by_job(await scheduler.get_schedules())[job_name]
 
 
 async def create_scheduler_tables(session: AsyncSession) -> None:
