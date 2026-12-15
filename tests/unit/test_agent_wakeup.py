@@ -39,7 +39,7 @@ def _patch_build_scheduler(*, schedules=None, error=None):
     )
 
 
-def _make_schedule(job_id: str, next_fire_time: datetime | None):
+def _make_schedule(job_id: str, next_fire_time: datetime | None) -> SimpleNamespace:
     return SimpleNamespace(
         id=str(uuid.uuid4()), task_id=job_id, next_fire_time=next_fire_time, metadata={}
     )

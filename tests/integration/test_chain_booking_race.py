@@ -14,8 +14,9 @@ from apscheduler._structures import ScheduleResult
 from apscheduler.datastores.sqlalchemy import SQLAlchemyDataStore
 from apscheduler.eventbrokers.local import LocalEventBroker
 from apscheduler.triggers.date import DateTrigger
-from odds_lambda.scheduling.backends.local import BOOKED_AT, LocalSchedulerBackend
+from odds_lambda.scheduling.backends.local import LocalSchedulerBackend
 from odds_lambda.scheduling.jobs import JobContext
+from odds_lambda.scheduling.schedule_store import BOOKED_AT, booking_stamp
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 JOB = "fetch-oddsportal-epl"
@@ -110,7 +111,7 @@ class TestRebooking:
             await sched.add_schedule(
                 JOB,
                 trigger=DateTrigger(run_time=later_run),
-                metadata={BOOKED_AT: (now + timedelta(hours=1)).isoformat(timespec="microseconds")},
+                metadata={BOOKED_AT: booking_stamp(now + timedelta(hours=1))},
             )
 
         await backend.schedule_next_execution(JOB, now + timedelta(minutes=30))

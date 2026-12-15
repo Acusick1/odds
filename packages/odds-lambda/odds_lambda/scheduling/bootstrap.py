@@ -41,8 +41,8 @@ async def bootstrap_job(
 
     A cron job has its cron re-applied, so an edit to ``JobSpec.cron`` takes
     effect. A self-scheduling job keeps a pending one-off run, which it
-    computed itself, re-booked at the same time so it runs through the current
-    runner. Without one, any other stored schedule (such as a cron left from
+    computed itself, untouched: the scheduler is already running, so re-booking
+    it could fire the run twice. Without one, any other stored schedule (such as a cron left from
     before the job self-scheduled) is removed and the job's bootstrap function
     runs under the run timeout.
     """
@@ -58,7 +58,6 @@ async def bootstrap_job(
             )
         one_off_run = await backend.get_one_off_run(job_name)
         if one_off_run is not None:
-            await backend.schedule_next_execution(job_name, one_off_run)
             return BootstrapResult(job_name, BootstrapAction.PENDING_KEPT, one_off_run)
         if existing is not None:
             await backend.cancel_scheduled_execution(job_name)

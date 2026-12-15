@@ -16,8 +16,8 @@ from odds_lambda.health_readers import (
     SourceFreshness,
     dead_chains,
     heartbeat_late,
+    job_heartbeat_name,
     last_heartbeats,
-    schedule_heartbeat_name,
     source_freshness,
 )
 from odds_lambda.scheduling.jobs import (
@@ -232,7 +232,7 @@ async def load_status(session: AsyncSession, settings: Settings, now: datetime) 
         )
     }
     stored = {s.job_name for s in schedules}
-    names = {name: schedule_heartbeat_name(name) for name in stored | dead}
+    names = {name: job_heartbeat_name(name) for name in stored | dead}
     beats = await last_heartbeats(session, set(names.values()))
     expectations = settings.alerts.heartbeat_expectations
     jobs: list[JobChip] = []

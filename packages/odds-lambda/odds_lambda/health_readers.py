@@ -154,7 +154,7 @@ def heartbeat_late(last_beat: datetime, max_hours: float, now: datetime) -> bool
     return last_beat < now - timedelta(hours=max_hours)
 
 
-def schedule_heartbeat_name(job_name: str) -> str:
+def job_heartbeat_name(job_name: str) -> str:
     """The name a scheduled job records its heartbeat under.
 
     A job with declared heartbeats (``odds_core.job_specs.Heartbeat``) records the one of its

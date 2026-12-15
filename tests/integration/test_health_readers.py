@@ -12,13 +12,14 @@ from odds_core.models import AlertHistory, Event, EventStatus, OddsSnapshot
 from odds_core.vocabulary import Market, Source, TimeBasis
 from odds_lambda.health_readers import (
     Freshness,
+    job_heartbeat_name,
     last_heartbeats,
-    schedule_heartbeat_name,
     source_freshness,
 )
-from odds_lambda.scheduling.backends.local import BOOKED_AT
 from odds_lambda.scheduling.schedule_store import (
+    BOOKED_AT,
     StoredSchedule,
+    booking_stamp,
     read_outstanding_job_names,
     read_schedules,
 )
@@ -156,7 +157,7 @@ class TestHeartbeats:
         ],
     )
     def test_a_job_maps_to_the_heartbeat_it_records(self, job_name: str, heartbeat: str) -> None:
-        assert schedule_heartbeat_name(job_name) == heartbeat
+        assert job_heartbeat_name(job_name) == heartbeat
 
 
 class TestReadSchedules:
@@ -186,9 +187,7 @@ class TestReadSchedules:
                 {
                     "id": f"{task}:{schedule_id}",
                     "task": task,
-                    "metadata": json.dumps(
-                        {BOOKED_AT: booked_at.isoformat(timespec="microseconds")}
-                    ),
+                    "metadata": json.dumps({BOOKED_AT: booking_stamp(booked_at)}),
                     "next": next_run,
                 },
             )

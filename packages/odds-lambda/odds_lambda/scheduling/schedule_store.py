@@ -7,12 +7,19 @@ store's metadata, so a reader that must not write reads the tables instead.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from odds_lambda.scheduling.backends.local import BOOKED_AT
+BOOKED_AT = "booked_at"
+"""Schedule metadata key holding when the booking was made (``booking_stamp``)."""
+
+
+def booking_stamp(moment: datetime) -> str:
+    """``moment`` as stored under ``BOOKED_AT``: a fixed-width UTC ISO string, so stamps sort in
+    time order as strings, in Python and in SQL alike."""
+    return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 @dataclass(frozen=True, slots=True)

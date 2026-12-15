@@ -33,11 +33,9 @@ from odds_lambda.scheduling.exceptions import (
     JobNotFoundError,
     SchedulingFailedError,
 )
+from odds_lambda.scheduling.schedule_store import BOOKED_AT, booking_stamp
 
 logger = structlog.get_logger()
-
-BOOKED_AT = "booked_at"
-"""Schedule metadata key holding when the booking was made, as a microsecond UTC ISO string."""
 
 
 _shared_engine: AsyncEngine | None = None
@@ -84,6 +82,7 @@ def utc_cron_trigger(cron_expr: str, *, now: datetime) -> CronTrigger:
 
 
 def _booked_at(schedule: Schedule) -> str:
+    """The schedule's booking stamp; a schedule this backend did not book sorts first."""
     return str(schedule.metadata.get(BOOKED_AT, ""))
 
 
@@ -415,7 +414,7 @@ class LocalSchedulerBackend(SchedulerBackend):
         booking. Removing only earlier bookings means two concurrent bookings leave the later.
         """
         await self._configure_chain_task(scheduler, job_name)
-        booked_at = datetime.now(UTC).isoformat(timespec="microseconds")
+        booked_at = booking_stamp(datetime.now(UTC))
         schedule_id = await scheduler.add_schedule(
             job_name,
             trigger=trigger,
