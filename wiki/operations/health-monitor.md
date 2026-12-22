@@ -25,6 +25,11 @@ sources:
   - odds_lambda.collection_calendar.active_hours_between
   - odds_lambda.collection_calendar.latest_snapshot_time
   - odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats
+  - odds_lambda.health_monitor.HealthMonitor.check_disk_space
+  - odds_lambda.health_monitor.DiskIssue
+  - odds_core.disk.free_bytes
+  - odds_core.config.AlertConfig.disk_watch_paths
+  - odds_core.config.AlertConfig.disk_min_free_gb
   - odds_lambda.health_monitor.HealthMonitor.check_api_quota
   - odds_lambda.health_monitor.HealthMonitor.check_event_identity
   - odds_lambda.health_monitor.HealthMonitor.find_mlb_events_without_game_pk
@@ -77,6 +82,7 @@ status: stable
 2. `odds_lambda.health_monitor.HealthMonitor.check_api_quota`: for each Odds API key, `api_quota_remaining` of the latest `fetch_logs` row of the leagues that spend it (`odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key`; rows over 31 days old or without `api_quota_used` are ignored, so an off-season key raises nothing), as a fraction of the key's plan, `api_quota_used` plus `api_quota_remaining` of that row; below 0.1 alert `quota_critical:key<N>`, below 0.2 `quota_low:key<N>`, N the key's index ([keys](../collection/odds-api-client.md#retry-and-keys)). It is the only quota alert; it fires when the condition starts and reminds every `stale_reminder_minutes` ([odds-api-quota](../collection/odds-api-quota.md)).
 3. `odds_lambda.health_monitor.HealthMonitor.check_data_quality`: `error` plus `critical` `odds_core.models.DataQualityLog` rows in 24 h (each query capped at 1000) versus `data_quality_error_threshold` (10). The validator itself only emits `warning` and `error`, so `critical` never occurs ([odds-validator](../storage/odds-validator.md)).
 4. `odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats`: compares the newest `heartbeat:<job>` row per key in `odds_core.config.AlertConfig.heartbeat_expectations` (`odds_lambda.health_readers.last_heartbeats`) to its allowed hours (`odds_lambda.health_readers.heartbeat_late`). The default keys and allowed hours are in [Heartbeats](#heartbeats). A job with no history is not alerted (#384).
+4a. `odds_lambda.health_monitor.HealthMonitor.check_disk_space`: free space on each path in `odds_core.config.AlertConfig.disk_watch_paths` against `odds_core.config.AlertConfig.disk_min_free_gb` ([Disk-space check](#disk-space-check)).
 5. `odds_lambda.health_monitor.HealthMonitor.check_event_identity`: per league, events stored as twins, pairings of a football league in `odds_lambda.health_monitor.LEAGUE_SPORTS` (the EPL, La Liga, Serie A, Bundesliga and Ligue 1; not the Championship, whose play-off semi-finals repeat league pairings) stored twice in a season, and MLB events (by integer id) over 24 h old holding no `gamePk` (`mlb_stats_api` external id) and no `missing_mlb_game_pk` acknowledgement (`odds_lambda.health_monitor.HealthMonitor.find_mlb_events_without_game_pk`), each its own warning (`duplicate_events:<sport>`, `repeated_games:<sport>`, `missing_game_pk:baseball_mlb`). Nothing is merged; `odds events merge-twins --sport <sport> --apply` clears twins, and `odds events assign-game-pks --apply` the missing `gamePk`s ([Event merge](../storage/event-merge.md#detection)).
 6. `odds_lambda.health_monitor.HealthMonitor.check_schedule_chains`: dead self-scheduling chains, each its own critical `dead_schedule_chain:<job>` ([Schedule chain check](#schedule-chain-check)).
 7. `odds_lambda.health_monitor.HealthMonitor.check_unsettled_events`: per league in `odds_lambda.health_monitor.UNSETTLED_SPORTS` (the six football leagues, MLB and NBA), current-season events still SCHEDULED or LIVE more than 24 h after kick-off (`odds_lambda.storage.unsettled_events.find_unsettled_events`), one warning `unsettled_events:<sport>` naming them, repeated once a day. The season starts on 1 August for football and NBA and on 1 January for MLB (`odds_core.time.season_start`). POSTPONED and CANCELLED events are not pending, so a postponed MLB event waiting on its replay stays quiet, and neither are UNMATCHED ones, the MLB events with no game in MLB's schedule, which no results job can settle ([results jobs](../collection/results-jobs.md), [no game in the schedule](../storage/event-resolver.md#no-game-in-the-schedule)).
@@ -94,6 +100,12 @@ Every check above runs on the production host, so none of them can report that t
 - A failed ping (error status, timeout, no connection) is logged as `dead_mans_switch_ping_failed` or `dead_mans_switch_ping_error` and never fails the job; the missed ping is what the monitor alerts on.
 
 The monitor is a [healthchecks.io](https://healthchecks.io/docs/) check (the free tier allows 20) with a period of 1 h and a grace time of 1 h, so a stopped scheduler or host alerts within about 2 h of its last ping. Its ping URL goes in the production host's `.env` ([add a setting](../foundations/howto-add-setting.md)); the check's period, grace and notification channels live in the healthchecks.io account, not in the repo.
+
+## Disk-space check
+
+`odds_lambda.health_monitor.HealthMonitor.check_disk_space` reads `odds_core.disk.free_bytes` for each path in `DISK_WATCH_PATHS` (comma-separated) and sends a critical `low_disk:<path>` when it is below `DISK_MIN_FREE_GB` (30), naming the path, its free space and the threshold. A path that does not exist is an issue and a critical `disk_path_missing:<path>`, so a wrong setting does not switch the check off silently. An empty list skips the check. Alerts repeat every `stale_reminder_minutes` like the other warnings ([alerts](alerts.md#alert-history)).
+
+The production host is WSL2, whose ext4 disk is a file on the Windows drive, which fills before Linux reports the disk full, so its `.env` sets `DISK_WATCH_PATHS=/,/mnt/c`. The [backup job](../foundations/database-backup-job.md#flow) measures the same paths before a dump.
 
 ## Schedule chain check
 

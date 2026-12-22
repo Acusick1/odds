@@ -15,9 +15,11 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import NamedTuple, Protocol
 
 import structlog
+from odds_core import disk
 from odds_core.alerts import job_outage_alerted_at, send_recorded_alert
 from odds_core.bet_models import Bet
 from odds_core.candidate_registry_models import CandidateRegistryCheck
@@ -207,6 +209,28 @@ class HealthStatus(BaseModel):
     metrics: HealthMetrics
     alerts_sent: list[str]
     issues_detected: list[str]
+
+
+@dataclass(frozen=True)
+class DiskIssue:
+    """A watched path that is missing (``free`` is ``None``) or short of free space."""
+
+    path: Path
+    free: int | None
+    threshold: int
+
+    @property
+    def alert_type(self) -> str:
+        kind = "disk_path_missing" if self.free is None else "low_disk"
+        return f"{kind}:{self.path}"
+
+    def describe(self) -> str:
+        if self.free is None:
+            return f"Watched disk path {self.path} does not exist"
+        return (
+            f"Low disk space: {self.path} has {self.free / disk.GB:.1f} GB free, "
+            f"below the {self.threshold / disk.GB:.1f} GB threshold"
+        )
 
 
 class HealthMonitor:
@@ -762,6 +786,20 @@ class HealthMonitor:
 
         return issues
 
+    def check_disk_space(self) -> list[DiskIssue]:
+        """Watched paths that are missing or have less than ``disk_min_free_gb`` free."""
+        alerts = self.settings.alerts
+        threshold = int(alerts.disk_min_free_gb * disk.GB)
+        issues: list[DiskIssue] = []
+        for path in alerts.disk_watch_path_list:
+            if not path.exists():
+                issues.append(DiskIssue(path=path, free=None, threshold=threshold))
+                continue
+            free = disk.free_bytes(path)
+            if free < threshold:
+                issues.append(DiskIssue(path=path, free=free, threshold=threshold))
+        return issues
+
     async def check_schedule_chains(self, now: datetime | None = None) -> list[DeadChain]:
         """Bootstrapped self-scheduling jobs whose chain has ended or stalled."""
         if self.schedules is None:
@@ -815,7 +853,7 @@ class HealthMonitor:
            and football events with no live Betfair close
         2. API quota levels
         3. Data quality issues
-        4. Job heartbeats (missing completions)
+        4. Job heartbeats (missing completions), and free space on the watched paths
         5. Event identity: twins, repeated games, MLB events without a gamePk
         6. Self-scheduling chains with no run booked or an overdue run
         7. League events unsettled long after kick-off
@@ -921,6 +959,17 @@ class HealthMonitor:
             # Check 4: Job heartbeats
             heartbeat_issues = await self.check_job_heartbeats()
             issues_detected.extend(heartbeat_issues)
+
+            # Check 4b: Free disk space on the watched paths
+            for shortage in self.check_disk_space():
+                issue = shortage.describe()
+                issues_detected.append(issue)
+                if await self._send_alert(
+                    alert_type=shortage.alert_type,
+                    severity="critical",
+                    message=f"🚨 {issue}",
+                ):
+                    alerts_sent.append(shortage.alert_type)
 
             # Check 5: One event per match
             issues_detected.extend(await self.check_event_identity(moment))

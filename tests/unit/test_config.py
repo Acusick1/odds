@@ -494,6 +494,14 @@ ENV_VAR_MAPPING: list[EnvCase] = [
     EnvCase("BACKUP_DIR", "backup.dir", "/srv/dumps", Path("/srv/dumps")),
     EnvCase("BACKUP_KEEP_DAILY", "backup.keep_daily", "3", 3),
     EnvCase("BACKUP_KEEP_WEEKLY", "backup.keep_weekly", "2", 2),
+    EnvCase("BACKUP_KEEP_LOCAL_NIGHTLY", "backup.keep_local_nightly", "3", 3),
+    EnvCase("BACKUP_LOCAL_LABELLED_DAYS", "backup.local_labelled_days", "5", 5),
+    EnvCase("BACKUP_REMOTE_LABELLED_DAYS", "backup.remote_labelled_days", "60", 60),
+    EnvCase("BACKUP_LABELLED_PREFIX", "backup.labelled_prefix", "labelled/", "labelled/"),
+    EnvCase("BACKUP_FREE_SPACE_FACTOR", "backup.free_space_factor", "3", 3.0),
+    EnvCase("BACKUP_FREE_SPACE_FLOOR_GB", "backup.free_space_floor_gb", "8", 8.0),
+    EnvCase("DISK_WATCH_PATHS", "alerts.disk_watch_paths", "/,/mnt/c", "/,/mnt/c"),
+    EnvCase("DISK_MIN_FREE_GB", "alerts.disk_min_free_gb", "40", 40.0),
     EnvCase("AGENT_MODEL", "agent.model", "claude-opus-4-1", "claude-opus-4-1"),
 ]
 

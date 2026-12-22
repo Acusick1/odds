@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from odds_core import disk
 from odds_core.config import AlertConfig, APIConfig, SchedulerConfig, Settings
 from odds_core.vocabulary import Market
 from odds_lambda.health_monitor import (
@@ -515,3 +516,109 @@ class TestQuotaAlerts:
             if call.kwargs["alert_type"].startswith("quota_")
         ]
         assert quota_alerts == ["quota_critical:key0"]
+
+
+class TestDiskSpace:
+    """The hourly check of free space on the watched paths."""
+
+    @staticmethod
+    def _monitor(mock_session, paths: str, min_gb: float = 30.0) -> HealthMonitor:
+        settings = Settings(
+            alerts=AlertConfig(alert_enabled=True, disk_watch_paths=paths, disk_min_free_gb=min_gb),
+            api=APIConfig(key="test-key"),
+        )
+        return HealthMonitor(mock_session, settings)
+
+    @staticmethod
+    async def _run(
+        monitor: HealthMonitor, free_gb: dict[str, float]
+    ) -> tuple[HealthStatus, AsyncMock]:
+        def free(path) -> int:
+            return int(free_gb[str(path)] * disk.GB)
+
+        send = AsyncMock(return_value=True)
+        with (
+            patch("odds_lambda.health_monitor.disk.free_bytes", free),
+            patch.object(
+                monitor,
+                "collect_metrics",
+                return_value=HealthMetrics(
+                    hours_since_last_fetch=0.5,
+                    api_quota_by_key={},
+                    data_quality_errors_24h=0,
+                    events_scheduled=0,
+                    events_live=0,
+                    events_final=0,
+                ),
+            ),
+            patch.object(monitor, "check_stale_sources", return_value=[]),
+            patch.object(monitor, "check_missing_betfair_closes", return_value=[]),
+            patch.object(monitor, "check_api_quota", return_value=[]),
+            patch.object(monitor, "check_data_quality", return_value=(True, 0)),
+            patch.object(monitor, "check_job_heartbeats", return_value=[]),
+            patch.object(monitor, "check_event_identity", return_value=[]),
+            patch.object(monitor, "check_unsettled_events", return_value=[]),
+            patch.object(monitor, "check_schedule_chains", return_value=[]),
+            patch.object(monitor, "check_candidate_registry", return_value=[]),
+            patch.object(monitor, "check_persistent_unmatched_outcomes", return_value=[]),
+            patch.object(monitor, "purge_old_heartbeats"),
+            patch.object(monitor, "purge_old_job_runs"),
+            patch.object(monitor, "_send_alert", send),
+        ):
+            return await monitor.check_system_health(), send
+
+    @pytest.mark.asyncio
+    async def test_alerts_with_path_free_space_and_threshold(self, mock_session, tmp_path):
+        monitor = self._monitor(mock_session, str(tmp_path))
+
+        status, send = await self._run(monitor, {str(tmp_path): 12.5})
+
+        assert status.overall_healthy is False
+        message = send.call_args.kwargs["message"]
+        assert str(tmp_path) in message and "12.5 GB" in message and "30.0 GB" in message
+        assert send.call_args.kwargs["severity"] == "critical"
+        assert status.alerts_sent == [f"low_disk:{tmp_path}"]
+
+    @pytest.mark.asyncio
+    async def test_no_alert_above_the_threshold(self, mock_session, tmp_path):
+        monitor = self._monitor(mock_session, str(tmp_path))
+
+        status, send = await self._run(monitor, {str(tmp_path): 100})
+
+        assert status.overall_healthy is True
+        send.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_no_paths_configured_checks_nothing(self, mock_session):
+        monitor = self._monitor(mock_session, "")
+
+        status, send = await self._run(monitor, {})
+
+        assert status.overall_healthy is True
+        send.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_missing_path_is_an_issue(self, mock_session, tmp_path):
+        missing = tmp_path / "gone"
+        monitor = self._monitor(mock_session, str(missing))
+
+        status, send = await self._run(monitor, {})
+
+        assert status.overall_healthy is False
+        assert f"{missing} does not exist" in status.issues_detected[0]
+
+    @pytest.mark.asyncio
+    async def test_throttled_like_other_alerts(self, mock_session, tmp_path):
+        monitor = self._monitor(mock_session, str(tmp_path))
+        sent: list[dict] = []
+
+        async def fake_send(*args, **kwargs):
+            sent.append(kwargs)
+            return False
+
+        with patch("odds_lambda.health_monitor.send_recorded_alert", fake_send):
+            with patch("odds_lambda.health_monitor.disk.free_bytes", lambda p: 1):
+                issues = monitor.check_disk_space()
+                await monitor._send_alert("low_disk", "critical", issues[0].describe())
+
+        assert sent[0]["every"] == timedelta(minutes=360)

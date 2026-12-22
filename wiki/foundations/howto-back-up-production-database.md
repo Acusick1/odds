@@ -31,7 +31,8 @@ Once, on the production host. Until these steps are done the nightly job does no
 1. **Run the script on the production host before the write.** From the repo root: `./scripts/backup-prod-db.sh <label>`, with a label naming what is about to write, such as `pre-712` for a PR's data fix.
    - It runs `pg_dump -Fc` inside the compose `postgres` service and writes `odds-<label>-<UTC timestamp>.dump` to `$ODDS_BACKUP_DIR`, default `~/backups` (`scripts/backup-prod-db.sh`).
    - It reads the archive back with `pg_restore --list` before giving it its final name, so a listed `.dump` is readable; a failed run leaves no file and exits non-zero.
-   - It takes about 30 s and the dump is about 100 MB at the time of writing. The nightly job prunes only its own `nightly` dumps, so delete labelled dumps by hand.
+   - It refuses to dump, exiting non-zero before writing anything, when the backup directory or a path in `DISK_WATCH_PATHS` has less free space than twice the newest dump (at least 5 GB) ([free-space check](database-backup-job.md#flow)).
+   - The nightly job copies labelled dumps to the remote's `manual/` prefix at its next run, deletes them from the host after 7 days, and from the remote after 90 ([retention](database-backup-job.md#retention)). Until then the host copy is the one to restore from.
 2. **Check the printed path,** then make the write.
 
 `deploy.sh` runs the script with the label `pre-deploy-<short sha of the HEAD it pulled>` after stopping the scheduler and the web UI and before `alembic upgrade head`, so the dump is the exact state the migration starts from. A failed dump aborts the deploy before the migration, with the scheduler and the web UI stopped. A deploy with no pending migration takes no dump, though it still applies the `odds_web` role's grants (privileges and the role's statistics functions, no rows), and neither does recreating the Postgres container, which keeps its data volume.
@@ -44,8 +45,8 @@ Once, on the production host. Until these steps are done the nightly job does no
 
 When the host's dumps are lost, fetch one first, on the production host or a replacement with the repo and rclone set up as in [Set up the off-host copy](#set-up-the-off-host-copy):
 
-1. **List the dumps.** `rclone lsf <remote>:<bucket>`; the newest `odds-nightly-*.dump` is last night's.
-2. **Copy one down.** `rclone copyto <remote>:<bucket>/<file>.dump ~/backups/<file>.dump`.
+1. **List the dumps.** `rclone lsf <remote>:<bucket>`; the newest `odds-nightly-*.dump` is last night's. Labelled dumps (`pre-deploy-*`, `pre-<issue>`) are under `manual/`: `rclone lsf <remote>:<bucket>/manual`.
+2. **Copy one down.** `rclone copyto <remote>:<bucket>/<file>.dump ~/backups/<file>.dump`, or `<remote>:<bucket>/manual/<file>.dump` for a labelled one the host has already deleted.
 3. **Check it,** with `./scripts/restore-check.sh ~/backups/<file>.dump` ([Check a dump restores](#check-a-dump-restores)), then restore it as below. On a new host, start the database (`docker compose up -d postgres`) and restore into the empty `odds` database.
 
 ## Restore

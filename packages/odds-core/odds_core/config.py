@@ -289,6 +289,21 @@ class AlertConfig(ConfigSection):
         description="Days to retain heartbeat rows in AlertHistory before purging",
     )
 
+    # Disk space monitoring
+    disk_watch_paths: str = Field(
+        default="",
+        description="Comma-separated paths whose free space the health check and the backup job watch; empty skips the check",
+    )
+    disk_min_free_gb: float = Field(
+        default=30.0,
+        gt=0,
+        description="Free space in GB below which a watched path raises a critical alert",
+    )
+
+    @property
+    def disk_watch_path_list(self) -> list[Path]:
+        return [Path(p.strip()) for p in self.disk_watch_paths.split(",") if p.strip()]
+
 
 class PolymarketConfig(ConfigSection):
     """Polymarket prediction market configuration."""
@@ -378,9 +393,33 @@ class BackupConfig(ConfigSection):
         validation_alias="ODDS_BACKUP_DIR",
         description="Local directory scripts/backup-prod-db.sh writes dumps to",
     )
-    keep_daily: int = Field(default=14, ge=1, description="Days whose newest nightly dump is kept")
+    keep_daily: int = Field(
+        default=14, ge=1, description="Days whose newest nightly dump is kept on the remote"
+    )
     keep_weekly: int = Field(
-        default=8, ge=0, description="ISO weeks whose newest nightly dump is kept"
+        default=8, ge=0, description="ISO weeks whose newest nightly dump is kept on the remote"
+    )
+    keep_local_nightly: int = Field(
+        default=2, ge=1, description="Newest nightly dumps kept on the host, once on the remote"
+    )
+    local_labelled_days: int = Field(
+        default=7,
+        ge=0,
+        description="Days a labelled dump stays on the host before it is deleted, once on the remote",
+    )
+    remote_labelled_days: int = Field(
+        default=90, ge=1, description="Days a labelled dump is kept on the remote"
+    )
+    labelled_prefix: str = Field(
+        default="manual/", description="Remote prefix labelled dumps are copied under"
+    )
+    free_space_factor: float = Field(
+        default=2.0,
+        gt=0,
+        description="Multiple of the newest existing dump's size that must be free before a dump",
+    )
+    free_space_floor_gb: float = Field(
+        default=5.0, gt=0, description="Free space in GB required when no dump exists yet"
     )
 
     @field_validator("dir", mode="after")
