@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from odds_core import disk
 from odds_core.config import AlertConfig, BackupConfig
 from odds_lambda.health_monitor import HealthMonitor
 from odds_lambda.jobs import backup_database
@@ -32,8 +33,10 @@ echo "$target"
 FAKE_RCLONE = """#!/usr/bin/env bash
 set -euo pipefail
 case "$1" in
-    copyto) [[ -z "${FAKE_RCLONE_FAIL:-}" ]] || { echo "upload refused" >&2; exit 1; }; cp "$2" "$3" ;;
-    lsf) ls -p "$3" | grep -v /$ || true ;;
+    copyto)
+        [[ -z "${FAKE_RCLONE_FAIL:-}" && ! "$2" =~ ${FAKE_RCLONE_FAIL_MATCH:-^$} ]] || { echo "upload refused" >&2; exit 1; }
+        mkdir -p "$(dirname "$3")"; cp "$2" "$3" ;;
+    lsf) [[ -d "$3" ]] || { echo "directory not found" >&2; exit 3; }; ls -p "$3" | grep -v /$ || true ;;
     deletefile) rm "$2" ;;
     *) exit 2 ;;
 esac
@@ -130,9 +133,16 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         project_root=root,
         backup=BackupConfig(remote=str(remote), dir=local),
         scheduler=SimpleNamespace(dry_run=False),
+        alerts=AlertConfig(),
     )
     monkeypatch.setattr(backup_database, "get_settings", lambda: settings)
+    monkeypatch.setattr(backup_database, "_now", lambda: START)
+    monkeypatch.setattr(disk, "free_bytes", lambda path: 500 * disk.GB)
     return SimpleNamespace(local=local, remote=remote, settings=settings)
+
+
+def _labelled(taken_at: datetime, label: str = "pre-deploy-abc1234") -> str:
+    return f"odds-{label}-{taken_at:%Y%m%dT%H%MZ}.dump"
 
 
 def _files(path: Path) -> set[str]:
@@ -156,23 +166,142 @@ class TestBackupJob:
         ]
         alerts.failure.assert_not_called()
 
-    async def test_prunes_old_nightly_dumps_but_not_labelled_ones(
+    async def test_remote_and_local_nightly_retention_apply_independently(
         self, host: SimpleNamespace, alerts: SimpleNamespace
     ) -> None:
         old = [_nightly(START - timedelta(days=n)).name for n in range(1, 20)]
-        hand = "odds-pre-deploy-abc1234-20260101T0000Z.dump"
         for directory in (host.local, host.remote):
-            for name in [*old, hand]:
+            for name in old:
                 (directory / name).write_text("old")
         host.settings.backup = BackupConfig(
-            remote=str(host.remote), dir=host.local, keep_daily=3, keep_weekly=0
+            remote=str(host.remote),
+            dir=host.local,
+            keep_daily=3,
+            keep_weekly=0,
+            keep_local_nightly=2,
         )
 
         await backup_database.main(JobContext())
 
-        expected = {_nightly(START).name, *old[:2], hand}
-        assert _files(host.local) == expected
-        assert _files(host.remote) == expected
+        assert _files(host.remote) == {_nightly(START).name, *old[:2]}
+        assert _files(host.local) == {_nightly(START).name, old[0]}
+
+    async def test_keeps_a_local_nightly_dump_the_remote_lacks(
+        self, host: SimpleNamespace, alerts: SimpleNamespace
+    ) -> None:
+        stranded = _nightly(START - timedelta(days=5)).name
+        (host.local / stranded).write_text("old")
+
+        await backup_database.main(JobContext())
+
+        assert stranded in _files(host.local)
+
+    async def test_uploads_labelled_dumps_once_under_the_prefix(
+        self, host: SimpleNamespace, alerts: SimpleNamespace
+    ) -> None:
+        fresh = _labelled(START - timedelta(days=1))
+        (host.local / fresh).write_text("x")
+
+        await backup_database.main(JobContext())
+        assert _files(host.remote / "manual") == {fresh}
+        (host.remote / "manual" / fresh).write_text("marker")
+        await backup_database.main(JobContext())
+
+        assert (host.remote / "manual" / fresh).read_text() == "marker"
+        assert fresh in _files(host.local)
+
+    async def test_deletes_a_labelled_dump_locally_only_when_old_and_on_the_remote(
+        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        old = _labelled(START - timedelta(days=8), "pre-712")
+        fresh = _labelled(START - timedelta(days=6), "pre-713")
+        for name in (old, fresh):
+            (host.local / name).write_text("x")
+        monkeypatch.setenv("FAKE_RCLONE_FAIL_MATCH", old)
+
+        with pytest.raises(RuntimeError, match="upload refused"):
+            await backup_database.main(JobContext())
+        assert old in _files(host.local)
+
+        monkeypatch.delenv("FAKE_RCLONE_FAIL_MATCH")
+        await backup_database.main(JobContext())
+
+        assert _files(host.local) == {_nightly(START).name, fresh}
+        assert _files(host.remote / "manual") == {old, fresh}
+
+    async def test_deletes_remote_labelled_dumps_past_their_age(
+        self, host: SimpleNamespace, alerts: SimpleNamespace
+    ) -> None:
+        stale = _labelled(START - timedelta(days=91))
+        kept = _labelled(START - timedelta(days=89))
+        (host.remote / "manual").mkdir()
+        for name in (stale, kept):
+            (host.remote / "manual" / name).write_text("x")
+
+        await backup_database.main(JobContext())
+
+        assert _files(host.remote / "manual") == {kept}
+
+    async def test_leaves_files_that_are_not_dumps(
+        self, host: SimpleNamespace, alerts: SimpleNamespace
+    ) -> None:
+        others = {
+            "odds-20260101T0000Z-pre-5.dump",
+            "backup.log",
+            ".env.bak",
+            f"{_nightly(START - timedelta(days=30)).name}.partial",
+            f"{_labelled(START - timedelta(days=30))}.partial",
+        }
+        for name in others:
+            (host.local / name).write_text("x")
+
+        await backup_database.main(JobContext())
+
+        assert others <= _files(host.local)
+        assert _files(host.remote) == {_nightly(START).name}
+
+    async def test_failed_labelled_upload_keeps_the_file_and_alerts(
+        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        old = _labelled(START - timedelta(days=30))
+        (host.local / old).write_text("x")
+        monkeypatch.setenv("FAKE_RCLONE_FAIL_MATCH", "pre-deploy")
+
+        with pytest.raises(RuntimeError, match="upload refused"):
+            await backup_database.main(JobContext())
+
+        assert old in _files(host.local)
+        alerts.failure.assert_awaited_once()
+        alerts.record.assert_not_called()
+
+    async def test_low_free_space_aborts_before_the_dump(
+        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (host.local / _nightly(START - timedelta(days=1)).name).write_bytes(b"x" * 1000)
+        host.settings.backup = BackupConfig(
+            remote=str(host.remote), dir=host.local, free_space_floor_gb=5
+        )
+        monkeypatch.setattr(disk, "free_bytes", lambda path: 1 * disk.GB)
+
+        with pytest.raises(RuntimeError, match=r"1\.0 GB free, 5\.0 GB needed"):
+            await backup_database.main(JobContext())
+
+        assert _files(host.local) == {_nightly(START - timedelta(days=1)).name}
+        alerts.failure.assert_awaited_once()
+        alerts.record.assert_not_called()
+
+    async def test_a_low_watched_path_aborts_the_dump(
+        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        host.settings.alerts = AlertConfig(disk_watch_paths="/mnt/c")
+        monkeypatch.setattr(
+            disk, "free_bytes", lambda path: 1 * disk.GB if str(path) == "/mnt/c" else 500 * disk.GB
+        )
+
+        with pytest.raises(RuntimeError, match="/mnt/c has 1.0 GB free"):
+            await backup_database.main(JobContext())
+
+        assert _files(host.local) == set()
 
     async def test_failed_upload_alerts_and_writes_no_heartbeat(
         self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -249,6 +378,38 @@ class TestBackupJob:
 
         assert _files(host.local) == set()
         alerts.record.assert_not_called()
+
+
+class TestBackupScriptFreeSpace:
+    def test_refuses_to_dump_when_a_watched_path_is_short_of_space(self, tmp_path: Path) -> None:
+        import os
+        import shutil
+        import subprocess
+
+        repo = Path(__file__).resolve().parents[2]
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        _executable(bin_dir / "docker", "#!/usr/bin/env bash\necho dumped\n")
+        backups = tmp_path / "backups"
+        free_kb = shutil.disk_usage(tmp_path).free // 1024
+        env = {
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "ODDS_BACKUP_DIR": str(backups),
+            "DISK_WATCH_PATHS": str(tmp_path),
+            "BACKUP_FREE_SPACE_FLOOR_GB": str(free_kb // 1048576 + 100),
+        }
+
+        result = subprocess.run(
+            [str(repo / "scripts" / "backup-prod-db.sh"), "pre-1"],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+
+        assert result.returncode != 0
+        assert "not enough free space" in result.stderr
+        assert list(backups.glob("*.dump*")) == []
 
 
 class TestRemotePath:

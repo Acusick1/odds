@@ -14,7 +14,7 @@ Repo-wide material that every other area assumes: what the system is and which l
 - [Configuration (Settings)](configuration.md) — The Settings sections and env names, the JSON list fields, what is read at import, and the variables read with os.getenv outside Settings.
 - [Databases and environments](databases-and-environments.md) — The session factory and engine (NullPool in Lambda, pool sizes), the test, local, dev and production databases and the Neon archive, which variable points where, and the --db override.
 - [Glossary](glossary.md) — The definition of each domain term, the words to avoid for it, and the page that describes the machinery behind it.
-- [Nightly database backup job](database-backup-job.md) — What the backup-database job does each night, its settings, which dumps its retention keeps and prunes, and how a failed or missing backup is reported.
+- [Nightly database backup job](database-backup-job.md) — What the backup-database job does each night, its settings, how it checks free space, which nightly and labelled dumps its retention keeps on the host and the remote, and how a failed or missing backup is reported.
 - [Odds arithmetic helpers](odds-math.md) — The odds_core.odds_math functions, their edge cases, their consumers, and the two envelope price encodings.
 - [Test suite](test-suite.md) — The test directories, pytest configuration, fixtures (py-pglite), markers, and which suites CI and the deploy workflows run.
 - [The odds CLI](odds-cli.md) — The Typer app, its command groups and owning pages, shared flags (--sport defaults per command, --db).
