@@ -124,6 +124,31 @@ sources:
   - backfills/odds-api-super-lig-2021-23-10min.yaml
   - backfills/odds-api-super-lig-2022-23.yaml
   - backfills/odds-api-super-lig-close-sample-2021-23.yaml
+  - backfills/odds-api-bundesliga-2-2026-27-topup.yaml
+  - backfills/odds-api-bundesliga-2026-27-topup.yaml
+  - backfills/odds-api-bundesliga-2026-27.yaml
+  - backfills/odds-api-championship-2026-27-topup.yaml
+  - backfills/odds-api-championship-2026-27.yaml
+  - backfills/odds-api-epl-2026-27-topup.yaml
+  - backfills/odds-api-epl-2026-27.yaml
+  - backfills/odds-api-eredivisie-2026-27-topup.yaml
+  - backfills/odds-api-greek-super-league-2026-27-topup.yaml
+  - backfills/odds-api-la-liga-2026-27-topup.yaml
+  - backfills/odds-api-la-liga-2026-27.yaml
+  - backfills/odds-api-league-one-2026-27-topup.yaml
+  - backfills/odds-api-league-two-2026-27-topup.yaml
+  - backfills/odds-api-ligue-1-2026-27-topup.yaml
+  - backfills/odds-api-ligue-1-2026-27.yaml
+  - backfills/odds-api-ligue-2-2026-27-topup.yaml
+  - backfills/odds-api-nba-2026-27-topup.yaml
+  - backfills/odds-api-nba-2026-27.yaml
+  - backfills/odds-api-primeira-liga-2026-27-topup.yaml
+  - backfills/odds-api-scottish-premiership-2026-27-topup.yaml
+  - backfills/odds-api-segunda-2026-27-topup.yaml
+  - backfills/odds-api-serie-a-2026-27-topup.yaml
+  - backfills/odds-api-serie-a-2026-27.yaml
+  - backfills/odds-api-serie-b-2026-27-topup.yaml
+  - backfills/odds-api-super-lig-2026-27-topup.yaml
   - odds_analytics.backfill_executor.BackfillExecutor
   - odds_analytics.backfill_executor.BackfillExecutor.execute
   - odds_analytics.backfill_executor.BackfillExecutor.probe
@@ -161,8 +186,10 @@ A manifest in `backfills/` fixes what a historical purchase requests, validated 
 - `odds-api-nba-2024-26.yaml`: NBA 2024-25 and 2025-26, each window starting at opening night so preseason is excluded. `odds-api-nba-2022-23.yaml` and `odds-api-nba-2023-24.yaml` add the two earlier seasons.
 - `odds-api-mlb-2024-26.yaml`: MLB 2024, 2025 and 2026 as calendar years. `odds-api-mlb-2023.yaml` adds 2023.
 - `odds-api-<league>-2024-26-5min.yaml` for the EPL (`odds-api-epl-2022-26-5min.yaml`), La Liga, Serie A, the Bundesliga, Ligue 1, the Championship, NBA and MLB: a top-up of the league's 2024-26 manifest that tightens the first band's max age from 10 to 5 minutes, the provider's snapshot interval ([#859](https://github.com/Acusick1/odds/issues/859)). Calls the 10-minute run stored are skipped.
+- `odds-api-<league>-2026-27.yaml` for the EPL, La Liga, Serie A, the Bundesliga, Ligue 1 and the Championship, and `odds-api-nba-2026-27.yaml`: 2026-27 to 2026-12-01 (item 6 of [extra purchases](../../backfills/extra-purchases-2026-11.md)).
+- `odds-api-<league>-2026-27-topup.yaml` for those six leagues and NBA, from 2026-11-30, and for eleven of the backfill-only leagues, from 2026-12-04: 2026-27 to 2026-12-10 ([#1011](https://github.com/Acusick1/odds/issues/1011)). The Belgian Pro League had no FINAL game in its window and has none.
 
-Manifests not bought are in `backfills/proposed/`, costed with a recommendation each in [extra purchases](../../backfills/extra-purchases-2026-11.md).
+`backfills/promoted-club-events-2026-27.txt` lists the 29 promoted-club games re-bought with `--events-file` ([#1006](https://github.com/Acusick1/odds/issues/1006)). The options costed but not bought, with a recommendation each, are in [extra purchases](../../backfills/extra-purchases-2026-11.md).
 
 The planner prices every stored FINAL event in a window, so the MLB manifest's cost includes the 2026 All-Star Game. `odds backfill plan --manifest M --cost` prints each manifest's cost ([cost and execute a manifest](howto-backfill-odds-api-history.md#cost-and-execute-a-manifest)).
 
@@ -173,7 +200,7 @@ Each manifest holds:
 - **Snapshot grid:** steps by date, each a snapshot interval from its start until the next step's start. A step's start carries the provider's phase to the second, so the grid's times are the snapshots' own. A grid time less than 60 s (`odds_analytics.backfill_plan.TIMESTAMP_TOLERANCE`) before the next step's start is not a snapshot time, since the provider's snapshot for it is that step's first: at the provider's switch to 5-minute snapshots, 10-minute 08:15:00Z became 5-minute 08:15:38Z ([vendor facts](odds-api-facts.md#snapshots)). Most manifests have 5-minute snapshots from `2022-09-01T00:00:38Z`, since the probes found each 5-minute snapshot 37 to 42 s past its 5-minute mark, varying by date ([#729](https://github.com/Acusick1/odds/issues/729)). That start is earlier than the provider's switch, at 2022-09-18T08:15:38Z, but on its phase. A grid reaching back to the 10-minute snapshots, at 5, 15, 25 minutes past the hour and so on with no seconds, has two steps: `{start: 2020-06-06T10:05:00Z, step_minutes: 10}` and `{start: 2022-09-18T08:15:38Z, step_minutes: 5}`. The football `-10min` and `-2022-23` manifests (Greek 2022-23 included), the close samples of 2021-23, `odds-api-nba-2020-22.yaml`, `odds-api-mlb-2021-22.yaml` and `odds-api-mlb-2022-late.yaml` use it.
 - **Probe:** the snapshot times to request before the full run and what each must return: events at least `min_game_lead_hours` ahead, the `required_bookmakers` on each market, and an `x-requests-last` of the manifest's `odds_analytics.backfill_plan.Manifest.units_per_call`. Validation rejects a lead shorter than the earliest band's farthest lead plus its max age, required markets the manifest does not request, required books its named books leave out (a region's books are known only from a response), and a snapshot outside every season or off the grid. `odds backfill probe` makes these calls and checks each response against the manifest ([probe](#probing-a-manifest)).
 
-The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in the football 2022-24, backfill-only, `-2022-23` 5-minute top-up and totals manifests and MLB 2022-late; the football `-10min` manifests, NBA 2021-22 to 2023-24 and MLB 2021 to 2023 keep 10), 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the game horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
+The history manifests' bands are a 10-minute max age to KO−2h (5 minutes in the football 2022-24, football and NBA 2026-27, backfill-only, `-2022-23` 5-minute top-up and totals manifests and MLB 2022-late; the football `-10min` manifests, NBA 2021-22 to 2023-24 and MLB 2021 to 2023 keep 10), 1 hour to KO−1d and 6 hours to KO−7d ([#740](https://github.com/Acusick1/odds/issues/740)), each ending at the game horizon the probes found ([#787](https://github.com/Acusick1/odds/issues/787)):
 
 | Manifests | Bands | `min_game_lead_hours` | Farthest event listed |
 | --- | --- | --- | --- |

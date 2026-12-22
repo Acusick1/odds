@@ -6,7 +6,7 @@ import pytest
 import typer
 from odds_cli.commands.backfill import _read_event_ids
 
-PROMOTED_CLUBS = Path(__file__).parents[2] / "backfills/proposed/promoted-club-events-2026-27.txt"
+PROMOTED_CLUBS = Path(__file__).parents[2] / "backfills/promoted-club-events-2026-27.txt"
 
 
 class TestReadEventIds:
