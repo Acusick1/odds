@@ -26,6 +26,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from odds_lambda.candidate_rules.game_context import GameContext
 from odds_lambda.candidate_rules.inputs import RETAIL_SOURCES, SharpInput, rule_quotes
 
+# The side of the Betfair Exchange's prices each exchange sharp input reads.
+EXCHANGE_SIDES: Mapping[SharpInput, Side] = MappingProxyType(
+    {SharpInput.EXCHANGE: Side.BACK, SharpInput.EXCHANGE_LAY: Side.LAY}
+)
 # A market's line, None in a market without lines.
 Line = float | None
 # Markets whose prices are on a line.
@@ -251,26 +255,16 @@ def _own_state(
     books: frozenset[str],
 ) -> MarketState:
     state = _no_input(event, market, decision_time)
-    sides = {Side.BACK}
-    if SharpInput.EXCHANGE_LAY in sharp_inputs:
-        sides.add(Side.LAY)
+    exchange_sides = [EXCHANGE_SIDES[i] for i in sorted(sharp_inputs & EXCHANGE_SIDES.keys())]
     retail_quotes = [
         q
         for q in quoted
         if q.market == market
         and q.source in RETAIL_SOURCES
-        and q.side in sides
-        and (q.side is Side.BACK or q.bookmaker == EXCHANGE_BOOKMAKER)
+        and (
+            q.side is Side.BACK or (q.side in exchange_sides and q.bookmaker == EXCHANGE_BOOKMAKER)
+        )
     ]
-    needed_sides = [
-        side
-        for side, needed in ((Side.BACK, SharpInput.EXCHANGE), (Side.LAY, SharpInput.EXCHANGE_LAY))
-        if needed in sharp_inputs
-    ]
-
-    def co_timed(run: Sequence[Quote]) -> bool:
-        return _quotes_retail(run, books) and all(_quotes_exchange(run, s) for s in needed_sides)
-
     extra_sharp = sharp_inputs & {SharpInput.EXCHANGE}
 
     def extras(run: Sequence[Quote]) -> dict[Market, MarketState]:
@@ -289,7 +283,11 @@ def _own_state(
         }
 
     def accepted(run: Sequence[Quote]) -> bool:
-        return co_timed(run) and all(s.has_input for s in extras(run).values())
+        return (
+            _quotes_retail(run, books)
+            and all(_quotes_exchange(run, side) for side in exchange_sides)
+            and all(s.has_input for s in extras(run).values())
+        )
 
     snapshot = latest_snapshot(retail_quotes, decision_time, accepted)
     if snapshot is None or decision_time - snapshot[0].snapshot_time > max_input_age:

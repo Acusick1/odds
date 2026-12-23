@@ -10,7 +10,7 @@ import pytest
 from odds_core.bookmakers import UK_RETAIL_BOOKMAKERS
 from odds_core.market_prices import Outcome
 from odds_core.quotes import Quote
-from odds_core.vocabulary import Market
+from odds_core.vocabulary import Market, Side
 from odds_lambda.candidate_rules import (
     Lookback,
     MarketState,
@@ -107,7 +107,7 @@ class TestExchangeLayState:
         assert not _state(_snap(20, 2, lays=None)).has_input
 
     def test_an_outcome_without_a_lay_is_absent(self) -> None:
-        quotes = [q for q in _snap(10, 2) if not (q.side == "lay" and q.outcome is DRAW)]
+        quotes = [q for q in _snap(10, 2) if not (q.side is Side.LAY and q.outcome is DRAW)]
         assert set(_state(quotes).exchange_spread[None]) == {HOME, AWAY}
 
     def test_lays_do_not_reach_retail(self) -> None:
