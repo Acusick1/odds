@@ -188,7 +188,7 @@ PREREG = Preregistration(
     market="1x2",
     leagues=["soccer_epl", "soccer_spain_la_liga"],
     grid={"threshold": [0.02, 0.05], "minutes_before_kickoff": [[60]]},
-    selection_rule=cs.ROUND_ONE_RULE,
+    selection_rule=cs.ROUND_ONE.link,
 )
 
 
@@ -198,7 +198,7 @@ def cell_bets(ev: float, n: int) -> tuple[ScoredBet, ...]:
 
 def selection_of(*cells: tuple[float, int]) -> cs.GridSelection:
     """A grid whose cells have ``(ev, bets)`` in the EPL 2024-26 block."""
-    blocks = tuple(cs.development_blocks(PREREG.leagues))
+    blocks = tuple(cs.ROUND_ONE.development_blocks(PREREG.leagues))
     replays = [
         cs.CellReplay(
             i,
@@ -207,9 +207,15 @@ def selection_of(*cells: tuple[float, int]) -> cs.GridSelection:
         )
         for i, (ev, n) in enumerate(cells)
     ]
-    scores = tuple(cs.score_cell(r, False) for r in replays)
+    scores = tuple(cs.score_cell(r, False, cs.ROUND_ONE.seed) for r in replays)
     return cs.GridSelection(
-        PREREG, "f" * 64, blocks, tuple(replays), scores, cs.pick(scores), longshots=False
+        PREREG,
+        "f" * 64,
+        cs.ROUND_ONE,
+        tuple(replays),
+        scores,
+        cs.pick(scores),
+        longshots=False,
     )
 
 
@@ -242,6 +248,9 @@ class TestGridRecords:
             ("EPL 2022-24", 0),
             ("EPL 2024-26", 55),
             ("five leagues 2024-25", 0),
+        ]
+        assert (picked.blocks or [])[2]["segments"] == [
+            {"start": "2024-08-01", "end": "2025-07-31", "leagues": ["soccer_spain_la_liga"]}
         ]
         assert [len(await stored_bets(pglite_async_session, r)) for r in stored] == [0, 55, 0]
         assert [r.bets for r in stored] == [60, 55, 80]

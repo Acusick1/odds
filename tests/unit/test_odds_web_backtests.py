@@ -31,6 +31,17 @@ from tests.odds_web_helpers import stub_stored_backtests as stub
 STORED = datetime(2026, 11, 13, 12, tzinfo=UTC)
 
 
+SEGMENTED_BLOCK: dict[str, object] = {
+    "name": "six leagues 2024-26",
+    "segments": [
+        {"start": "2024-08-01", "end": "2026-07-31", "leagues": ["soccer_epl"]},
+        {"start": "2024-08-01", "end": "2025-07-31", "leagues": ["soccer_efl_champ"]},
+    ],
+    "bets": 5,
+    "mean_ev": 0.01,
+}
+
+
 def run(
     *,
     name: str = "idea",
@@ -206,20 +217,15 @@ class TestFigures:
 
     def test_blocks_come_back_as_figures(self) -> None:
         stored = run(cell_index=0, selected=True)
-        stored.blocks = [
-            {
-                "name": "EPL 2024-26",
-                "start": "2024-08-01",
-                "end": "2026-07-31",
-                "leagues": ["soccer_epl"],
-                "bets": 5,
-                "mean_ev": 0.01,
-            }
-        ]
+        stored.blocks = [SEGMENTED_BLOCK]
 
         (block,) = bt.figures_of(stored, []).blocks
 
-        assert (block.name, block.bets, block.start) == ("EPL 2024-26", 5, date(2024, 8, 1))
+        assert (block.name, block.bets) == ("six leagues 2024-26", 5)
+        assert [(s.end, s.leagues) for s in block.segments] == [
+            (date(2026, 7, 31), ("soccer_epl",)),
+            (date(2025, 7, 31), ("soccer_efl_champ",)),
+        ]
 
 
 @pytest.fixture
@@ -249,11 +255,10 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
             ]
         ),
     )
+    development = run(name="gap", cell_index=0, selected=True, bets=2, mean_ev=0.03)
+    development.blocks = [SEGMENTED_BLOCK]
     figures = [
-        bt.figures_of(
-            run(name="gap", cell_index=0, selected=True, bets=2, mean_ev=0.03),
-            [stored_bet(1, 0.1, 1.0), stored_bet(2, 0.1, -1.0)],
-        ),
+        bt.figures_of(development, [stored_bet(1, 0.1, 1.0), stored_bet(2, 0.1, -1.0)]),
         bt.figures_of(run(name="gap", kind=WindowKind.HOLDOUT, bets=30, mean_ev=0.037), []),
     ]
     stub(monkeypatch, overview, figures)
@@ -270,6 +275,14 @@ class TestPages:
         assert body.index("Development") < body.index("Holdout") < body.index("Forward test")
         assert body.index("Forward test") < body.index("Bet ledger")
         assert "+3.7%" in body and "90% CI" in body and "95% CI" not in body.split("Holdout")[0]
+
+    def test_a_block_shows_each_segments_days_and_leagues(self, client: TestClient) -> None:
+        body = client.get("/c/gap/1").text
+
+        table = body[body.index('<table class="blocks">') : body.index("</table>")]
+        assert table.count("six leagues 2024-26") == 1 and 'rowspan="2"' in table
+        assert '2024-08-01 … 2026-07-31</td><td class="text">soccer_epl' in table
+        assert '2024-08-01 … 2025-07-31</td><td class="text">soccer_efl_champ' in table
 
     def test_a_run_that_kept_its_bets_draws_its_chart_and_one_without_does_not(
         self, client: TestClient

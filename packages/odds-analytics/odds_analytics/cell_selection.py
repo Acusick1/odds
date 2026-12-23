@@ -1,8 +1,10 @@
-"""Round 1's cell selection: replay every cell of a pre-registered grid on the development
-blocks and pick the one cell that runs on the sealed holdout, or none, which kills the idea.
+"""Cell selection: replay every cell of a pre-registered grid on its selection rule's
+development blocks and pick the one cell that runs on the sealed holdout, or none, which kills
+the idea.
 
-The rule is the text at ``ROUND_ONE_RULE``. Each cell is replayed as one pooled draft over the
-file's leagues through ``odds_analytics.candidate_backtest.collect``, so the seal applies.
+A grid file names its rule by the link in ``selection_rule``; ``RULES`` holds each round's seed
+and blocks under that link. Each cell is replayed as one pooled draft over the file's leagues
+through ``odds_analytics.candidate_backtest.collect``, so the seal applies.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
 from odds_core.vocabulary import Source
 from odds_lambda.candidate_rules.registry import resolve_rule
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,14 +35,12 @@ from odds_analytics.holdout import (
 from odds_analytics.holdout_run import pooled_draft
 from odds_analytics.retail_ev_metrics import event_clustered_ratio
 
-ROUND_ONE_RULE = "https://github.com/Acusick1/odds/issues/821#issuecomment-6769611091"
 MIN_BETS = 50
 MIN_EVENTS = 30
 # A block with fewer bets with a close than this does not need a positive mean EV.
 MIN_BLOCK_BETS = 20
 INTERVAL_LEVEL = 0.90
 RESAMPLES = 10_000
-SEED = 821
 # An idea that bets above this price also reports its power-devig mean EV (#770).
 LONGSHOT_PRICE = 4.0
 
@@ -49,31 +50,116 @@ class SelectionRefused(ValueError):
 
 
 @dataclass(frozen=True)
-class Block:
-    """Development days of some leagues, inclusive."""
+class Segment:
+    """Days of some leagues, inclusive."""
 
-    name: str
     start: date
     end: date
     leagues: tuple[str, ...]
 
 
-# Seasons run 1 August to 31 July (ADR-0021, ADR-0024).
-DEVELOPMENT_BLOCKS = (
-    Block("EPL 2022-24", date(2022, 8, 1), date(2024, 7, 31), ("soccer_epl",)),
-    Block("EPL 2024-26", date(2024, 8, 1), date(2026, 7, 31), ("soccer_epl",)),
-    Block("five leagues 2024-25", date(2024, 8, 1), date(2025, 7, 31), FIVE_LEAGUES),
+@dataclass(frozen=True)
+class Block:
+    """Development data judged as one: each segment's days of its leagues."""
+
+    name: str
+    segments: tuple[Segment, ...]
+
+    @classmethod
+    def span(cls, name: str, start: date, end: date, leagues: tuple[str, ...]) -> Block:
+        """A block of the same days in every league."""
+        return cls(name, (Segment(start, end, leagues),))
+
+    @property
+    def leagues(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(lg for s in self.segments for lg in s.leagues))
+
+    def days(self) -> dict[str, list[tuple[date, date]]]:
+        """Each league's day ranges, as ``collect`` takes them."""
+        ranges: dict[str, list[tuple[date, date]]] = {}
+        for s in self.segments:
+            for league in s.leagues:
+                ranges.setdefault(league, []).append((s.start, s.end))
+        return ranges
+
+    def limited_to(self, leagues: Sequence[str]) -> Block | None:
+        """The block over ``leagues`` only, None when it has none of them."""
+        segments = tuple(
+            Segment(s.start, s.end, kept)
+            for s in self.segments
+            if (kept := tuple(lg for lg in s.leagues if lg in leagues))
+        )
+        return Block(self.name, segments) if segments else None
+
+
+@dataclass(frozen=True)
+class SelectionRule:
+    """A round's selection rule, the text at ``link``: its bootstrap seed and the development
+    blocks of every pool."""
+
+    link: str
+    seed: int
+    blocks: tuple[Block, ...]
+
+    def development_blocks(self, leagues: Sequence[str]) -> list[Block]:
+        """``blocks`` limited to ``leagues``, leaving out a block with none of them."""
+        return [kept for b in self.blocks if (kept := b.limited_to(leagues)) is not None]
+
+
+SIX_LEAGUES = ("soccer_epl", *FIVE_LEAGUES)
+FOOTBALL_LEAGUES = (*SIX_LEAGUES, *BACKFILL_FOOTBALL_LEAGUES)
+
+# Football seasons run 1 August to 31 July (ADR-0021, ADR-0024).
+ROUND_ONE = SelectionRule(
+    "https://github.com/Acusick1/odds/issues/821#issuecomment-6769611091",
+    821,
+    (
+        Block.span("EPL 2022-24", date(2022, 8, 1), date(2024, 7, 31), ("soccer_epl",)),
+        Block.span("EPL 2024-26", date(2024, 8, 1), date(2026, 7, 31), ("soccer_epl",)),
+        Block.span("five leagues 2024-25", date(2024, 8, 1), date(2025, 7, 31), FIVE_LEAGUES),
+    ),
 )
 
+# Each pool's blocks avoid its sealed windows (ADR-0029).
+ROUND_TWO = SelectionRule(
+    "https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481",
+    975,
+    (
+        Block.span("football 2021-24", date(2021, 8, 1), date(2024, 7, 31), FOOTBALL_LEAGUES),
+        Block(
+            "six leagues 2024-26",
+            (
+                Segment(date(2024, 8, 1), date(2026, 7, 31), ("soccer_epl",)),
+                Segment(date(2024, 8, 1), date(2025, 7, 31), FIVE_LEAGUES),
+            ),
+        ),
+        Block.span(
+            "twelve leagues 2024-25",
+            date(2024, 8, 1),
+            date(2025, 7, 31),
+            BACKFILL_FOOTBALL_LEAGUES,
+        ),
+        Block.span("NBA 2020-23", date(2020, 12, 1), date(2023, 7, 31), ("basketball_nba",)),
+        Block.span("NBA 2023-25", date(2023, 8, 1), date(2025, 7, 31), ("basketball_nba",)),
+        Block.span("NBA 2026-27", date(2026, 7, 1), date(2026, 12, 3), ("basketball_nba",)),
+        Block.span("MLB 2021-22", date(2021, 1, 1), date(2022, 12, 31), ("baseball_mlb",)),
+        Block.span("MLB 2023-24", date(2023, 1, 1), date(2024, 12, 31), ("baseball_mlb",)),
+        Block.span("MLB 2025", date(2025, 1, 1), date(2025, 12, 31), ("baseball_mlb",)),
+    ),
+)
 
-def development_blocks(leagues: Sequence[str]) -> list[Block]:
-    """``DEVELOPMENT_BLOCKS`` limited to ``leagues``, leaving out a block with none of them."""
-    blocks = []
-    for block in DEVELOPMENT_BLOCKS:
-        kept = tuple(league for league in block.leagues if league in leagues)
-        if kept:
-            blocks.append(Block(block.name, block.start, block.end, kept))
-    return blocks
+RULES: dict[str, SelectionRule] = {rule.link: rule for rule in (ROUND_ONE, ROUND_TWO)}
+
+
+def rule_of(prereg: Preregistration) -> SelectionRule:
+    """The rule the grid file links to, ``SelectionRefused`` for any other link."""
+    try:
+        return RULES[prereg.selection_rule]
+    except KeyError:
+        raise SelectionRefused(
+            f"{prereg.stem} is selected by {prereg.selection_rule}, which is no round's rule: "
+            f"{', '.join(RULES)}"
+        ) from None
 
 
 @dataclass(frozen=True)
@@ -120,10 +206,10 @@ def _evs(bets: Sequence[ScoredBet]) -> list[float]:
     return [b.ev for b in bets if b.ev is not None]
 
 
-def bootstrap_interval(bets: Sequence[ScoredBet]) -> tuple[float, float]:
+def bootstrap_interval(bets: Sequence[ScoredBet], seed: int) -> tuple[float, float]:
     """The 90% event-clustered percentile bootstrap interval of mean EV over ``bets``, which all
     have a close: ``RESAMPLES`` resamples of the events, in id order, with
-    ``numpy.random.default_rng(SEED)``, each resample's mean its bets' total EV over their
+    ``numpy.random.default_rng(seed)``, each resample's mean its bets' total EV over their
     count."""
     estimate = event_clustered_ratio(
         np.array([b.event_id for b in bets]),
@@ -131,14 +217,14 @@ def bootstrap_interval(bets: Sequence[ScoredBet]) -> tuple[float, float]:
         np.ones(len(bets)),
         (INTERVAL_LEVEL,),
         RESAMPLES,
-        SEED,
+        seed,
     )
     return estimate.intervals[INTERVAL_LEVEL]
 
 
-def lower_bound(bets: Sequence[ScoredBet]) -> float:
+def lower_bound(bets: Sequence[ScoredBet], seed: int) -> float:
     """The lower end of ``bootstrap_interval``, the 5% quantile of the resampled means."""
-    return bootstrap_interval(bets)[0]
+    return bootstrap_interval(bets, seed)[0]
 
 
 def is_eligible(bets: int, events: int, blocks: Sequence[BlockScore]) -> bool:
@@ -151,9 +237,9 @@ def is_eligible(bets: int, events: int, blocks: Sequence[BlockScore]) -> bool:
     )
 
 
-def score_cell(replay: CellReplay, longshots: bool) -> CellScore:
-    """``replay`` scored over its bets with a close; ``longshots`` reports the power-devig mean
-    EV."""
+def score_cell(replay: CellReplay, longshots: bool, seed: int) -> CellScore:
+    """``replay`` scored over its bets with a close, its interval drawn with ``seed``;
+    ``longshots`` reports the power-devig mean EV."""
     blocks: list[BlockScore] = []
     scored: list[ScoredBet] = []
     for block, bets in replay.blocks:
@@ -162,7 +248,7 @@ def score_cell(replay: CellReplay, longshots: bool) -> CellScore:
         blocks.append(BlockScore(block.name, len(with_close), _mean(_evs(with_close))))
     events = len({b.event_id for b in scored})
     power = [b.ev_power for b in scored if b.ev_power is not None]
-    bounds = bootstrap_interval(scored) if scored else None
+    bounds = bootstrap_interval(scored, seed) if scored else None
     return CellScore(
         index=replay.index,
         cell=replay.cell,
@@ -198,16 +284,20 @@ def pick(scores: Sequence[CellScore]) -> CellScore | None:
 
 @dataclass(frozen=True)
 class GridSelection:
-    """Every cell's replay and score in grid order, and the picked cell, None when the idea is
-    killed on development data."""
+    """Every cell's replay and score in grid order under the file's ``rule``, and the picked
+    cell, None when the idea is killed on development data."""
 
     prereg: Preregistration
     grid_sha256: str
-    blocks: tuple[Block, ...]
+    rule: SelectionRule
     replays: tuple[CellReplay, ...]
     scores: tuple[CellScore, ...]
     picked: CellScore | None
     longshots: bool
+
+    @property
+    def blocks(self) -> tuple[Block, ...]:
+        return tuple(self.rule.development_blocks(self.prereg.leagues))
 
     @property
     def selection(self) -> Selection | None:
@@ -225,13 +315,14 @@ class GridSelection:
 def select_from(
     prereg: Preregistration, grid_sha256: str, replays: Sequence[CellReplay]
 ) -> GridSelection:
-    """Apply the rule to the cells' replays, which are in grid order."""
+    """Apply the file's rule to the cells' replays, which are in grid order."""
+    rule = rule_of(prereg)
     longshots = bets_longshots(replays)
-    scores = tuple(score_cell(r, longshots) for r in replays)
+    scores = tuple(score_cell(r, longshots, rule.seed) for r in replays)
     return GridSelection(
         prereg,
         grid_sha256,
-        tuple(development_blocks(prereg.leagues)),
+        rule,
         tuple(replays),
         scores,
         pick(scores),
@@ -246,18 +337,14 @@ def selection_path(prereg: Preregistration, directory: Path) -> Path:
 def load_selectable(
     path: Path, directory: Path, today: date, recheck: bool = False
 ) -> Preregistration:
-    """The grid file at ``path``, after checking that it follows round 1's rule, has no
+    """The grid file at ``path``, after checking that it links to a round's rule, has no
     selection yet (unless ``recheck``, which replays a selection that exists to store it) and
     that every cell resolves as a pooled draft of a registered rule."""
     try:
         prereg = load_preregistration(path, directory)
     except HoldoutRefused as exc:
         raise SelectionRefused(str(exc)) from exc
-    if prereg.selection_rule != ROUND_ONE_RULE:
-        raise SelectionRefused(
-            f"{path.name} is selected by {prereg.selection_rule}, not round 1's rule "
-            f"{ROUND_ONE_RULE}"
-        )
+    rule_of(prereg)
     existing = selection_path(prereg, directory)
     if existing.exists() and not recheck:
         raise SelectionRefused(
@@ -275,17 +362,15 @@ def load_selectable(
 async def replay_cells(
     session: AsyncSession, prereg: Preregistration, today: date
 ) -> list[CellReplay]:
-    """Every cell of ``prereg`` replayed as one pooled draft over its leagues on each
-    development block, in grid order. Reads the database only."""
-    blocks = development_blocks(prereg.leagues)
+    """Every cell of ``prereg`` replayed as one pooled draft over its leagues on each of its
+    rule's development blocks, in grid order. Reads the database only."""
+    blocks = rule_of(prereg).development_blocks(prereg.leagues)
     replays: list[CellReplay] = []
     for index, cell in enumerate(prereg.candidate_cells()):
         draft = pooled_draft(prereg, cell, today, "Cell selection")
         per_block = []
         for block in blocks:
-            replayed = await collect(
-                session, draft, {league: [(block.start, block.end)] for league in block.leagues}
-            )
+            replayed = await collect(session, draft, block.days())
             per_block.append((block, tuple(replayed.bets)))
         replays.append(CellReplay(index, cell, tuple(per_block)))
     return replays
@@ -294,7 +379,8 @@ async def replay_cells(
 async def select_cell(
     session: AsyncSession, path: Path, directory: Path, today: date, recheck: bool = False
 ) -> GridSelection:
-    """Round 1's selection over the grid file at ``path`` (in ``directory/preregistrations``).
+    """The selection, by the rule it links to, of the grid file at ``path`` (in
+    ``directory/preregistrations``).
     Writes nothing; ``write_selection`` writes the picked cell."""
     prereg = load_selectable(path, directory, today, recheck)
     grid_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()

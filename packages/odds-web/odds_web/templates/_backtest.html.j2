@@ -31,8 +31,11 @@ Code <span class="num">{{ run.git_sha[:10] }}</span>, stored {{ run.stored_at | 
 <thead><tr><th>Development block</th><th>Days</th><th>Leagues</th><th class="r">Bets with a close</th><th class="r">Mean EV</th></tr></thead>
 <tbody class="num">
 {% for b in run.blocks %}
-<tr><td class="text">{{ b.name }}</td><td>{{ b.start }} … {{ b.end }}</td><td class="text">{{ b.leagues | join(', ') }}</td><td class="r">{{ b.bets }}</td>
-<td class="r {{ ('pos' if b.mean_ev >= 0 else 'neg') if b.mean_ev is not none }}">{{ b.mean_ev | percent }}</td></tr>
+{% for s in b.segments %}
+<tr>{% if loop.first %}<td class="text" rowspan="{{ b.segments | length }}">{{ b.name }}</td>{% endif %}<td>{{ s.start }} … {{ s.end }}</td><td class="text">{{ s.leagues | join(', ') }}</td>
+{% if loop.first %}<td class="r" rowspan="{{ b.segments | length }}">{{ b.bets }}</td>
+<td class="r {{ ('pos' if b.mean_ev >= 0 else 'neg') if b.mean_ev is not none }}" rowspan="{{ b.segments | length }}">{{ b.mean_ev | percent }}</td>{% endif %}</tr>
+{% endfor %}
 {% endfor %}
 </tbody>
 </table>

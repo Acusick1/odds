@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from odds_analytics.candidate_backtest import close_sources, collect
 from odds_analytics.candidate_report import ScoredBet
-from odds_analytics.cell_selection import Block, bootstrap_interval
+from odds_analytics.cell_selection import ROUND_ONE, Block, bootstrap_interval
 from odds_analytics.holdout import FIVE_LEAGUES
 
 # The leagues whose 2021-23 close failed issue 969's check, so their 2021-23 seasons were not bought.
@@ -31,14 +31,14 @@ CLOSE_CHECK_FAILED: tuple[str, ...] = (
 # keeps its untested close apart from the trusted ones.
 CLOSE_CHECK_UNTESTABLE: tuple[str, ...] = ("soccer_greece_super_league",)
 
-# Seasons run 1 August to 31 July. Every block is outside the development blocks the cell
-# selection replayed (``odds_analytics.cell_selection.DEVELOPMENT_BLOCKS``) and the sealed
-# holdout (``odds_analytics.holdout.holdout_windows``).
+# Seasons run 1 August to 31 July. Every block is outside round 1's development blocks
+# (``odds_analytics.cell_selection.ROUND_ONE``) and the sealed holdout
+# (``odds_analytics.holdout.holdout_windows``).
 REPLICATION_BLOCKS: tuple[Block, ...] = (
-    Block("EPL 2021-22", date(2021, 8, 1), date(2022, 7, 31), ("soccer_epl",)),
-    Block("five leagues 2021-22", date(2021, 8, 1), date(2022, 7, 31), FIVE_LEAGUES),
-    Block("five leagues 2022-24", date(2022, 8, 1), date(2024, 7, 31), FIVE_LEAGUES),
-    Block(
+    Block.span("EPL 2021-22", date(2021, 8, 1), date(2022, 7, 31), ("soccer_epl",)),
+    Block.span("five leagues 2021-22", date(2021, 8, 1), date(2022, 7, 31), FIVE_LEAGUES),
+    Block.span("five leagues 2022-24", date(2022, 8, 1), date(2024, 7, 31), FIVE_LEAGUES),
+    Block.span(
         "twelve leagues 2021-23",
         date(2021, 8, 1),
         date(2023, 7, 31),
@@ -48,20 +48,23 @@ REPLICATION_BLOCKS: tuple[Block, ...] = (
             if lg not in (*CLOSE_CHECK_FAILED, *CLOSE_CHECK_UNTESTABLE)
         ),
     ),
-    Block(
+    Block.span(
         "Greek Super League 2021-23, close untested",
         date(2021, 8, 1),
         date(2023, 7, 31),
         CLOSE_CHECK_UNTESTABLE,
     ),
-    Block("twelve leagues 2023-25", date(2023, 8, 1), date(2025, 7, 31), BACKFILL_FOOTBALL_LEAGUES),
+    Block.span(
+        "twelve leagues 2023-25", date(2023, 8, 1), date(2025, 7, 31), BACKFILL_FOOTBALL_LEAGUES
+    ),
 )
 
 
 @dataclass(frozen=True)
 class Score:
     """Bets scored over those with a close: ``interval`` is the 90% event-clustered interval
-    of the mean EV (``odds_analytics.cell_selection.bootstrap_interval``), None without bets."""
+    of the mean EV (``odds_analytics.cell_selection.bootstrap_interval`` with round 1's seed),
+    None without bets."""
 
     placed: int
     bets: int
@@ -79,7 +82,7 @@ def score(placed: Sequence[ScoredBet]) -> Score:
         bets=len(with_close),
         events=len({b.event_id for b in with_close}),
         mean_ev=sum(evs) / len(evs) if evs else None,
-        interval=bootstrap_interval(with_close) if with_close else None,
+        interval=bootstrap_interval(with_close, ROUND_ONE.seed) if with_close else None,
         closes=close_sources(with_close),
     )
 
@@ -118,7 +121,7 @@ async def replicate(
         replayed = await collect(
             session,
             block_draft(candidate, block),
-            {league: [(block.start, block.end)] for league in block.leagues},
+            block.days(),
         )
         placed = tuple(replayed.bets)
         replicated.append(BlockReplication(block, placed, score(placed)))
