@@ -716,14 +716,14 @@ def select_command(
         ),
     ] = False,
 ) -> None:
-    """Pick a pre-registered grid's cell on development data by round 1's selection rule.
+    """Pick a pre-registered grid's cell on development data by the selection rule it links to.
 
-    Replays every cell as one pooled draft over the file's leagues on each development block,
-    prints each cell's score and, when a cell is eligible, writes the picked cell to
-    candidates/selections/ under the grid file's name. No eligible cell kills the idea, and
-    nothing is written. Reads the database only, unless --store writes the cells' scores to it.
-    With --store, a grid that already has a selection is replayed and checked against it: the
-    replay must pick the recorded cell, and the file is left alone.
+    Replays every cell as one pooled draft over the file's leagues on each of its rule's
+    development blocks that covers one of them, prints each cell's score and, when a cell is
+    eligible, writes the picked cell to candidates/selections/ under the grid file's name. No
+    eligible cell kills the idea, and nothing is written. Reads the database only, unless --store
+    writes the cells' scores to it. With --store, a grid that already has a selection is replayed
+    and checked against it: the replay must pick the recorded cell, and the file is left alone.
     """
     sha = _git_sha() if store else None
     directory = candidates_dir()

@@ -46,11 +46,16 @@ class Estimate:
 
 
 @dataclass(frozen=True)
-class BlockFigure:
-    name: str
+class SegmentFigure:
     start: date
     end: date
     leagues: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BlockFigure:
+    name: str
+    segments: tuple[SegmentFigure, ...]
     bets: int
     mean_ev: float | None
 
@@ -141,9 +146,14 @@ def figures_of(
         blocks=tuple(
             BlockFigure(
                 name=b["name"],
-                start=date.fromisoformat(b["start"]),
-                end=date.fromisoformat(b["end"]),
-                leagues=tuple(b["leagues"]),
+                segments=tuple(
+                    SegmentFigure(
+                        start=date.fromisoformat(s["start"]),
+                        end=date.fromisoformat(s["end"]),
+                        leagues=tuple(s["leagues"]),
+                    )
+                    for s in b["segments"]
+                ),
                 bets=b["bets"],
                 mean_ev=b["mean_ev"],
             )

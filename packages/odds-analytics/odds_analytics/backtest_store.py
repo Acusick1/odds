@@ -128,8 +128,8 @@ def grid_records(selection: GridSelection, git_sha: str, today: date) -> list[Ru
         run = _run(
             candidate,
             WindowKind.DEVELOPMENT,
-            min(b.start for b in blocks),
-            max(b.end for b in blocks),
+            min(s.start for b in blocks for s in b.segments),
+            max(s.end for b in blocks for s in b.segments),
             prereg.leagues,
             git_sha,
             placed,
@@ -140,9 +140,14 @@ def grid_records(selection: GridSelection, git_sha: str, today: date) -> list[Ru
             blocks=[
                 {
                     "name": block.name,
-                    "start": block.start.isoformat(),
-                    "end": block.end.isoformat(),
-                    "leagues": list(block.leagues),
+                    "segments": [
+                        {
+                            "start": segment.start.isoformat(),
+                            "end": segment.end.isoformat(),
+                            "leagues": list(segment.leagues),
+                        }
+                        for segment in block.segments
+                    ],
                     "bets": scored.bets,
                     "mean_ev": scored.mean_ev,
                 }

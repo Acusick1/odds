@@ -49,14 +49,15 @@ def candidate() -> RuleCandidate:
 
 class TestBlocks:
     @pytest.mark.parametrize("block", replication.REPLICATION_BLOCKS, ids=lambda b: b.name)
-    def test_no_block_reaches_a_development_block_or_the_seal(
+    def test_no_block_reaches_a_round_one_development_block_or_the_seal(
         self, block: cell_selection.Block
     ) -> None:
-        for league in block.leagues:
-            assert not holdout.intersecting(league, block.start, block.end)
-            for dev in cell_selection.DEVELOPMENT_BLOCKS:
-                if league in dev.leagues:
-                    assert block.end < dev.start or block.start > dev.end
+        for league, ranges in block.days().items():
+            for start, end in ranges:
+                assert not holdout.intersecting(league, start, end)
+                for dev in cell_selection.ROUND_ONE.blocks:
+                    for dev_start, dev_end in dev.days().get(league, []):
+                        assert end < dev_start or start > dev_end
 
     def test_the_2021_23_block_leaves_out_the_leagues_issue_969_failed(self) -> None:
         twelve = BLOCKS["twelve leagues 2021-23"]
@@ -67,7 +68,10 @@ class TestBlocks:
     def test_the_league_issue_969_could_not_test_has_its_own_2021_23_block(self) -> None:
         greek = BLOCKS["Greek Super League 2021-23, close untested"]
         assert greek.leagues == replication.CLOSE_CHECK_UNTESTABLE
-        assert (greek.start, greek.end) == (date(2021, 8, 1), date(2023, 7, 31))
+        assert greek.days() == {
+            league: [(date(2021, 8, 1), date(2023, 7, 31))]
+            for league in replication.CLOSE_CHECK_UNTESTABLE
+        }
 
 
 class TestBlockDraft:

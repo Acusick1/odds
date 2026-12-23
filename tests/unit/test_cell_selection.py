@@ -1,5 +1,5 @@
-"""Round 1's cell selection: blocks, eligibility, the interval, the pick and its tie-breaks,
-what it refuses, and the command."""
+"""Cell selection: each round's blocks and seed, eligibility, the interval, the pick and its
+tie-breaks, what it refuses, and the command."""
 
 from __future__ import annotations
 
@@ -25,12 +25,9 @@ from typer.testing import CliRunner
 from tests.unit.conftest import HOLDOUT_GRID, STEM, preregistration
 
 RUNNER = CliRunner(env={"COLUMNS": "250"})
-SIX_LEAGUES = ["soccer_epl", *holdout.FIVE_LEAGUES]
-EPL_2024_26, EPL_2020_22, FIVE_2024_25 = (
-    cs.DEVELOPMENT_BLOCKS[1],
-    cs.DEVELOPMENT_BLOCKS[0],
-    cs.DEVELOPMENT_BLOCKS[2],
-)
+SIX_LEAGUES = list(cs.SIX_LEAGUES)
+EPL_2022_24, EPL_2024_26, FIVE_2024_25 = cs.ROUND_ONE.blocks
+SEED = cs.ROUND_ONE.seed
 
 
 def bet(
@@ -82,12 +79,15 @@ def cell_score(index: int, lower: float, mean: float, events: int) -> cs.CellSco
     )
 
 
-class TestBlocks:
+ROUND_TWO_LINK = "https://github.com/Acusick1/odds/issues/975#issuecomment-7410049481"
+
+
+class TestRoundOneBlocks:
     def test_six_leagues_have_the_three_blocks(self) -> None:
-        assert cs.development_blocks(SIX_LEAGUES) == list(cs.DEVELOPMENT_BLOCKS)
+        assert cs.ROUND_ONE.development_blocks(SIX_LEAGUES) == list(cs.ROUND_ONE.blocks)
 
     def test_each_block_is_limited_to_the_files_leagues(self) -> None:
-        blocks = cs.development_blocks(["soccer_epl", "soccer_italy_serie_a"])
+        blocks = cs.ROUND_ONE.development_blocks(["soccer_epl", "soccer_italy_serie_a"])
 
         assert [(b.name, b.leagues) for b in blocks] == [
             ("EPL 2022-24", ("soccer_epl",)),
@@ -96,16 +96,93 @@ class TestBlocks:
         ]
 
     def test_a_block_with_none_of_the_files_leagues_is_left_out(self) -> None:
-        blocks = cs.development_blocks(["soccer_spain_la_liga"])
+        (block,) = cs.ROUND_ONE.development_blocks(["soccer_spain_la_liga"])
 
-        assert [(b.name, b.start, b.end) for b in blocks] == [
-            ("five leagues 2024-25", date(2024, 8, 1), date(2025, 7, 31))
+        assert (block.name, block.days()) == (
+            "five leagues 2024-25",
+            {"soccer_spain_la_liga": [(date(2024, 8, 1), date(2025, 7, 31))]},
+        )
+
+    def test_round_one_draws_its_interval_with_seed_821(self) -> None:
+        assert cs.ROUND_ONE.seed == 821
+
+
+class TestRoundTwoBlocks:
+    def test_round_two_draws_its_interval_with_seed_975(self) -> None:
+        assert cs.ROUND_TWO.seed == 975
+
+    def test_a_football_file_gets_the_three_football_blocks(self) -> None:
+        blocks = cs.ROUND_TWO.development_blocks(cs.FOOTBALL_LEAGUES)
+
+        assert [b.name for b in blocks] == [
+            "football 2021-24",
+            "six leagues 2024-26",
+            "twelve leagues 2024-25",
+        ]
+        assert set(blocks[0].leagues) == set(cs.FOOTBALL_LEAGUES) and len(cs.FOOTBALL_LEAGUES) == 18
+
+    def test_six_leagues_2024_26_runs_epl_a_season_longer_than_the_other_five(self) -> None:
+        _, six, _ = cs.ROUND_TWO.development_blocks(cs.FOOTBALL_LEAGUES)
+
+        ranges = six.days()
+        assert ranges["soccer_epl"] == [(date(2024, 8, 1), date(2026, 7, 31))]
+        assert {lg: ranges[lg] for lg in holdout.FIVE_LEAGUES} == {
+            lg: [(date(2024, 8, 1), date(2025, 7, 31))] for lg in holdout.FIVE_LEAGUES
+        }
+        assert set(ranges) == set(SIX_LEAGUES)
+
+    def test_a_segment_with_none_of_the_files_leagues_is_left_out(self) -> None:
+        blocks = cs.ROUND_TWO.development_blocks(["soccer_italy_serie_a"])
+
+        assert [(b.name, b.days()) for b in blocks] == [
+            (
+                "football 2021-24",
+                {"soccer_italy_serie_a": [(date(2021, 8, 1), date(2024, 7, 31))]},
+            ),
+            (
+                "six leagues 2024-26",
+                {"soccer_italy_serie_a": [(date(2024, 8, 1), date(2025, 7, 31))]},
+            ),
         ]
 
-    def test_no_block_touches_the_sealed_holdout(self) -> None:
-        for block in cs.DEVELOPMENT_BLOCKS:
-            for league in block.leagues:
-                assert holdout.intersecting(league, block.start, block.end) == []
+    def test_an_nba_file_gets_the_three_nba_blocks(self) -> None:
+        blocks = cs.ROUND_TWO.development_blocks(["basketball_nba"])
+
+        assert [(b.name, b.days()["basketball_nba"]) for b in blocks] == [
+            ("NBA 2020-23", [(date(2020, 12, 1), date(2023, 7, 31))]),
+            ("NBA 2023-25", [(date(2023, 8, 1), date(2025, 7, 31))]),
+            ("NBA 2026-27", [(date(2026, 7, 1), date(2026, 12, 3))]),
+        ]
+
+    def test_an_mlb_file_gets_the_three_mlb_blocks(self) -> None:
+        blocks = cs.ROUND_TWO.development_blocks(["baseball_mlb"])
+
+        assert [(b.name, b.days()["baseball_mlb"]) for b in blocks] == [
+            ("MLB 2021-22", [(date(2021, 1, 1), date(2022, 12, 31))]),
+            ("MLB 2023-24", [(date(2023, 1, 1), date(2024, 12, 31))]),
+            ("MLB 2025", [(date(2025, 1, 1), date(2025, 12, 31))]),
+        ]
+
+
+class TestRules:
+    def test_each_rule_is_keyed_by_its_link(self) -> None:
+        assert cs.RULES == {
+            "https://github.com/Acusick1/odds/issues/821#issuecomment-6769611091": cs.ROUND_ONE,
+            ROUND_TWO_LINK: cs.ROUND_TWO,
+        }
+
+    @pytest.mark.parametrize("rule", [cs.ROUND_ONE, cs.ROUND_TWO], ids=["round 1", "round 2"])
+    def test_no_block_touches_the_sealed_holdout(self, rule: cs.SelectionRule) -> None:
+        for block in rule.blocks:
+            for league, ranges in block.days().items():
+                for start, end in ranges:
+                    assert holdout.intersecting(league, start, end) == [], (block.name, league)
+
+    def test_every_committed_grid_file_links_to_a_rule(self) -> None:
+        directory = Path(__file__).resolve().parents[2] / "candidates" / "preregistrations"
+        links = {yaml.safe_load(p.read_text())["selection_rule"] for p in directory.glob("*.yaml")}
+
+        assert links <= set(cs.RULES)
 
 
 class TestEligibility:
@@ -131,7 +208,7 @@ class TestEligibility:
     def test_bets_without_a_close_do_not_count(self) -> None:
         bets = [bet(i, 0.05) for i in range(49)] + [bet(100 + i, None) for i in range(10)]
 
-        score = cs.score_cell(replay(0, (EPL_2024_26, bets)), longshots=False)
+        score = cs.score_cell(replay(0, (EPL_2024_26, bets)), False, SEED)
 
         assert (score.bets, score.events, score.eligible) == (49, 49, False)
 
@@ -141,7 +218,7 @@ class TestEligibility:
         ]
         bets = [bet(10, 0.05), *substituted, bet(20, None)]
 
-        score = cs.score_cell(replay(0, (EPL_2024_26, bets)), longshots=False)
+        score = cs.score_cell(replay(0, (EPL_2024_26, bets)), False, SEED)
 
         assert score.closes == {Source.BETFAIR: 1, Source.ODDS_API: 3}
 
@@ -149,7 +226,7 @@ class TestEligibility:
         epl = [bet(i // 2, 0.05) for i in range(40)]
         five = [bet(1000 + i, 0.05) for i in range(10)]
 
-        score = cs.score_cell(replay(0, (EPL_2024_26, epl), (FIVE_2024_25, five)), False)
+        score = cs.score_cell(replay(0, (EPL_2024_26, epl), (FIVE_2024_25, five)), False, SEED)
 
         assert (score.bets, score.events, score.eligible) == (50, 30, True)
         assert [(b.name, b.bets) for b in score.blocks] == [
@@ -161,7 +238,7 @@ class TestEligibility:
         good = [bet(i, 0.2) for i in range(60)]
         bad = [bet(1000 + i, -0.05) for i in range(20)]
 
-        score = cs.score_cell(replay(0, (EPL_2024_26, good), (FIVE_2024_25, bad)), False)
+        score = cs.score_cell(replay(0, (EPL_2024_26, good), (FIVE_2024_25, bad)), False, SEED)
 
         assert score.mean_ev is not None and score.mean_ev > 0
         assert not score.eligible
@@ -169,19 +246,19 @@ class TestEligibility:
 
 class TestInterval:
     def test_a_constant_sample_has_its_ev_as_the_bound(self) -> None:
-        assert cs.lower_bound([bet(i, 0.03) for i in range(40)]) == pytest.approx(0.03)
+        assert cs.lower_bound([bet(i, 0.03) for i in range(40)], SEED) == pytest.approx(0.03)
 
     def test_two_events_of_opposite_ev_have_the_worst_resample_as_the_bound(self) -> None:
         # Resamples of two events give means -1, 0 and +1 with probabilities 1/4, 1/2, 1/4.
-        assert cs.lower_bound([bet(1, 1.0), bet(2, -1.0)]) == pytest.approx(-1.0)
+        assert cs.lower_bound([bet(1, 1.0), bet(2, -1.0)], SEED) == pytest.approx(-1.0)
 
     def test_an_events_bets_are_resampled_together_and_weigh_by_count(self) -> None:
         # Event 1 holds three bets of +1, event 2 one of -1: a resample of both events twice
         # over has mean (3 - 1) / 4; the worst, event 2 twice, has -1.
         sample = [bet(1, 1.0), bet(1, 1.0), bet(1, 1.0), bet(2, -1.0)]
 
-        assert cs.lower_bound(sample) == pytest.approx(-1.0)
-        assert cs.score_cell(replay(0, (EPL_2024_26, sample)), False).mean_ev == 0.5
+        assert cs.lower_bound(sample, SEED) == pytest.approx(-1.0)
+        assert cs.score_cell(replay(0, (EPL_2024_26, sample)), False, SEED).mean_ev == 0.5
 
     def test_a_resample_weighs_each_event_by_its_bets_not_its_mean(self) -> None:
         # Uneven events, where weighting by bets and averaging event means give other bounds.
@@ -191,22 +268,22 @@ class TestInterval:
         events = sorted({b.event_id for b in sample})
         totals = np.array([sum(b.ev for b in sample if b.event_id == e) for e in events])
         sizes = np.array([sum(b.event_id == e for b in sample) for e in events], dtype=float)
-        counts = _resample_counts(len(events), cs.RESAMPLES, cs.SEED)
+        counts = _resample_counts(len(events), cs.RESAMPLES, SEED)
         by_bets = float(np.quantile((counts @ totals) / (counts @ sizes), 0.05))
         by_events = float(np.quantile((counts @ (totals / sizes)) / counts.sum(axis=1), 0.05))
 
         assert by_bets != pytest.approx(by_events, abs=1e-3)
-        assert cs.lower_bound(sample) == pytest.approx(by_bets)
+        assert cs.lower_bound(sample, SEED) == pytest.approx(by_bets)
 
     def test_a_fixed_sample_gives_its_known_bound(self) -> None:
         sample = [bet(i, ((i * 37) % 21 - 8) / 100) for i in range(60)]
 
-        assert cs.lower_bound(sample) == pytest.approx(0.007, abs=1e-12)
+        assert cs.lower_bound(sample, SEED) == pytest.approx(0.007, abs=1e-12)
 
     def test_the_bound_does_not_depend_on_the_order_of_the_bets(self) -> None:
         sample = [bet(i, ((i * 37) % 21 - 8) / 100) for i in range(60)]
 
-        assert cs.lower_bound(sample[::-1]) == cs.lower_bound(sample)
+        assert cs.lower_bound(sample[::-1], SEED) == cs.lower_bound(sample, SEED)
 
 
 class TestPick:
@@ -240,6 +317,31 @@ class TestPick:
 
     def test_no_eligible_cell_picks_none(self) -> None:
         assert cs.pick([dataclasses.replace(cell_score(0, 0.5, 0.6, 99), eligible=False)]) is None
+
+
+class TestSelectByTheFilesRule:
+    SAMPLE = [bet(i, ((i * 37) % 21 - 8) / 100) for i in range(60)]
+
+    def select(self, **changes: object) -> cs.GridSelection:
+        prereg = holdout.Preregistration.model_validate(preregistration(**changes))
+        return cs.select_from(prereg, "0" * 64, [replay(0, (EPL_2024_26, self.SAMPLE))])
+
+    def test_a_round_one_file_draws_with_seed_821_on_round_ones_blocks(self) -> None:
+        selected = self.select()
+
+        assert selected.rule == cs.ROUND_ONE
+        assert [b.name for b in selected.blocks] == ["five leagues 2024-25"]
+        assert selected.scores[0].lower_bound == pytest.approx(0.007, abs=1e-12)
+
+    def test_a_round_two_file_draws_with_seed_975_on_its_pools_blocks(self) -> None:
+        selected = self.select(
+            selection_rule=ROUND_TWO_LINK, leagues=["basketball_nba"], market="h2h"
+        )
+
+        assert selected.rule == cs.ROUND_TWO
+        assert [b.name for b in selected.blocks] == ["NBA 2020-23", "NBA 2023-25", "NBA 2026-27"]
+        assert selected.scores[0].lower_bound == cs.lower_bound(self.SAMPLE, 975)
+        assert cs.lower_bound(self.SAMPLE, 975) != cs.lower_bound(self.SAMPLE, 821)
 
 
 class TestPowerDevigScore:
@@ -300,12 +402,17 @@ TODAY = date(2026, 11, 11)
 
 
 class TestRefusals:
-    def test_a_grid_file_follows_round_ones_rule(self, directory: Path) -> None:
+    def test_a_grid_file_links_to_a_rounds_rule(self, directory: Path) -> None:
         path = write_grid(
             directory, selection_rule="https://github.com/Acusick1/odds/issues/999#rule"
         )
-        with pytest.raises(cs.SelectionRefused, match="not round 1's rule"):
+        with pytest.raises(cs.SelectionRefused, match="no round's rule"):
             cs.load_selectable(path, directory, TODAY)
+
+    def test_a_round_two_grid_file_is_selectable(self, directory: Path) -> None:
+        path = write_grid(directory, selection_rule=ROUND_TWO_LINK)
+
+        assert cs.load_selectable(path, directory, TODAY).selection_rule == ROUND_TWO_LINK
 
     def test_an_unregistered_rule_is_refused_by_name(self, directory: Path) -> None:
         path = write_grid(directory, rule="no_such_rule")

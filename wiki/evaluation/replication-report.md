@@ -10,7 +10,7 @@ sources:
 mentions:
   - odds_analytics.candidate_backtest.collect
   - odds_analytics.cell_selection.bootstrap_interval
-  - odds_analytics.cell_selection.DEVELOPMENT_BLOCKS
+  - odds_analytics.cell_selection.ROUND_ONE
 status: stable
 ---
 
@@ -24,7 +24,7 @@ status: stable
 
 ## Blocks
 
-`odds_analytics.replication.REPLICATION_BLOCKS` holds the blocks, every one outside the [cell selection's blocks](cell-selection.md#replay) (`odds_analytics.cell_selection.DEVELOPMENT_BLOCKS`) and the [sealed holdout](candidate-backtest.md#sealed-holdout):
+`odds_analytics.replication.REPLICATION_BLOCKS` holds the blocks, every one outside round 1's [cell selection blocks](cell-selection.md#rules) (`odds_analytics.cell_selection.ROUND_ONE`) and the [sealed holdout](candidate-backtest.md#sealed-holdout):
 
 | Block | Days, inclusive | Leagues |
 |---|---|---|
@@ -41,7 +41,7 @@ status: stable
 
 `odds_analytics.replication.replicate` replays each block with `odds_analytics.candidate_backtest.collect`, the [backtest's replay](candidate-backtest.md#replay), so the seal applies. The draft of a block (`odds_analytics.replication.block_draft`) is the candidate with the block's leagues added after its own, and only the block's leagues are replayed, on the block's days. A rule that reads the kick-offs of every league it bets in, such as the crowded-gap rule's concurrent kick-offs ([game context](candidate-rules.md#game-context)), so counts the candidate's own leagues with the block's.
 
-`odds_analytics.replication.score` scores each block, over the bets with a close: the bets placed, the bets with a close and their distinct events, the mean EV and its 90% event-clustered interval from `odds_analytics.cell_selection.bootstrap_interval`, the interval the cell selection's lower bound comes from, and the bets counted by the source of their close.
+`odds_analytics.replication.score` scores each block, over the bets with a close: the bets placed, the bets with a close and their distinct events, the mean EV and its 90% event-clustered interval from `odds_analytics.cell_selection.bootstrap_interval` with round 1's seed, the interval the cell selection's lower bound comes from, and the bets counted by the source of their close.
 
 ## Output
 

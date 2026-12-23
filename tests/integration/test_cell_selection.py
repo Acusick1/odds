@@ -1,5 +1,5 @@
-"""Round 1's cell selection end to end: a small grid replayed on stored development events,
-the picked cell written and loaded back as the holdout's plan."""
+"""Cell selection end to end: a small grid replayed on stored development events under each
+round's rule, the picked cell written and loaded back as the holdout's plan."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ STRONG = (2.2, 3.0, 3.0)
 WEAK = (2.08, 3.0, 3.0)
 
 
-def prereg() -> dict[str, object]:
+def prereg(selection_rule: str = cs.ROUND_ONE.link) -> dict[str, object]:
     return {
         "issue": 900,
         "name": "small-grid",
@@ -38,7 +38,7 @@ def prereg() -> dict[str, object]:
         "market": "1x2",
         "leagues": ["soccer_epl", "soccer_spain_la_liga"],
         "grid": GRID,
-        "selection_rule": cs.ROUND_ONE_RULE,
+        "selection_rule": selection_rule,
     }
 
 
@@ -60,15 +60,20 @@ async def add_events(session: Any) -> None:
     )
 
 
+def grid_file(tmp_path: Path, selection_rule: str = cs.ROUND_ONE.link) -> tuple[Path, Path]:
+    directory = tmp_path / "candidates"
+    (directory / "preregistrations").mkdir(parents=True)
+    path = directory / "preregistrations" / f"{STEM}.yaml"
+    path.write_text(yaml.safe_dump(prereg(selection_rule)))
+    return path, directory
+
+
 class TestSelectCell:
     async def test_picks_from_a_small_grid_and_the_holdout_loads_the_selection(
         self, pglite_async_session: Any, tmp_path: Path
     ) -> None:
         await add_events(pglite_async_session)
-        directory = tmp_path / "candidates"
-        (directory / "preregistrations").mkdir(parents=True)
-        path = directory / "preregistrations" / f"{STEM}.yaml"
-        path.write_text(yaml.safe_dump(prereg()))
+        path, directory = grid_file(tmp_path)
 
         result = await cs.select_cell(pglite_async_session, path, directory, date(2026, 11, 11))
 
@@ -103,3 +108,28 @@ class TestSelectCell:
             "max_input_age_minutes": 10,
         }
         assert plan.prereg.stem == STEM
+
+    async def test_a_round_two_grid_replays_epls_2025_26_but_not_la_ligas(
+        self, pglite_async_session: Any, tmp_path: Path
+    ) -> None:
+        await add_events(pglite_async_session)
+        await add_event(pglite_async_session, 998, datetime(2025, 9, 1, 15, 0, tzinfo=UTC))
+        path, directory = grid_file(tmp_path, cs.ROUND_TWO.link)
+
+        result = await cs.select_cell(pglite_async_session, path, directory, date(2026, 11, 11))
+
+        assert result.rule == cs.ROUND_TWO
+        assert [b.name for b in result.blocks] == ["football 2021-24", "six leagues 2024-26"]
+        loose = result.scores[0]
+        assert [(b.bets, b.mean_ev) for b in loose.blocks] == [
+            (0, None),
+            (61, pytest.approx(0.09, abs=0.01)),
+        ]
+        placed = {b.event_id for _, bets in result.replays[0].blocks for b in bets}
+        assert 998 in placed and 999 not in placed
+        assert (
+            loose.lower_bound
+            == cs.bootstrap_interval(
+                [b for _, bets in result.replays[0].blocks for b in bets], cs.ROUND_TWO.seed
+            )[0]
+        )
