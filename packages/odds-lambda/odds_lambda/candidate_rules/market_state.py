@@ -52,12 +52,27 @@ class PolymarketPrice:
 
 
 @dataclass(frozen=True)
+class ExchangeSpread:
+    """The Betfair Exchange's best back and lay prices of one outcome on one line of a
+    snapshot."""
+
+    back: float
+    lay: float
+
+    @property
+    def relative(self) -> float:
+        """The back-lay spread as a fraction of the back price."""
+        return (self.lay - self.back) / self.back
+
+
+@dataclass(frozen=True)
 class MarketState:
     """One event's ``market`` at ``decision_time``, from the retail snapshot ``snapshot_id``
     stamped at or before it.
 
     ``retail`` holds each line's UK retail back prices per book, ``exchange`` each line's
-    devigged exchange price in that snapshot, and ``polymarket`` each line's Polymarket price;
+    devigged exchange price in that snapshot, ``exchange_spread`` each line's exchange back and
+    lay per outcome in that snapshot, and ``polymarket`` each line's Polymarket price;
     a market without lines has the one line None. Every mapping is read-only, and
     ``input_ids`` is fixed when the state is built, so nothing a rule does changes what the
     decision records. ``also`` holds the state of each extra market
@@ -82,6 +97,9 @@ class MarketState:
         default_factory=lambda: MappingProxyType({})
     )
     exchange: Mapping[Line, ExchangePrice] = field(default_factory=lambda: MappingProxyType({}))
+    exchange_spread: Mapping[Line, Mapping[Outcome, ExchangeSpread]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     polymarket: Mapping[Line, PolymarketPrice] = field(default_factory=lambda: MappingProxyType({}))
     also: Mapping[Market, MarketState] = field(default_factory=lambda: MappingProxyType({}))
     lookbacks: Mapping[int, MarketState] = field(default_factory=lambda: MappingProxyType({}))
@@ -152,6 +170,32 @@ def _exchange(snapshot: Sequence[Quote], market: Market) -> Mapping[Line, Exchan
     return MappingProxyType(prices)
 
 
+def _exchange_spread(
+    snapshot: Sequence[Quote], market: Market
+) -> Mapping[Line, Mapping[Outcome, ExchangeSpread]]:
+    sides: dict[Side, dict[Line, dict[Outcome, float]]] = {Side.BACK: {}, Side.LAY: {}}
+    for q in snapshot:
+        if (
+            q.bookmaker == EXCHANGE_BOOKMAKER
+            and q.side in sides
+            and is_bettable_line(market, q.line)
+        ):
+            sides[q.side].setdefault(q.line, {})[q.outcome] = q.price
+    backs, lays = sides[Side.BACK], sides[Side.LAY]
+    return MappingProxyType(
+        {
+            line: MappingProxyType(
+                {
+                    outcome: ExchangeSpread(back, lays[line][outcome])
+                    for outcome, back in backs[line].items()
+                    if outcome in lays[line]
+                }
+            )
+            for line in backs.keys() & lays.keys()
+        }
+    )
+
+
 def _polymarket(snapshot: Sequence[Quote], market: Market) -> Mapping[Line, PolymarketPrice]:
     lines = {q.line for q in snapshot if is_bettable_line(market, q.line)}
     prices: dict[Line, PolymarketPrice] = {}
@@ -165,13 +209,12 @@ def _polymarket(snapshot: Sequence[Quote], market: Market) -> Mapping[Line, Poly
     return MappingProxyType(prices)
 
 
-def _co_timed(snapshot: Sequence[Quote], books: frozenset[str]) -> bool:
-    quoted = {q.bookmaker for q in snapshot}
-    return EXCHANGE_BOOKMAKER in quoted and bool(quoted & books)
-
-
 def _quotes_retail(snapshot: Sequence[Quote], books: frozenset[str]) -> bool:
     return any(q.bookmaker in books for q in snapshot)
+
+
+def _quotes_exchange(snapshot: Sequence[Quote], side: Side) -> bool:
+    return any(q.bookmaker == EXCHANGE_BOOKMAKER and q.side is side for q in snapshot)
 
 
 def _in_run(quoted: Iterable[Quote], market: Market, run: Sequence[Quote]) -> list[Quote]:
@@ -208,12 +251,26 @@ def _own_state(
     books: frozenset[str],
 ) -> MarketState:
     state = _no_input(event, market, decision_time)
+    sides = {Side.BACK}
+    if SharpInput.EXCHANGE_LAY in sharp_inputs:
+        sides.add(Side.LAY)
     retail_quotes = [
         q
         for q in quoted
-        if q.market == market and q.source in RETAIL_SOURCES and q.side is Side.BACK
+        if q.market == market
+        and q.source in RETAIL_SOURCES
+        and q.side in sides
+        and (q.side is Side.BACK or q.bookmaker == EXCHANGE_BOOKMAKER)
     ]
-    accept = _co_timed if SharpInput.EXCHANGE in sharp_inputs else _quotes_retail
+    needed_sides = [
+        side
+        for side, needed in ((Side.BACK, SharpInput.EXCHANGE), (Side.LAY, SharpInput.EXCHANGE_LAY))
+        if needed in sharp_inputs
+    ]
+
+    def co_timed(run: Sequence[Quote]) -> bool:
+        return _quotes_retail(run, books) and all(_quotes_exchange(run, s) for s in needed_sides)
+
     extra_sharp = sharp_inputs & {SharpInput.EXCHANGE}
 
     def extras(run: Sequence[Quote]) -> dict[Market, MarketState]:
@@ -232,7 +289,7 @@ def _own_state(
         }
 
     def accepted(run: Sequence[Quote]) -> bool:
-        return accept(run, books) and all(s.has_input for s in extras(run).values())
+        return co_timed(run) and all(s.has_input for s in extras(run).values())
 
     snapshot = latest_snapshot(retail_quotes, decision_time, accepted)
     if snapshot is None or decision_time - snapshot[0].snapshot_time > max_input_age:
@@ -265,6 +322,11 @@ def _own_state(
         snapshot_time=snapshot[0].snapshot_time,
         retail=_retail(snapshot, market, books),
         exchange=_exchange(snapshot, market),
+        exchange_spread=(
+            _exchange_spread(snapshot, market)
+            if SharpInput.EXCHANGE_LAY in sharp_inputs
+            else MappingProxyType({})
+        ),
         polymarket=polymarket,
         also=MappingProxyType(also),
         input_ids=(
@@ -293,18 +355,21 @@ def build_market_state(
 
     The retail input is the latest snapshot of the market from a ``RETAIL_SOURCES`` source,
     stamped at or before t, whose back prices quote one of ``books`` and, when the rule needs
-    ``SharpInput.EXCHANGE``, the Betfair Exchange too, so both prices were taken together. When
+    ``SharpInput.EXCHANGE``, the Betfair Exchange too, so both prices were taken together; when
+    it needs ``SharpInput.EXCHANGE_LAY``, the snapshot must also quote an exchange lay. When
     the rule needs ``SharpInput.POLYMARKET``, the Polymarket input is the latest Polymarket
     snapshot of the market stamped at or before t whose mids price every outcome of a line.
     The state has no inputs unless each needed input is at most ``max_input_age`` old. Only
     bettable lines (``is_bettable_line``) count. Retail is the back prices of ``books`` per
     line. A line's exchange price is the retail snapshot's devigged Betfair Exchange backs on
     that line, when they price every outcome with an overround of at most
-    ``MAX_EXCHANGE_OVERROUND``. A line's Polymarket price is its mids' implied probabilities
-    normalised to sum to 1.
+    ``MAX_EXCHANGE_OVERROUND``. With ``SharpInput.EXCHANGE_LAY``, a line's exchange spread holds
+    each outcome the snapshot quotes both an exchange back and lay for on that line. A line's
+    Polymarket price is its mids' implied probabilities normalised to sum to 1.
 
     Each of ``also_markets`` is read as a state of its own, in ``MarketState.also``, with the
-    retail input chosen by the same rule (and the exchange when needed, never Polymarket) from
+    retail input chosen by the same rule (and the exchange backs when needed, never the
+    exchange lays or Polymarket) from
     the quotes of the same source run as the market's retail snapshot: the same payload where
     the writer stored one, else the same source. The market's retail snapshot is the latest one
     for which every extra market has such an input, and the state has no inputs when that

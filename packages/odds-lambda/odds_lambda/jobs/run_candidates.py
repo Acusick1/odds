@@ -40,6 +40,7 @@ from odds_lambda.candidate_rules import (
     RuleParams,
     RuleSpec,
     Selection,
+    SharpInput,
     candidate_leagues,
     decision_times,
     run_rule,
@@ -98,8 +99,9 @@ def select_candidates(sport: SportKey, today: datetime) -> CandidateSelection:
     """Active rule candidates that bet in ``sport``, have started and validate, from the
     process's ``registry_snapshot``.
 
-    An invalid candidate, or one whose rule needs a fitted model (which only a replay fits), is
-    skipped and listed in ``invalid``; an unreadable registry skips them all.
+    An invalid candidate, one whose rule needs a fitted model (which only a replay fits), or one
+    whose rule reads the exchange lay (whose live source is not chosen yet), is skipped and
+    listed in ``invalid``; an unreadable registry skips them all.
     """
     try:
         snapshot = registry_snapshot()
@@ -118,10 +120,16 @@ def select_candidates(sport: SportKey, today: datetime) -> CandidateSelection:
         ):
             continue
         spec = RULES.get(candidate.rule)
+        error: ValueError | None
         if isinstance(spec, ModelRuleSpec):
-            error: ValueError | None = ValueError(
+            error = ValueError(
                 f"candidate {candidate.name!r}: rule {candidate.rule!r} needs a fitted model, "
                 "which only the replay backtest fits; the live runner does not run it"
+            )
+        elif spec is not None and SharpInput.EXCHANGE_LAY in spec.sharp_inputs:
+            error = ValueError(
+                f"candidate {candidate.name!r}: rule {candidate.rule!r} reads the Betfair "
+                "Exchange lay, whose live source is not chosen yet; the live runner does not run it"
             )
         else:
             error = snapshot.invalid.get(candidate.name)
