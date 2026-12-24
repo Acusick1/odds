@@ -1,7 +1,7 @@
 ---
 type: reference
 title: Configuration (Settings)
-description: The Settings sections and env names, the JSON list fields, what is read at import, and the variables read with os.getenv outside Settings.
+description: The Settings sections and env names, the JSON list fields, the committed schedule profiles, what is read at import, and the variables read with os.getenv outside Settings.
 sources:
   - odds_core.config.Settings
   - odds_core.config.ConfigSection
@@ -16,6 +16,8 @@ sources:
   - odds_core.alerts.alert_manager
   - odds_cli.db_override.override_database_url
   - odds_lambda.scheduling.backends.aws
+  - schedules/production.env
+  - schedules/aws.env
 status: stable
 ---
 
@@ -48,6 +50,25 @@ A section reads `<env_prefix><FIELD>` for each field, and a field with a string 
 ## List fields and the template
 
 List fields (`SPORTS`, `MARKETS`, `REGIONS`, `SCHEDULER_BOOTSTRAP_JOBS`) are parsed as JSON arrays, and `BOOKMAKERS` as a JSON object of sport key to book list that replaces the whole default map; a comma-separated value makes `odds_core.config.get_settings()` raise `SettingsError`. The template leaves these fields commented out ([Databases and environments](databases-and-environments.md#environments)). `odds_core.config.SchedulerConfig` generates the code default for `SCHEDULER_BOOTSTRAP_JOBS` from `odds_core.job_specs.default_bootstrap_jobs`: the production job set, which includes `run-candidates`, `fetch-injuries`, `fetch-mlb-results` and `backup-database`, with `agent-run` excluded by its record ([Where each job runs](../scheduling/job-deployment-matrix.md#where-each-job-runs)).
+
+## Schedule profiles
+
+Two committed files hold the settings that decide which leagues are collected and which jobs run. They hold no secrets, which `tests/unit/test_schedule_profile.py` checks along with the exact job names each gives.
+
+- `schedules/production.env` is the documented production schedule: `SPORTS`, `SCHEDULER_BOOTSTRAP_JOBS` and `BETFAIR_ENABLED`.
+- `schedules/aws.env` goes on top of it for a collector on AWS. It leaves out `run-candidates`, `backup-database` and the two OddsPortal jobs. A list setting replaces the whole list, so it repeats the jobs it keeps.
+
+Load them by naming the files, relative to the repo root, in `UV_ENV_FILE`, which every `uv run` reads ([uv](https://docs.astral.sh/uv/reference/environment/#uv_env_file)):
+
+```bash
+export UV_ENV_FILE=schedules/production.env                        # production
+export UV_ENV_FILE="schedules/production.env schedules/aws.env"    # AWS
+uv run odds scheduler info
+```
+
+uv puts the values in the process environment, so they override `.env`. A later file overrides an earlier one, and a variable already exported overrides both. A missing file fails the command. JSON values need single quotes, because uv strips the double quotes of an unquoted value. A command started without `uv run` does not load a profile.
+
+The production host has not adopted the profile: its `.env` sets its schedule, which may differ. Setting the variable in the scheduler's unit is [an optional install step](../scheduling/howto-run-scheduler-service.md#install-the-unit).
 
 ## Read at import
 
