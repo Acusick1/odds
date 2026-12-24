@@ -1,0 +1,11 @@
+[Unit]
+Description=Dump the collector's database to S3
+After=docker.service
+OnFailure=odds-collector-dump-alert.service
+
+[Service]
+Type=oneshot
+# Without a limit a hung upload would block every later dump and never alert. It covers the
+# 15 minutes dump.sh waits for a setup.
+TimeoutStartSec=45min
+ExecStart=/opt/odds/deployment/collector/dump.sh hourly

@@ -16,7 +16,8 @@ PYTHON_VERSION=3.13
 
 # An interrupted `up` leaves this running on the VM, so a second one must not start beside it.
 exec 9>/run/odds-collector.lock
-if ! flock -n 9; then
+# An hourly dump holds it too, but only briefly.
+if ! flock -w 120 9; then
     echo "setup.sh: another setup or dump is still running on the VM; try again when it ends" >&2
     exit 1
 fi
@@ -123,7 +124,8 @@ say "==> code at ${commit:0:12}"
 checkout "$commit"
 # The commit may define Postgres differently.
 as_odds docker compose up -d --wait postgres
-install -m 644 "$here/odds-collector.service" /etc/systemd/system/odds-collector.service
+install -m 644 "$here"/odds-collector{.service,-dump.service,-dump.timer,-dump-alert.service} \
+    /etc/systemd/system/
 systemctl daemon-reload
 # The unit is the one place that names the schedule profiles.
 UV_ENV_FILE="$(systemctl show odds-collector -p Environment --value | sed -nE 's/.*"UV_ENV_FILE=([^"]*)".*/\1/p')"
@@ -161,6 +163,7 @@ fi
 say "==> scheduler"
 echo "$commit" >"$state/commit"
 "$here/start.sh"
+systemctl enable --quiet --now odds-collector-dump.timer
 say "collector running ${commit:0:12}"
 if (( ${#unseeded[@]} > 0 )); then
     say "WARNING: these jobs failed, so their leagues may collect nothing for up to a day: ${unseeded[*]}"

@@ -23,6 +23,12 @@ SECRET_VALUES = {
     "BETFAIR_USERNAME": "user-secret",
     "BETFAIR_PASSWORD": "pa'ss\\word-secret",
     "BETFAIR_APP_KEY": "app-secret",
+    "COLLECTOR_DISCORD_WEBHOOK_URL": "https://discord.example/webhook-secret",
+    "COLLECTOR_DEAD_MANS_SWITCH_URL": "https://ping.example/ping-secret",
+}
+VM_NAMES = {
+    "COLLECTOR_DISCORD_WEBHOOK_URL": "DISCORD_WEBHOOK_URL",
+    "COLLECTOR_DEAD_MANS_SWITCH_URL": "DEAD_MANS_SWITCH_URL",
 }
 
 STAND_IN = """#!{python}
@@ -199,7 +205,8 @@ class TestUp:
         parameters = json.loads((host / "parameters.json").read_text())
         (host / "vm.env").write_text(parameters["/odds-collector/env"]["Value"])
         settings = dotenv_values(host / "vm.env")
-        assert {name: settings[name] for name in SECRET_VALUES} == SECRET_VALUES
+        assert {name: settings[VM_NAMES.get(name, name)] for name in SECRET_VALUES} == SECRET_VALUES
+        assert settings["ALERT_ENABLED"] == "true"
         assert parameters["/odds-collector/betfair-cert"]["Value"] == "cert-secret"
         assert parameters["/odds-collector/betfair-key"]["Value"] == "key-secret"
         assert {p["Type"] for p in parameters.values()} == {"SecureString"}

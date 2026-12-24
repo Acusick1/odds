@@ -159,7 +159,7 @@ class TestUnsettledNbaEvents:
     async def test_health_monitor_covers_nba_but_not_the_previous_season(
         self, pglite_async_session: Any
     ) -> None:
-        from odds_lambda.health_monitor import UNSETTLED_AGE, UNSETTLED_SPORTS
+        from odds_lambda.health_monitor import SETTLING_JOBS, UNSETTLED_AGE
         from odds_lambda.storage.unsettled_events import find_unsettled_events
 
         pglite_async_session.add(
@@ -182,5 +182,5 @@ class TestUnsettledNbaEvents:
             datetime(2026, 10, 31, tzinfo=UTC),
         )
 
-        assert "basketball_nba" in UNSETTLED_SPORTS
+        assert "basketball_nba" in SETTLING_JOBS
         assert stuck == []

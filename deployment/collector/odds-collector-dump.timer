@@ -1,0 +1,9 @@
+[Unit]
+Description=Dump the collector's database every hour
+
+[Timer]
+OnCalendar=*:20
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -10,6 +10,12 @@ echo "commit     $(git -c safe.directory="$PWD" log -1 --format='%h %s')"
 echo "scheduler  $(systemctl is-active odds-collector || true), restarts $(systemctl show odds-collector -p NRestarts --value)"
 echo "memory     $(free -m | awk '/^Mem/ {print $3 " of " $2 " MB used"} /^Swap/ {print ", swap " $3 " MB"}' | tr -d '\n')"
 echo "disk       $(df -h --output=pcent / | tail -1 | tr -d ' ') used"
+last_dump=/var/lib/odds-collector/last-dump
+if [[ -f "$last_dump" ]]; then
+    echo "good dump  $(( ($(date +%s) - $(stat -c %Y "$last_dump")) / 60 )) minutes ago, $(<"$last_dump")"
+else
+    echo "good dump  none yet"
+fi
 
 echo
 echo "Latest snapshots (UTC)"
