@@ -9,7 +9,7 @@ set -euo pipefail
 # setup.sh and the final dump hold the lock themselves when they call this.
 if [[ -z "${COLLECTOR_LOCKED:-}" ]]; then
     exec 9>/run/odds-collector.lock
-    if ! flock -n 9; then
+    if ! flock -w 120 9; then
         echo "start.sh: a setup or dump is still running on the VM" >&2
         exit 1
     fi

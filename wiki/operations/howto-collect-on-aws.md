@@ -21,7 +21,9 @@ Run every step from the repo root on a development machine with `terraform`, `gi
 1. **Check that the production host is really down.** Both hosts collecting for long doubles the load on every source and the Odds API spend.
 2. **Set the secrets in the local `.env`.** The script reads the settings below and names any that is missing:
    - `ODDS_API_KEYS`, the EPL key then the NBA key, separated by a comma ([keys](../collection/odds-api-client.md#retry-and-keys)). With one key, here or in `ODDS_API_KEY`, `fetch-odds-nba` fails and everything else collects;
-   - `BETFAIR_USERNAME`, `BETFAIR_PASSWORD`, `BETFAIR_APP_KEY`, and the certificate paths `BETFAIR_CERT_FILE` and `BETFAIR_CERT_KEY` ([Betfair client](../collection/betfair-exchange.md)).
+   - `BETFAIR_USERNAME`, `BETFAIR_PASSWORD`, `BETFAIR_APP_KEY`, and the certificate paths `BETFAIR_CERT_FILE` and `BETFAIR_CERT_KEY` ([Betfair client](../collection/betfair-exchange.md));
+   - `COLLECTOR_DISCORD_WEBHOOK_URL`, a webhook of the alerts channel whose name says AWS, so its alerts are not taken for production's;
+   - `COLLECTOR_DEAD_MANS_SWITCH_URL`, the ping URL of a [healthchecks.io](https://healthchecks.io/docs/) check of its own, with a period and a grace time of 1 h.
 3. **Read the plan.** `uv run python scripts/collector.py plan` shows what would be created and changes nothing.
 4. **Create it.** `uv run python scripts/collector.py up` shows the plan again and asks for `yes`. It runs the head of `main`; `--commit` picks another pushed commit.
    - If it fails, its message says whether the VM is collecting. Fix the cause and run it again; it carries on from what exists.
@@ -29,11 +31,12 @@ Run every step from the repo root on a development machine with `terraform`, `gi
 
 ## Check it
 
-`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), and the latest dump.
+`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
 
 - A league with no game in the next 28 days has no snapshots, because its collectors are [dormant](../scheduling/decision-engine.md#dormancy).
-- The collector sends no alerts, so check it by hand.
-- For a shell, install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then run `aws ssm start-session --region eu-west-2 --target <instance id>`. The scheduler's log is `journalctl -u odds-collector`.
+- Alerts from the AWS webhook are the collector's. Besides [production's alerts](alerts.md), it sends one when an hourly dump fails. With one Odds API key, expect failure alerts from `fetch-odds-nba`, several on a day with NBA games.
+- healthchecks.io alerts when the VM or its scheduler has stopped ([dead-man's switch](health-monitor.md#dead-mans-switch)). Pause its check after `down`.
+- For a shell, install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then run `aws ssm start-session --region eu-west-2 --target <instance id>`. The scheduler's log is `journalctl -u odds-collector`, and the dumps' is `journalctl -u odds-collector-dump`.
 
 If a source refuses the VM's address, leave it refused. Do not change address or use a proxy to get round it.
 

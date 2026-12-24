@@ -93,6 +93,9 @@ class TestScheduleProfile:
     def test_aws_leaves_out_candidates_backup_and_oddsportal(self) -> None:
         assert job_names(load_settings(AWS)) == COLLECTION_JOBS
 
+    def test_aws_starts_the_health_check_after_every_job_it_checks(self) -> None:
+        assert load_settings(AWS).scheduler.bootstrap_jobs[-1] == "check-health"
+
     @pytest.mark.parametrize("env_files", [PRODUCTION, AWS])
     def test_no_scheduled_job_is_switched_off_by_a_setting(self, env_files: str) -> None:
         settings = load_settings(env_files)

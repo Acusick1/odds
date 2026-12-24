@@ -42,12 +42,17 @@ KEY_PARAMETER = "/odds-collector/betfair-key"
 PARAMETERS = (ENV_PARAMETER, CERT_PARAMETER, KEY_PARAMETER)
 
 BETFAIR_SETTINGS = ("BETFAIR_USERNAME", "BETFAIR_PASSWORD", "BETFAIR_APP_KEY")
+# The collector's own webhook and ping URL, so its alerts are never taken for production's.
+ALERT_SETTINGS = {
+    "COLLECTOR_DISCORD_WEBHOOK_URL": "DISCORD_WEBHOOK_URL",
+    "COLLECTOR_DEAD_MANS_SWITCH_URL": "DEAD_MANS_SWITCH_URL",
+}
 CERT_SETTINGS = ("BETFAIR_CERT_FILE", "BETFAIR_CERT_KEY")
 VM_SETTINGS = {
     "DATABASE_URL": "postgresql+asyncpg://postgres:postgres@localhost:5433/odds",
     "BETFAIR_CERT_FILE": ".betfair/client.crt",
     "BETFAIR_CERT_KEY": ".betfair/client.key",
-    "ALERT_ENABLED": "false",
+    "ALERT_ENABLED": "true",
 }
 
 POLL_SECONDS = 5
@@ -134,7 +139,9 @@ def load_secrets(env_path: Path) -> Secrets:
         raise CollectorError(f"{env_path} not found; name the file with --env-file")
     settings = {name: value for name, value in dotenv_values(env_path).items() if value}
     problems = [
-        f"{name} is not set" for name in BETFAIR_SETTINGS + CERT_SETTINGS if name not in settings
+        f"{name} is not set"
+        for name in (*BETFAIR_SETTINGS, *CERT_SETTINGS, *ALERT_SETTINGS)
+        if name not in settings
     ]
     keys_setting = settings.get("ODDS_API_KEYS") or settings.get("ODDS_API_KEY") or ""
     odds_api_keys = [key.strip() for key in keys_setting.split(",") if key.strip()]
@@ -152,6 +159,7 @@ def load_secrets(env_path: Path) -> Secrets:
     vm_settings = (
         {"ODDS_API_KEYS": ",".join(odds_api_keys)}
         | {name: settings[name] for name in BETFAIR_SETTINGS}
+        | {vm_name: settings[name] for name, vm_name in ALERT_SETTINGS.items()}
         | VM_SETTINGS
     )
     return Secrets(
@@ -360,7 +368,7 @@ bash /root/collector-setup.sh {quoted}
 
 FINAL_DUMP_SCRIPT = f"""
 exec 9>/run/odds-collector.lock
-flock -n 9 || {{ echo "a setup is still running on the VM; try again when it ends" >&2; exit 1; }}
+flock -w 600 9 || {{ echo "another setup or dump is still running on the VM; try again when it ends" >&2; exit 1; }}
 export COLLECTOR_LOCKED=1
 systemctl stop odds-collector 2>/dev/null || true
 if ! {VM_REPO}/{VM_SCRIPTS}/dump.sh final; then
