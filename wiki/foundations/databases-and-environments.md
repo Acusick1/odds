@@ -59,7 +59,7 @@ The `postgres` service sets `shm_size: 1g` (`docker-compose.yml`). Docker's defa
 
 ### The agent database role
 
-The betting agent subprocess swaps in `AGENT_DATABASE_URL`, from the shell or `.env`, when set (`odds_lambda.jobs.agent_run._build_agent_subprocess_env`). That `odds_agent` role has SELECT on everything, INSERT/UPDATE on `bets`, `briefs` and `agent_wakeups`, and write access to the APScheduler tables (needed by the MCP tool `odds_mcp.server.refresh_scrape`). When the variable is unset the agent inherits the write-capable DSN and only logs a warning ([Database role](../agent/agent-run-job.md#database-role)).
+The betting agent subprocess swaps in `AGENT_DATABASE_URL`, from the shell or `.env`, when set (`odds_lambda.jobs.agent_run._build_agent_subprocess_env`). That `odds_agent` role has SELECT on everything, INSERT/UPDATE on `bets`, `briefs` and `agent_wakeups`, and write access to the APScheduler tables (needed by the MCP tool `odds_mcp.server.refresh_scrape`, which queues its scrape there). When the variable is unset the agent inherits the write-capable DSN and only logs a warning ([Database role](../agent/agent-run-job.md#database-role)).
 
 ### The `--db` flag
 

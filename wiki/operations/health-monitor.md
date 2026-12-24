@@ -120,7 +120,7 @@ Each market is checked on its own, so a source that keeps writing one market can
 
 | Source | Horizon | Markets | Overnight window | Threshold (active hours) |
 |---|---|---|---|---|
-| OddsPortal | 48 h | each football league `1x2`, `totals`; MLB `h2h`; NBA `h2h`, `totals`, `spreads` (from each `odds_lambda.jobs.fetch_oddsportal.LEAGUE_SPECS` entry's horizon and feed markets) | yes | 2 h under 3 h to kick-off, 3 h at 3-12 h, 6 h beyond (cadence 0.5, 1, then 2 h) |
+| OddsPortal | 48 h | each football league `1x2`; MLB `h2h`; NBA `h2h`, `totals`, `spreads` (from each `odds_lambda.jobs.fetch_oddsportal.LEAGUE_SPECS` entry's horizon and routine markets) | yes | 4.5 h under 3 h to kick-off, 6 h at 3-12 h, 12 h beyond (`odds_lambda.jobs.fetch_oddsportal.ROW_CADENCE`, slower than the runs) |
 | Betfair Exchange | 72 h football, 6 h MLB and NBA | each football league `1x2`, `totals`; MLB and NBA `h2h` (horizon and markets from each `odds_lambda.betfair.constants.SPORT_CONFIG` entry) | yes | 2 h under 12 h to kick-off, 6 h beyond (cadence 0.25, 0.5, then 2 h) |
 | Odds API | 48 h EPL (NBA is not checked: its schedule is sparse, so the EPL cadence's threshold would fire between runs) | EPL `1x2`, `spreads`, `totals` | no | 2 h under 3 h to kick-off, 9 h at 3-12 h, 36 h at 12-24 h, 72 h at 24-72 h (cadence 0.5, 3, 12, 24 h) |
 | Polymarket odds | 5 days | EPL `1x2`; NBA `h2h` (from `odds_lambda.polymarket_sports.POLYMARKET_SPORTS`) | yes | 2 h under 3 h to kick-off, then 3 times the tier step (0.25 to 2 h, floored) |

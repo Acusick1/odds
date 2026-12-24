@@ -100,3 +100,47 @@ async def _scrape_upcoming(
         console.print(f"  [yellow]Errors: {len(stats.errors)}[/yellow]")
         for err in stats.errors[:5]:
             console.print(f"    {err}")
+
+
+@app.command("coverage")
+def coverage(
+    days: int = typer.Option(7, "--days", "-n", min=1, help="UTC days to show, today included"),
+) -> None:
+    """Show, per day, the candidate decisions with OddsPortal inputs and how its feeds answered."""
+    asyncio.run(_coverage(days))
+
+
+async def _coverage(days: int) -> None:
+    from datetime import UTC, datetime
+
+    from odds_core.database import async_session_maker
+    from odds_lambda.candidate_rules.snapshot import registry_snapshot
+    from odds_lambda.oddsportal_client import FEED_NOT_FOUND, FEED_SERVED
+    from odds_lambda.oddsportal_coverage import coverage_window, daily_coverage
+
+    since, until = coverage_window(days, datetime.now(UTC))
+    async with async_session_maker() as session:
+        rows = await daily_coverage(session, registry_snapshot().candidates, since, until)
+
+    table = Table(show_header=True)
+    table.add_column("Day (UTC)")
+    for column in (
+        "Decisions with inputs",
+        "Share",
+        "Feeds served",
+        FEED_NOT_FOUND,
+        "Other failures",
+    ):
+        table.add_column(column, justify="right")
+    for row in rows:
+        served, refused = row.responses[FEED_SERVED], row.responses[FEED_NOT_FOUND]
+        share = f"{row.decisions_served / row.decisions_due:.0%}" if row.decisions_due else "-"
+        table.add_row(
+            row.day.isoformat(),
+            f"{row.decisions_served} of {row.decisions_due}",
+            share,
+            str(served),
+            str(refused),
+            str(row.responses.total() - served - refused),
+        )
+    console.print(table)

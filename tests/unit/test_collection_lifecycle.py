@@ -16,7 +16,6 @@ class TestCollectionLifecycle:
         self,
         *,
         active: bool = True,
-        postbook: bool = True,
         deferred_failure: Exception | None = None,
         failure: BaseException | None = None,
         book_failure: int | None = None,
@@ -57,7 +56,7 @@ class TestCollectionLifecycle:
             events.append("collect")
             if failure is not None:
                 raise failure
-            return CollectionResult(postbook=postbook, failure=deferred_failure)
+            return CollectionResult(failure=deferred_failure)
 
         with (
             patch("odds_lambda.scheduling.collection.self_schedule", side_effect=book),
@@ -97,16 +96,6 @@ class TestCollectionLifecycle:
 
     async def test_dormancy_books_and_heartbeats_without_preparing_or_collecting(self) -> None:
         assert await self.exercise(active=False) == ["decide", "book", "enter", "heartbeat"]
-
-    async def test_empty_success_can_keep_prebooking_without_postbooking(self) -> None:
-        assert await self.exercise(postbook=False) == [
-            "decide",
-            "book",
-            "prepare",
-            "enter",
-            "collect",
-            "heartbeat",
-        ]
 
     async def test_prebooking_failure_prevents_work_and_heartbeat(self) -> None:
         with pytest.raises(OSError) as error:
