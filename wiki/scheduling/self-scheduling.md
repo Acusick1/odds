@@ -37,7 +37,7 @@ The odds collectors share `odds_lambda.scheduling.collection.run_collection`: it
 4. Do the work (usually inside `odds_core.alerts.job_alert_context`, which alerts once per outage; see [Alerts](../operations/alerts.md#delivery)). On the local scheduler `odds_lambda.scheduling.runner.run_chain_job` bounds the run and re-books the chain when it fails with nothing booked ([Local scheduler](local-scheduler.md#scheduling-primitives)).
 5. Re-decide and reschedule, because ingestion may have created events that move the tier.
 
-A local scheduler restart keeps each job's pending run; only a job without one runs its bootstrap function to start the chain ([bootstrap](local-scheduler.md#bootstrap-jobs-and-cron-table)).
+A local scheduler restart keeps each job's pending run; only a job without one has its chain started afresh ([bootstrap](local-scheduler.md#bootstrap-jobs-and-cron-table)).
 
 `fetch-odds` syncs events from the free `/events` endpoint before deciding, so `odds_lambda.scheduling.helpers.get_next_kickoff` sees upstream events ([fetch-odds job](../collection/fetch-odds-job.md)).
 

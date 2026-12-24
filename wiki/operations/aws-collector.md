@@ -49,7 +49,7 @@ CI checks the formatting and validity of both directories ([CI/CD workflows](ci-
 
 The VM records the commit it was last set up at in full, and drops the record before a migration. A failure before the migration goes back to that commit and starts it. Without a record, `start.sh` refuses and a reboot starts nothing, so a failure during or after the migration leaves the scheduler stopped, and `up` says so. A lock on the VM lets one setup or dump run at a time. A setup waits 2 minutes for it, a final dump 10 and an hourly dump 15, before failing. The detail is in `/var/log/odds-collector-setup.log` there.
 
-The service loads both [schedule profiles](../foundations/configuration.md#schedule-profiles), so the profile alone decides what runs, and it restarts after a crash or a reboot.
+The service loads both [schedule profiles](../foundations/configuration.md#schedule-profiles), so the profile alone decides what runs: every collection job, and no candidates. It restarts after a crash or a reboot.
 
 ## Dumps
 
