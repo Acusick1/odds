@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from unittest.mock import DEFAULT, AsyncMock
 
 import pytest
 from odds_core.close import close_quotes, event_close
@@ -18,18 +20,21 @@ from odds_core.models import (
     SnapshotPayload,
 )
 from odds_core.vocabulary import Market, MarketStatus, PriceOutcome, Source, TimeBasis
-from odds_lambda import live_events
+from odds_lambda import live_events, oddsportal_feeds
 from odds_lambda.betfair.client import BetfairBook, BetfairRunner
 from odds_lambda.betfair.constants import SPORT_CONFIG
-from odds_lambda.jobs import fetch_betfair_exchange
+from odds_lambda.jobs import fetch_betfair_exchange, fetch_oddsportal
 from odds_lambda.jobs.fetch_oddsportal import LEAGUE_SPEC_BY_NAME, LeagueScrape, ingest_league
 from odds_lambda.oddsportal_adapter import MatchOdds
+from odds_lambda.oddsportal_client import BookmakerPrices, ListingEvent, SlotWaiter
+from odds_lambda.oddsportal_feeds import FeedQueue
 from odds_lambda.storage.event_resolver import ListedGame, ResolvedEvent, event_lock_key
 from odds_lambda.storage.writers import OddsWriter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.test_helpers import FakeBetfairClient
+from tests.virtual_time import VirtualTime
 
 EPL = "soccer_epl"
 HOME, AWAY = "Arsenal", "Chelsea"
@@ -209,7 +214,7 @@ class TestOddsPortalLiveRun:
 
 
 class TestOddsPortalLive:
-    async def test_writes_each_market_snapshot_with_prices_and_one_payload(
+    async def test_writes_each_market_snapshot_with_its_prices_and_payload(
         self, job_session: AsyncSession
     ) -> None:
         scraped = datetime.now(UTC).replace(microsecond=0)
@@ -224,10 +229,12 @@ class TestOddsPortalLive:
             (Source.ODDSPORTAL, Market.ONE_X_TWO, TimeBasis.OBSERVED),
             (Source.ODDSPORTAL, Market.TOTALS, TimeBasis.OBSERVED),
         ]
-        [payload] = await _all(job_session, SnapshotPayload)
-        assert {s.payload_id for s in snapshots} == {payload.id}
-        assert [m["source"] for m in payload.payload] == ["oddsportal_live"] * 2
-        assert [m["oddsportal_event_id"] for m in payload.payload] == ["Kl1AOZN9"] * 2
+        payloads = {p.id: p.payload for p in await _all(job_session, SnapshotPayload)}
+        assert len({s.payload_id for s in snapshots}) == len(payloads) == 2
+        for snapshot in snapshots:
+            [envelope] = payloads[snapshot.payload_id]
+            assert envelope["source"] == "oddsportal_live"
+            assert envelope["oddsportal_event_id"] == "Kl1AOZN9"
 
         prices = await _all(job_session, Price)
         rows = {
@@ -543,3 +550,59 @@ class TestBetfairTotals:
         )
 
         assert [s.market for s in await _all(job_session, OddsSnapshot)] == [Market.ONE_X_TWO]
+
+
+class TestOddsPortalStoresOnArrival:
+    async def test_a_market_that_cannot_be_written_leaves_the_others(
+        self, job_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        payloads = fetch_oddsportal.store_payload
+        monkeypatch.setattr(
+            fetch_oddsportal,
+            "store_payload",
+            AsyncMock(side_effect=[ConnectionError("gone"), *[DEFAULT] * 9], wraps=payloads),
+        )
+
+        stats = await ingest_league(
+            LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(datetime.now(UTC))
+        )
+
+        assert (stats.snapshots_stored, stats.markets_not_stored) == (1, 1)
+        assert "not stored: ConnectionError: gone" in stats.errors[0]
+
+    async def test_a_cancelled_run_keeps_every_market_already_fetched(
+        self, job_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = datetime.now(UTC)
+        time = VirtualTime(now, io_seconds=0.2)
+        interval = timedelta(seconds=105)
+        monkeypatch.setattr(oddsportal_feeds, "_sleep", time.sleep)
+        queue = FeedQueue(interval, clock=time.now)
+        monkeypatch.setattr(fetch_oddsportal, "process_feed_queue", lambda: queue)
+        monkeypatch.setattr(fetch_oddsportal, "record_feed_responses", AsyncMock())
+        teams = [("Arsenal", "Chelsea"), ("Everton", "Fulham"), ("Liverpool", "Burnley")]
+        events = [
+            ListingEvent(f"id{i}", 1, home, away, now + timedelta(hours=5), f"https://x/#id{i}")
+            for i, (home, away) in enumerate(teams)
+        ]
+
+        async def fetch_market(
+            event: ListingEvent, market: str, context: object, wait_for_slot: SlotWaiter
+        ) -> list[BookmakerPrices]:
+            await wait_for_slot(0, 0)
+            return [BookmakerPrices("16", "bet365", (2.0, 3.3, 4.0), None, None)]
+
+        client = AsyncMock()
+        client.__aenter__.return_value = client
+        client.fetch_listing.return_value = events
+        client.fetch_market.side_effect = fetch_market
+        monkeypatch.setattr(fetch_oddsportal, "OddsPortalClient", lambda **_: client)
+
+        with pytest.raises(asyncio.CancelledError):
+            await time.run(
+                ingest_league(LEAGUE_SPEC_BY_NAME["england-premier-league"]),
+                until=now + 1.5 * interval,
+            )
+
+        assert await _count(job_session, OddsSnapshot) == 2
+        assert await _count(job_session, Price) == 6

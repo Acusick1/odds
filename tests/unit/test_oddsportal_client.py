@@ -18,7 +18,9 @@ import aiohttp
 import pytest
 from odds_lambda import oddsportal_client
 from odds_lambda.oddsportal_client import (
+    FEED_FAULT,
     FEED_MARKETS,
+    FEED_SERVED,
     MAX_FEED_AGE_SECONDS,
     BookmakerContext,
     BookmakerPrices,
@@ -276,6 +278,10 @@ class TestExtractMarket:
         assert [b.volumes for b in extract_market(feed, FEED_MARKETS["1x2"], NAMES)] == [None]
 
 
+class NoSlotLeft(Exception):
+    pass
+
+
 class FakeClient(OddsPortalClient):
     """Client whose HTTP layer replays scripted ``(status, body)`` or ``(status, body, age)``
     responses."""
@@ -283,9 +289,24 @@ class FakeClient(OddsPortalClient):
     def __init__(
         self, responses: list[Any], request_delay: float = 0.0, pacer: RequestPacer | None = None
     ) -> None:
-        super().__init__(request_delay=request_delay, pacer=pacer)
+        self.answers: list[str] = []
+        super().__init__(
+            request_delay=request_delay, pacer=pacer, on_feed_response=self.answers.append
+        )
         self.responses = list(responses)
         self.requests: list[tuple[str, dict[str, str]]] = []
+
+    async def market(
+        self, event: ListingEvent, market_key: str, context: BookmakerContext, slots: int = 9
+    ) -> list[BookmakerPrices]:
+        """``fetch_market`` with ``slots`` feed slots, then none."""
+        left = iter(range(slots))
+
+        async def wait_for_slot(held_scopes: int, refusals: int) -> None:
+            if next(left, None) is None:
+                raise NoSlotLeft
+
+        return await self.fetch_market(event, market_key, context, wait_for_slot)
 
     async def _fetch(self, url: str, headers: dict[str, str]) -> _Response:
         self.requests.append((url, headers))
@@ -333,7 +354,7 @@ class TestClientRequests:
         feed = _feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})
         client = FakeClient([(200, encrypt_payload(feed))], request_delay=1.5)
 
-        result = await client.fetch_market(EVENT, "1x2", CONTEXT)
+        result = await client.market(EVENT, "1x2", CONTEXT)
 
         assert [b.name for b in result] == ["bet365"]
         url, headers = client.requests[0]
@@ -359,75 +380,53 @@ class TestClientRequests:
         feed = _feed({"odds": {}}, key="E-2-2-0-2.5-0")
         client = FakeClient([(200, encrypt_payload(feed))])
 
-        assert await client.fetch_market(EVENT, "over_under_2_5", CONTEXT) == []
+        assert await client.market(EVENT, "over_under_2_5", CONTEXT) == []
         assert "-2-2-" in client.requests[0][0]
 
-    async def test_error_envelope_then_success(
+    @pytest.mark.parametrize(
+        ("refusal", "answer"),
+        [
+            ((200, {"s": 1, "d": {"E": "notFound"}, "refresh": 20}), "notFound"),
+            ((200, PROXY_503), "upstream status 503"),
+            ((429, ""), "HTTP 429"),
+            (TimeoutError(), "TimeoutError"),
+        ],
+    )
+    async def test_a_refused_feed_waits_for_another_slot(
+        self, encrypt_payload: Encrypt, sleeps: list[float], refusal: Any, answer: str
+    ) -> None:
+        if isinstance(refusal, tuple) and isinstance(refusal[1], dict):
+            refusal = (refusal[0], encrypt_payload(refusal[1]))
+        client = FakeClient([refusal, refusal, (200, encrypt_payload(FRESH_FEED))])
+
+        result = await client.market(EVENT, "1x2", CONTEXT)
+
+        assert [b.name for b in result] == ["bet365"]
+        assert client.answers == [answer, answer, FEED_SERVED]
+        assert sleeps == []
+
+    async def test_a_feed_is_requested_only_in_the_slots_it_gets(
         self, encrypt_payload: Encrypt, sleeps: list[float]
     ) -> None:
-        envelope = {"s": 1, "d": {"E": "dcapiexc"}, "refresh": 20}
-        feed = _feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})
-        client = FakeClient([(200, encrypt_payload(envelope)), (200, encrypt_payload(feed))])
-
-        result = await client.fetch_market(EVENT, "1x2", CONTEXT)
-
-        assert len(result) == 1
-        assert len(client.requests) == 2
-        assert 20 in sleeps
-
-    async def test_error_envelope_refresh_is_capped(
-        self, encrypt_payload: Encrypt, sleeps: list[float]
-    ) -> None:
-        envelope = {"s": 1, "d": {"E": "x"}, "refresh": 600}
-        feed = _feed({"odds": {}})
-        client = FakeClient([(200, encrypt_payload(envelope)), (200, encrypt_payload(feed))])
-
-        await client.fetch_market(EVENT, "1x2", CONTEXT)
-
-        assert 30 in sleeps
-        assert 600 not in sleeps
-
-    async def test_persistent_error_envelope_raises_after_two_retries(
-        self, encrypt_payload: Encrypt, sleeps: list[float]
-    ) -> None:
-        envelope = encrypt_payload({"s": 1, "d": {"E": "dcapiexc"}})
+        envelope = encrypt_payload({"s": 1, "d": {"E": "notFound"}})
         client = FakeClient([(200, envelope)] * 3)
 
-        with pytest.raises(OddsPortalError, match="dcapiexc"):
-            await client.fetch_market(EVENT, "1x2", CONTEXT)
+        with pytest.raises(NoSlotLeft):
+            await client.market(EVENT, "1x2", CONTEXT, slots=2)
 
-        assert len(client.requests) == 3
+        assert len(client.requests) == 2
 
     async def test_unsupported_market_raises(self) -> None:
         with pytest.raises(OddsPortalError, match="unsupported market"):
-            await FakeClient([]).fetch_market(EVENT, "spreads", CONTEXT)
-
-    async def test_proxy_wrapped_503_is_retried(
-        self, encrypt_payload: Encrypt, sleeps: list[float]
-    ) -> None:
-        feed = _feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})
-        client = FakeClient([(200, PROXY_503), (200, encrypt_payload(feed))])
-
-        result = await client.fetch_market(EVENT, "1x2", CONTEXT)
-
-        assert [b.name for b in result] == ["bet365"]
-        assert len(client.requests) == 2
-
-    async def test_proxy_wrapped_503_exhausts_retries(self, sleeps: list[float]) -> None:
-        client = FakeClient([(200, PROXY_503)] * 3)
-
-        with pytest.raises(OddsPortalError, match=r"after 3 attempts.*match-event.*status 503"):
-            await client.fetch_market(EVENT, "1x2", CONTEXT)
-
-        assert len(client.requests) == 3
+            await FakeClient([]).market(EVENT, "spreads", CONTEXT)
 
     async def test_proxy_wrapped_404_fails_immediately(self, sleeps: list[float]) -> None:
         client = FakeClient([(200, "URL:/ajax-x_/1/a/ Status: 404")])
 
         with pytest.raises(OddsPortalError, match="upstream status 404 for .*match-event"):
-            await client.fetch_market(EVENT, "1x2", CONTEXT)
+            await client.market(EVENT, "1x2", CONTEXT)
 
-        assert len(client.requests) == 1
+        assert client.answers == [FEED_FAULT]
 
     async def test_503_is_retried(self, sleeps: list[float]) -> None:
         client = FakeClient([(503, ""), (503, ""), (200, EMPTY_LISTING)])
@@ -469,7 +468,7 @@ class TestClientRequests:
         client = FakeClient([(200, "")])
 
         with pytest.raises(OddsPortalError, match="match-event"):
-            await client.fetch_market(EVENT, "1x2", CONTEXT)
+            await client.market(EVENT, "1x2", CONTEXT)
 
     async def test_bookmaker_context(self, oddsportal_fixtures: Path) -> None:
         client = FakeClient(
@@ -525,7 +524,7 @@ class TestFeedCache:
         envelope = encrypt_payload({"s": 1, "d": {"E": "dcapiexc"}})
         client = FakeClient([(200, envelope), (200, encrypt_payload(FRESH_FEED))])
 
-        await client.fetch_market(EVENT, "1x2", CONTEXT)
+        await client.market(EVENT, "1x2", CONTEXT)
 
         busts = [parse_qs(urlsplit(url).query)["cb"] for url, _ in client.requests]
         assert len(busts) == 2
@@ -537,7 +536,7 @@ class TestFeedCache:
     ) -> None:
         client = FakeClient([(200, PROXY_503), (200, encrypt_payload(FRESH_FEED))])
 
-        await client.fetch_market(EVENT, "1x2", CONTEXT)
+        await client.market(EVENT, "1x2", CONTEXT)
 
         assert client.requests[0][0] != client.requests[1][0]
 
@@ -554,35 +553,23 @@ class TestFeedCache:
     ) -> None:
         client = FakeClient([(200, encrypt_payload(FRESH_FEED), age)])
 
-        result = await client.fetch_market(EVENT, "1x2", CONTEXT)
+        result = await client.market(EVENT, "1x2", CONTEXT)
 
         assert [b.name for b in result] == ["bet365"]
         assert len(client.requests) == 1
 
-    async def test_stale_feed_is_retried_with_a_new_bust(
-        self, encrypt_payload: Encrypt, sleeps: list[float]
-    ) -> None:
-        body = encrypt_payload(FRESH_FEED)
-        client = FakeClient([(200, body, 13790.0), (200, body, 0.0)])
-
-        with capture_logs() as logs:
-            result = await client.fetch_market(EVENT, "1x2", CONTEXT)
-
-        assert [b.name for b in result] == ["bet365"]
-        assert client.requests[0][0] != client.requests[1][0]
-        assert [log["age"] for log in logs if log["event"] == "oddsportal_feed_stale"] == [13790.0]
-
     @pytest.mark.parametrize("age", [float(MAX_FEED_AGE_SECONDS + 1), math.inf])
-    async def test_feed_stale_after_a_retry_raises(
+    async def test_a_stale_feed_is_refused(
         self, encrypt_payload: Encrypt, sleeps: list[float], age: float
     ) -> None:
         body = encrypt_payload(FRESH_FEED)
-        client = FakeClient([(200, body, age), (200, body, age)])
+        client = FakeClient([(200, body, age), (200, body, 0.0)])
 
-        with pytest.raises(OddsPortalError, match="CDN cache.*match-event"):
-            await client.fetch_market(EVENT, "1x2", CONTEXT)
+        result = await client.market(EVENT, "1x2", CONTEXT)
 
-        assert len(client.requests) == 2
+        assert [b.name for b in result] == ["bet365"]
+        assert client.requests[0][0] != client.requests[1][0]
+        assert client.answers == ["stale", FEED_SERVED]
 
     @pytest.mark.parametrize(
         ("raw", "expected"), [(None, None), ("0", 0.0), ("13790", 13790.0), ("soon", math.inf)]
@@ -672,26 +659,22 @@ class TestResultsParsing:
 
 class TestRequestPacing:
     async def test_requests_of_one_client_start_request_delay_apart(
-        self, encrypt_payload: Encrypt, sleeps: list[float], clock: FakeClock
+        self, sleeps: list[float], clock: FakeClock
     ) -> None:
-        feed = (200, encrypt_payload(_feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})))
-        client = FakeClient([feed, feed], request_delay=1.5)
+        client = FakeClient([(200, EMPTY_LISTING)] * 2, request_delay=1.5)
 
-        await client.fetch_market(EVENT, "1x2", CONTEXT)
+        await client.fetch_listing("/x/")
         clock.now += 0.5
-        await client.fetch_market(EVENT, "1x2", CONTEXT)
+        await client.fetch_listing("/x/")
 
         assert sleeps == [1.0]
 
-    async def test_clients_in_one_process_share_the_spacing(
-        self, encrypt_payload: Encrypt, sleeps: list[float]
-    ) -> None:
-        feed = (200, encrypt_payload(_feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})))
-        first = FakeClient([feed], request_delay=1.0)
-        second = FakeClient([feed], request_delay=1.0)
+    async def test_clients_in_one_process_share_the_spacing(self, sleeps: list[float]) -> None:
+        first = FakeClient([(200, EMPTY_LISTING)], request_delay=1.0)
+        second = FakeClient([(200, EMPTY_LISTING)], request_delay=1.0)
 
-        await first.fetch_market(EVENT, "1x2", CONTEXT)
-        await second.fetch_market(EVENT, "1x2", CONTEXT)
+        await first.fetch_listing("/x/")
+        await second.fetch_listing("/x/")
 
         assert sleeps == [1.0]
 
@@ -699,72 +682,33 @@ class TestRequestPacing:
         self, sleeps: list[float], clock: FakeClock
     ) -> None:
         pacer = RequestPacer(clock=clock)
-        started: list[float] = []
 
-        async def request() -> None:
-            await pacer.wait(1.0)
-            started.append(clock.now)
+        await asyncio.gather(pacer.wait(1.0), pacer.wait(1.0), pacer.wait(1.0))
 
-        await asyncio.gather(request(), request(), request())
+        assert sum(sleeps) >= 2.0
 
-        assert started == [0.0, 1.0, 2.0]
-
-    async def test_a_priority_request_takes_the_next_slot_before_waiting_ones(
-        self, sleeps: list[float], clock: FakeClock
+    async def test_match_feeds_wait_only_for_their_own_slots(
+        self, encrypt_payload: Encrypt, sleeps: list[float]
     ) -> None:
-        pacer = RequestPacer(clock=clock)
-        order: list[str] = []
-
-        async def request(name: str, priority: bool = False) -> None:
-            await pacer.wait(1.0, priority=priority)
-            order.append(name)
-
-        await asyncio.gather(
-            request("first"), request("normal 1"), request("normal 2"), request("urgent", True)
+        client = FakeClient(
+            [(200, EMPTY_LISTING), (200, encrypt_payload(FRESH_FEED))], request_delay=1.0
         )
 
-        assert order == ["first", "urgent", "normal 1", "normal 2"]
+        await client.fetch_listing("/x/")
+        await client.market(EVENT, "1x2", CONTEXT)
 
-    async def test_a_cancelled_request_gives_up_its_slot(
-        self, sleeps: list[float], clock: FakeClock
-    ) -> None:
-        pacer = RequestPacer(clock=clock)
-        await pacer.wait(1.0)
-        cancelled = asyncio.ensure_future(pacer.wait(1.0))
-        await asyncio.sleep(0)
-        cancelled.cancel()
-
-        await pacer.wait(1.0)
-
-        assert clock.now == 1.0
-
-    async def test_a_prioritised_client_goes_first(
-        self, encrypt_payload: Encrypt, sleeps: list[float], clock: FakeClock
-    ) -> None:
-        feed = (200, encrypt_payload(_feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})))
-        normal = FakeClient([feed, feed], request_delay=1.0)
-        urgent = FakeClient([feed], request_delay=1.0)
-        urgent.prioritise()
-        finished: list[tuple[str, float]] = []
-
-        async def scrape(name: str, client: FakeClient, markets: int) -> None:
-            for _ in range(markets):
-                await client.fetch_market(EVENT, "1x2", CONTEXT)
-            finished.append((name, clock.now))
-
-        await asyncio.gather(scrape("normal", normal, 2), scrape("urgent", urgent, 1))
-
-        assert finished == [("urgent", 1.0), ("normal", 2.0)]
+        assert sleeps == []
 
     async def test_a_separate_pacer_does_not_wait(
-        self, encrypt_payload: Encrypt, sleeps: list[float], clock: FakeClock
+        self, sleeps: list[float], clock: FakeClock
     ) -> None:
-        feed = (200, encrypt_payload(_feed({"odds": {"16": [2.0, 3.0, 4.0]}, "act": {"16": True}})))
-        first = FakeClient([feed], request_delay=1.0)
-        second = FakeClient([feed], request_delay=1.0, pacer=RequestPacer(clock=clock))
+        first = FakeClient([(200, EMPTY_LISTING)], request_delay=1.0)
+        second = FakeClient(
+            [(200, EMPTY_LISTING)], request_delay=1.0, pacer=RequestPacer(clock=clock)
+        )
 
-        await first.fetch_market(EVENT, "1x2", CONTEXT)
-        await second.fetch_market(EVENT, "1x2", CONTEXT)
+        await first.fetch_listing("/x/")
+        await second.fetch_listing("/x/")
 
         assert sleeps == []
 
@@ -1004,7 +948,7 @@ class TestLadderFetch:
             ]
         )
 
-        rows = await client.fetch_market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
+        rows = await client.market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
 
         assert [url.split("-")[4:6] for url, _ in client.requests] == [["2", "1"], ["2", "2"]]
         main = {r.name for r in rows if r.line == 231.5}
@@ -1027,7 +971,7 @@ class TestLadderFetch:
             [(200, encrypt_payload(feed(1, 1.9))), (200, encrypt_payload(feed(2, 2.0)))]
         )
 
-        rows = await client.fetch_market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
+        rows = await client.market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
 
         assert [(r.name, r.prices) for r in rows] == [("bet365", (1.9, 1.9))]
 
@@ -1049,7 +993,7 @@ class TestLadderFetch:
             ]
         )
 
-        rows = await client.fetch_market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
+        rows = await client.market(NBA_EVENT, "totals_ladder", NBA_CONTEXT)
 
         assert [(r.name, r.prices, r.pulled) for r in rows] == [("bet365", (2.0, 2.0), False)]
 

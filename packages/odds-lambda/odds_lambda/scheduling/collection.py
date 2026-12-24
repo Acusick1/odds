@@ -20,7 +20,6 @@ class PostbookTiming(Enum):
 
 @dataclass(frozen=True, slots=True)
 class CollectionResult:
-    postbook: bool = True
     failure: Exception | None = None
 
 
@@ -64,9 +63,9 @@ async def run_collection(
         prepare()
     async with job_alert_context(job_name):
         result = await collect()
-        if postbook_timing is PostbookTiming.BEFORE_HEARTBEAT and result.postbook:
+        if postbook_timing is PostbookTiming.BEFORE_HEARTBEAT:
             await book(post_label)
         if result.failure is not None:
             raise result.failure
-    if postbook_timing is PostbookTiming.AFTER_HEARTBEAT and result.postbook:
+    if postbook_timing is PostbookTiming.AFTER_HEARTBEAT:
         await book(post_label)
