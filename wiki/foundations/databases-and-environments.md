@@ -43,6 +43,7 @@ All code gets sessions from one module-level function: `odds_core.database.async
 | Local | `odds` in Docker Compose `postgres:15`, host port 5433 | `docker compose up -d postgres`; `postgres/postgres` (`docker-compose.yml`) |
 | Dev | remote managed Postgres, a Neon dev branch | CI/CD only, via `secrets.DATABASE_URL` |
 | Production | `odds` in the production host's Docker Compose `postgres:15`, host port 5433 | written by the production host's scheduler and by the agent as `odds_agent` ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)), read by the web UI as `odds_web` ([ADR-0020](../../docs/adr/0020-read-only-web-ui-on-the-production-host.md)) |
+| AWS collector | `odds` in the Compose `postgres:15` of a temporary VM | exists only while the production host is unreachable and starts empty; its dumps go to S3 ([AWS collector](../operations/aws-collector.md)) |
 | Neon archive | remote managed Postgres, the Neon main branch | frozen; the database the AWS Lambdas wrote to. Its EPL and MLB data was merged into production on 2026-10-17 (#483). |
 
 Production is the Compose Postgres of a single local host, which its own processes reach through a local `DATABASE_URL`. A development machine never points `DATABASE_URL` at it ([AGENTS.md](../../AGENTS.md#constraints)).

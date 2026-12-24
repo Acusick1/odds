@@ -16,7 +16,7 @@ status: stable
 
 # Where each job runs
 
-Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). The AWS Lambdas and their EventBridge rules are dormant. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
+Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). While that host is unreachable, a temporary [AWS collector](../operations/aws-collector.md) can run the collection jobs instead. The AWS Lambdas and their EventBridge rules are dormant. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
 
 ## Where each job runs
 

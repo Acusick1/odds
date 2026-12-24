@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Prints what the collector is running and the latest snapshot of each source, on the VM as root.
+
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+export PATH="/usr/local/bin:$PATH" COLUMNS=120
+
+echo "commit     $(git -c safe.directory="$PWD" log -1 --format='%h %s')"
+echo "scheduler  $(systemctl is-active odds-collector || true), restarts $(systemctl show odds-collector -p NRestarts --value)"
+echo "memory     $(free -m | awk '/^Mem/ {print $3 " of " $2 " MB used"} /^Swap/ {print ", swap " $3 " MB"}' | tr -d '\n')"
+echo "disk       $(df -h --output=pcent / | tail -1 | tr -d ' ') used"
+
+echo
+echo "Latest snapshots (UTC)"
+docker compose exec -T postgres psql -U postgres -d odds -P footer=off -c "
+    set time zone 'UTC'" -c "
+    select s.source, e.sport_key as league, count(*) as snapshots,
+           date_trunc('second', max(s.created_at)) as latest
+    from odds_snapshots s join events e on e.id = s.event_id
+    group by 1, 2 order by 1, 2" | grep -v '^SET$'
+
+echo "Scheduled jobs"
+runuser -u odds -- env HOME=/home/odds PATH="$PATH" COLUMNS="$COLUMNS" UV_NO_SYNC=1 \
+    uv run odds scheduler list-jobs
