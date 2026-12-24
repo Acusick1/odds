@@ -27,6 +27,8 @@ Job records and operator overrides decide what the production scheduler runs:
 - The `enabled` predicate of a record switches a bootstrapped job off by a setting; a switched-off job returns without booking a run. The [registry](job-registry.md#registry) lists the gated jobs and their settings.
 - The `sports` allowlist in `odds_core.job_specs.JOB_SPECS` limits a per-league job, cron or self-scheduling, to the leagues it lists (`fetch-espn-games` lists EPL, NBA, the Championship, La Liga, Serie A, the Bundesliga and Ligue 1, one cron run per league; `fetch-oddsportal-results` the six football leagues). A per-league job with no league allowlist runs for every league in `data_collection.sports` (`odds_lambda.scheduling.jobs.resolve_target_sports`).
 
+The production host's `.env` holds the overrides. The committed [schedule profile](../foundations/configuration.md#schedule-profiles), which the host has not adopted, records the same leagues and jobs as this table.
+
 | Job | Bootstrapped by default | Leagues | Schedule |
 |---|---|---|---|
 | `fetch-odds` | yes | EPL and NBA (allowlist; Odds API quota, one key each) | self-scheduling by [tier](../storage/fetch-tier.md), 2 h to 48 h for EPL, per slate for NBA ([NBA schedule](../collection/fetch-odds-job.md#nba-schedule)) |

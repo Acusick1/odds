@@ -38,6 +38,7 @@ git)
     esac
     exit 0 ;;
 uv)
+    echo "${UV_ENV_FILE:-none}|$*" >>"$SHIM_DIR/uv-env.log"
     if [[ "$*" == "run alembic current" ]]; then
         echo "${ALEMBIC_CURRENT:-abc123 (head)}"
     fi
@@ -69,7 +70,9 @@ systemctl)
         state "$2"; [[ "$(state "$2")" == active ]]; exit $? ;;
     show)
         service="$2"
-        if [[ "$*" == *NRestarts* ]]; then
+        if [[ "$*" == *"-p Environment "* ]]; then
+            [[ "$service" == odds-scheduler ]] && echo "${UNIT_ENVIRONMENT:-}"
+        elif [[ "$*" == *NRestarts* ]]; then
             n=0; [[ "$service" == "${CRASH_LOOP:-}" ]] && n="$(cat "$SHIM_DIR/nrestarts" 2>/dev/null || echo 0)"
             if [[ "$service" == "${CRASH_LOOP:-}" ]]; then echo $((n + 1)) >"$SHIM_DIR/nrestarts"; fi
             echo "$n"
@@ -357,6 +360,40 @@ class TestDeploy:
 
         assert result.returncode == 1
         assert [c.split()[-1] for c in calls(host) if " restart " in c] == ["odds-scheduler"]
+
+
+class TestScheduleProfile:
+    @staticmethod
+    def env_file_of(host: Path, command: str) -> str:
+        log = (host / "uv-env.log").read_text().splitlines()
+        return next(line.split("|")[0] for line in log if line.split("|")[1] == command)
+
+    @pytest.mark.parametrize(
+        ("unit_environment", "expected"),
+        [
+            ("", "none"),
+            ("LANG=C", "none"),
+            ("LANG=C UV_ENV_FILE=schedules/production.env TZ=UTC", "schedules/production.env"),
+            (
+                'LANG=C "UV_ENV_FILE=schedules/a.env schedules/b.env"',
+                "schedules/a.env schedules/b.env",
+            ),
+        ],
+    )
+    def test_smoke_and_the_job_listing_use_the_scheduler_units_profile(
+        self, host: Path, unit_environment: str, expected: str
+    ) -> None:
+        result = deploy(host, UNIT_ENVIRONMENT=unit_environment)
+
+        assert result.returncode == 0, result.stderr
+        assert self.env_file_of(host, "run odds scheduler smoke") == expected
+        assert self.env_file_of(host, "run odds scheduler list-jobs") == expected
+
+    def test_a_profile_exported_in_the_calling_shell_is_not_used(self, host: Path) -> None:
+        result = deploy(host, UV_ENV_FILE="schedules/production.env")
+
+        assert result.returncode == 0, result.stderr
+        assert self.env_file_of(host, "run odds scheduler smoke") == "none"
 
 
 class TestPostgresDefinition:

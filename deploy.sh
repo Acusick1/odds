@@ -132,6 +132,18 @@ report_services_down() {
 }
 trap report_services_down EXIT
 
+# Smoke and the job listing must see the schedule the service runs, so take its profile from the
+# unit, never from the calling shell. A unit that sets none leaves the schedule to .env.
+unset UV_ENV_FILE
+unit_environment="$("$SYSTEMCTL" show "$SERVICE" -p Environment --value)"
+# systemd quotes an assignment whose value holds spaces.
+if [[ "$unit_environment" =~ \"UV_ENV_FILE=([^\"]*)\" ]]; then
+    export UV_ENV_FILE="${BASH_REMATCH[1]}"
+elif [[ " $unit_environment" =~ \ UV_ENV_FILE=([^\ ]*) ]]; then
+    export UV_ENV_FILE="${BASH_REMATCH[1]}"
+fi
+echo "==> schedule profile: ${UV_ENV_FILE:-none, .env sets the schedule}"
+
 echo "==> uv sync"
 uv sync
 
