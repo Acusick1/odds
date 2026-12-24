@@ -56,7 +56,7 @@ List fields (`SPORTS`, `MARKETS`, `REGIONS`, `SCHEDULER_BOOTSTRAP_JOBS`) are par
 Two committed files hold the settings that decide which leagues are collected and which jobs run. They hold no secrets, which `tests/unit/test_schedule_profile.py` checks along with the exact job names each gives.
 
 - `schedules/production.env` is the documented production schedule: `SPORTS`, `SCHEDULER_BOOTSTRAP_JOBS` and `BETFAIR_ENABLED`.
-- `schedules/aws.env` goes on top of it for a collector on AWS. It leaves out `run-candidates`, `backup-database` and the two OddsPortal jobs. A list setting replaces the whole list, so it repeats the jobs it keeps.
+- `schedules/aws.env` goes on top of it for the [AWS collector](../operations/aws-collector.md). It leaves out `run-candidates`, `backup-database` and the two OddsPortal jobs. A list setting replaces the whole list, so it repeats the jobs it keeps.
 
 Load them by naming the files, relative to the repo root, in `UV_ENV_FILE`, which every `uv run` reads ([uv](https://docs.astral.sh/uv/reference/environment/#uv_env_file)):
 

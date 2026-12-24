@@ -30,3 +30,25 @@ jobs:
 
       - name: Run all hooks on all files
         run: uvx pre-commit run --all-files --show-diff-on-failure
+
+  terraform:
+    name: Check collector Terraform
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.16.1"
+
+      - name: Check formatting and validity
+        working-directory: deployment/collector
+        run: |
+          terraform fmt -check -recursive
+          for directory in storage vm; do
+            terraform -chdir="$directory" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$directory" validate
+          done
