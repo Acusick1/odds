@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from odds_core.sports import SportKey
@@ -17,11 +17,17 @@ from odds_lambda.scheduling.jobs import (
 )
 from odds_lambda.scheduling.runner import run_chain_job
 
+# Jobs whose run waits for a shared resource, for up to 15 minutes each. Running every league's
+# here in turn would hold up the jobs after them. Named here and not in ``JobSpec``, because an
+# edit of ``odds_core.job_specs`` changes every registered rule's hash.
+_BOOKED_AT_START = frozenset({"fetch-oddsportal"})
+
 
 class BootstrapAction(StrEnum):
     CRON_APPLIED = "cron_applied"
     PENDING_KEPT = "pending_kept"
     BOOTSTRAPPED = "bootstrapped"
+    BOOKED = "booked"
     FAILED = "failed"
 
 
@@ -44,7 +50,8 @@ async def bootstrap_job(
     computed itself, untouched: the scheduler is already running, so re-booking
     it could fire the run twice. Without one, any other stored schedule (such
     as a cron left from before the job self-scheduled) is removed and the job's
-    bootstrap function runs under the run timeout.
+    bootstrap function runs under the run timeout, or, for a job whose run may wait long, a run
+    is booked for now.
     """
     job_name = make_compound_job_name(base_name, sport)
     cron_expr = get_job_cron(base_name)
@@ -61,6 +68,9 @@ async def bootstrap_job(
             return BootstrapResult(job_name, BootstrapAction.PENDING_KEPT, one_off_run)
         if existing is not None:
             await backend.cancel_scheduled_execution(job_name)
+        if base_name in _BOOKED_AT_START:
+            await backend.schedule_next_execution(job_name, datetime.now(UTC))
+            return BootstrapResult(job_name, BootstrapAction.BOOKED, existing_run)
         bootstrap = get_bootstrap_function(base_name)
         await run_chain_job(backend, job_name, lambda: bootstrap(JobContext(sport=sport)))
         return BootstrapResult(job_name, BootstrapAction.BOOTSTRAPPED, existing_run)

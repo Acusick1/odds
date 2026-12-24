@@ -31,7 +31,7 @@ Run every step from the repo root on a development machine with `terraform`, `gi
 
 ## Check it
 
-`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
+`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the [OddsPortal coverage](../collection/fetch-oddsportal-job.md#coverage-report) of recent days, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
 
 - A league with no game in the next 28 days has no snapshots, because its collectors are [dormant](../scheduling/decision-engine.md#dormancy).
 - Alerts from the AWS webhook are the collector's. Besides [production's alerts](alerts.md), it sends one when an hourly dump fails. With one Odds API key, expect failure alerts from `fetch-odds-nba`, several on a day with NBA games.
@@ -50,7 +50,7 @@ Run `up` again. It stops the scheduler, dumps the database, migrates it and star
 
 ## Hand back and destroy it
 
-1. **Let the production host resume.** Its scheduler starts by itself ([scheduler service](../scheduling/howto-run-scheduler-service.md)). Check it with `uv run odds scheduler list-jobs` there.
+1. **Let the production host resume.** Its scheduler starts by itself ([scheduler service](../scheduling/howto-run-scheduler-service.md)). Check it with `uv run odds scheduler list-jobs` there. Until step 2, both hosts read OddsPortal, each at its own full pace, so keep the overlap short.
 2. **Destroy the collector.** `uv run python scripts/collector.py down` asks for `yes`, stops the scheduler, stores a final dump in S3, checks it, destroys the VM and deletes the secrets. It prints where the dump is.
    - If there is no usable dump, nothing is destroyed. The script starts the scheduler again and says whether that worked.
    - If destroying fails, collection has stopped but the dump is safe. Run `down` again to finish.

@@ -84,7 +84,24 @@ class TestBootstrapSelfSchedulingJob:
         assert recorded_bootstraps == []
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("job", SELF_SCHEDULING_JOBS)
+    async def test_a_job_with_long_runs_is_booked_instead_of_run(
+        self, recorded_bootstraps: list[JobContext]
+    ) -> None:
+        async with LocalSchedulerBackend() as backend:
+            assert backend._scheduler is not None
+            # Held, so that the booked run does not start during the test.
+            await backend._scheduler.stop()
+            before = datetime.now(UTC)
+            result = await bootstrap_job(backend, "fetch-oddsportal", "soccer_epl")
+            booked = await backend.get_job_status("fetch-oddsportal-epl")
+
+        assert result.action == BootstrapAction.BOOKED
+        assert booked is not None and booked.next_run_time is not None
+        assert before <= booked.next_run_time <= datetime.now(UTC)
+        assert recorded_bootstraps == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("job", [j for j in SELF_SCHEDULING_JOBS if j != "fetch-oddsportal"])
     async def test_without_pending_run_job_computes_its_own(
         self, job: str, recorded_bootstraps: list[JobContext]
     ) -> None:

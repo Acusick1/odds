@@ -65,7 +65,7 @@ The commands live in `odds_cli.commands.scheduler`:
 
 - A job with `cron` set in `odds_core.job_specs.JOB_SPECS` has its cron re-applied on every start, so an edit to the expression takes effect.
 - A self-scheduling job that has a pending one-off run (`odds_lambda.scheduling.backends.local.LocalSchedulerBackend.get_one_off_run`) keeps it as it is; the scheduler is already running, so re-booking it under a new schedule id could fire the run twice (#1041). A restart, such as a deploy, therefore never moves the run the job booked for itself.
-- A self-scheduling job without one has any other stored schedule removed (such as a cron stored for it under an earlier cron configuration), then runs its bootstrap function inline under the run timeout. For the data jobs that is a full run that books the next one.
+- A self-scheduling job without one has any other stored schedule removed (such as a cron stored for it under an earlier cron configuration), then runs its bootstrap function inline under the run timeout. For the data jobs that is a full run that books the next one. `fetch-oddsportal` is booked for now instead, because its run may wait 15 minutes for [match feeds](../collection/fetch-oddsportal-job.md#which-feeds-a-run-asks-for) and would hold up the jobs after it.
 
 The `cron` fields of `odds_core.job_specs.JOB_SPECS` hold the fixed cron expressions: `fetch-espn-games` (one entry per configured league of its allowlist) and `fetch-mlb-probables`, both `0 6 * * *`, and `backup-database`, `0 5 * * *`; no other job has a fixed cron. A cron and a self-schedule of one job share its task, and each booking removes the earlier ones, so a self-scheduling job never also has a cron entry.
 

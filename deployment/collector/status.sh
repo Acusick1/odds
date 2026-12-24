@@ -26,6 +26,12 @@ docker compose exec -T postgres psql -U postgres -d odds -P footer=off -c "
     from odds_snapshots s join events e on e.id = s.event_id
     group by 1, 2 order by 1, 2" | grep -v '^SET$'
 
-echo "Scheduled jobs"
-runuser -u odds -- env HOME=/home/odds PATH="$PATH" COLUMNS="$COLUMNS" UV_NO_SYNC=1 \
-    uv run odds scheduler list-jobs
+odds() {
+    runuser -u odds -- env HOME=/home/odds PATH="$PATH" COLUMNS="$COLUMNS" UV_NO_SYNC=1 \
+        LOG_LEVEL=ERROR uv run odds "$@"
+}
+
+echo "Candidate decisions with OddsPortal inputs, and OddsPortal's answers"
+odds scrape coverage --days 3
+
+odds scheduler list-jobs

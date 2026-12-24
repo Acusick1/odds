@@ -23,7 +23,7 @@ Every scheduled job runs on one host: the production host, under the [local sche
 Job records and operator overrides decide what the production scheduler runs:
 
 - `odds_core.config.SchedulerConfig.bootstrap_jobs` names the jobs `odds scheduler start` bootstraps. `agent-run` has `bootstrap=False` in its `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS`, so it runs only once you add it to `SCHEDULER_BOOTSTRAP_JOBS`.
-- The `cron` field of a record in `odds_core.job_specs.JOB_SPECS` marks the jobs installed as a fixed cron: `fetch-espn-games`, `fetch-mlb-probables` and `backup-database`. Every other bootstrapped job self-schedules ([Self-scheduling](self-scheduling.md)); a restart keeps its pending run, and only a job without one runs its bootstrap function ([bootstrap](local-scheduler.md#bootstrap-jobs-and-cron-table)).
+- The `cron` field of a record in `odds_core.job_specs.JOB_SPECS` marks the jobs installed as a fixed cron: `fetch-espn-games`, `fetch-mlb-probables` and `backup-database`. Every other bootstrapped job self-schedules ([Self-scheduling](self-scheduling.md)); a restart keeps its pending run, and only a job without one is started afresh ([bootstrap](local-scheduler.md#bootstrap-jobs-and-cron-table)).
 - The `enabled` predicate of a record switches a bootstrapped job off by a setting; a switched-off job returns without booking a run. The [registry](job-registry.md#registry) lists the gated jobs and their settings.
 - The `sports` allowlist in `odds_core.job_specs.JOB_SPECS` limits a per-league job, cron or self-scheduling, to the leagues it lists (`fetch-espn-games` lists EPL, NBA, the Championship, La Liga, Serie A, the Bundesliga and Ligue 1, one cron run per league; `fetch-oddsportal-results` the six football leagues). A per-league job with no league allowlist runs for every league in `data_collection.sports` (`odds_lambda.scheduling.jobs.resolve_target_sports`).
 
@@ -49,8 +49,6 @@ The production host's `.env` holds the overrides. The committed [schedule profil
 The betting agent is not scheduled: it is run by hand on the production host with `odds agent run` as the restricted `odds_agent` role ([Agent runtime](../agent/agent-run-job.md)). A collection job goes dormant for a league with no event in the next 28 days, and wakes by itself ([dormancy](decision-engine.md#dormancy)).
 
 Per-job pages: [fetch-odds](../collection/fetch-odds-job.md), [fetch-scores, update-status and the results jobs](../collection/results-jobs.md), [status lifecycle](../collection/event-status-lifecycle.md), [OddsPortal](../collection/fetch-oddsportal-job.md), [Betfair](../collection/betfair-exchange.md), [health](../operations/health-monitor.md), [agent](../agent/agent-run-job.md), [ESPN games](../collection/epl-context-data.md), [MLB probables](../collection/mlb-probable-pitchers.md), [Polymarket odds snapshots](../collection/polymarket-odds-snapshots.md), [NBA injury reports](../collection/nba-injuries-and-stats.md#the-fetch-injuries-job), [run-candidates](../evaluation/run-candidates-job.md), [database backup](../foundations/database-backup-job.md).
-
-Known defects on the production host: OddsPortal scrapes return 0 events (#484) and one hung OddsPortal run ends the local chains (#485).
 
 ## Dormant AWS rules
 
