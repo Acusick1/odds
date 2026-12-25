@@ -13,6 +13,7 @@ from tests.test_helpers import (
     betfair_exchange_bookmaker,
     make_epl_event,
     make_tagged_snapshot,
+    odds_api_exchange_bookmaker,
     polymarket_bookmaker,
     store_tagged,
     three_way_bookmaker,
@@ -24,6 +25,7 @@ KICKOFF = datetime(2026, 11, 7, 15, 0, tzinfo=UTC)
 T = KICKOFF - timedelta(hours=1)
 EXCHANGE = frozenset({SharpInput.EXCHANGE})
 POLYMARKET = frozenset({SharpInput.POLYMARKET})
+LAY = frozenset({SharpInput.EXCHANGE_LAY})
 
 
 @pytest.fixture
@@ -140,6 +142,32 @@ class TestRuleQuotes:
         mids = [q for q in with_polymarket if q.snapshot_id == polymarket.id]
         assert mids and {q.side for q in mids} == {Side.MID}
         assert {q.snapshot_id for q in with_polymarket} >= {stored["oddsportal"], polymarket.id}
+
+    async def test_exchange_lays_are_read_only_when_requested(
+        self, pglite_async_session, stored
+    ) -> None:
+        odds_api = await store_tagged(
+            pglite_async_session,
+            make_tagged_snapshot(
+                1,
+                T - timedelta(minutes=3),
+                [
+                    three_way_bookmaker("bet365", (2.0, 3.0, 4.0)),
+                    odds_api_exchange_bookmaker((2.0, 4.0, 4.0), (2.02, 4.1, 4.2)),
+                ],
+                None,
+            ),
+        )
+        await pglite_async_session.commit()
+
+        without = await rule_quotes(pglite_async_session, 1, "1x2", EXCHANGE)
+        with_lay = await rule_quotes(pglite_async_session, 1, "1x2", LAY)
+
+        assert {q.side for q in without} == {Side.BACK}
+        lays = [q for q in with_lay if q.side is Side.LAY]
+        assert {(q.snapshot_id, q.bookmaker) for q in lays} == {(odds_api.id, "betfair_exchange")}
+        assert sorted(q.price for q in lays) == [2.02, 4.1, 4.2]
+        assert [q for q in with_lay if q.side is Side.BACK] == without
 
     async def test_recorded_ids_are_read_whatever_their_event(
         self, pglite_async_session, stored
