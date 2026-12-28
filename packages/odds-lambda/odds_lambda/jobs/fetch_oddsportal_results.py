@@ -17,6 +17,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import structlog
+from odds_core.config import get_settings
 from odds_core.database import async_session_maker
 from odds_core.league_teams import UnknownTeam, league_team
 from odds_core.models import EventStatus
@@ -25,11 +26,13 @@ from odds_core.time import season_start
 from odds_lambda.jobs.fetch_oddsportal import _LEAGUE_SPEC_BY_SPORT
 from odds_lambda.mlb_game_resolver import MLB_SPORT_KEY
 from odds_lambda.oddsportal_client import (
+    RESULTS_THROTTLE_WAITS,
     CancelledMatch,
     FetchedResults,
     FinishedMatch,
     OddsPortalClient,
     OddsPortalError,
+    OddsPortalThrottled,
 )
 from odds_lambda.results_run import (
     STALE_AFTER,
@@ -77,6 +80,7 @@ async def process_results(
     sport: str | None = None,
     since: datetime | None = None,
     fetched: FetchedResults | None = None,
+    dry_run: bool = False,
 ) -> ResultsStats:
     """Set pending events FINAL with the scores of their finished matches.
 
@@ -92,6 +96,8 @@ async def process_results(
         sport: Sport key (e.g. "soccer_epl"). Defaults to DEFAULT_SPORT_KEY.
         since: The earliest kick-off of the pending events considered; None for all of them.
         fetched: Results replacing the fetch. For testing.
+        dry_run: A deploy smoke, which passes rather than waits when OddsPortal gets too many
+            requests.
     """
     stats = ResultsStats()
     sport_key = sport or DEFAULT_SPORT_KEY
@@ -119,9 +125,18 @@ async def process_results(
     if fetched is None:
         oldest = min(event.commence_time for event in pending_events)
         async with OddsPortalClient() as client:
-            fetched = await client.fetch_results(
-                f"{spec.listing_path}results/", since=oldest - EVENT_MATCH_WINDOW
-            )
+            try:
+                fetched = await client.fetch_results(
+                    f"{spec.listing_path}results/",
+                    since=oldest - EVENT_MATCH_WINDOW,
+                    throttle_waits=() if dry_run else RESULTS_THROTTLE_WAITS,
+                )
+            except OddsPortalThrottled:
+                if not dry_run:
+                    raise
+                # A busy site is no fault of the code a deploy smoke checks.
+                logger.warning("oddsportal_smoke_throttled", league=spec.league)
+                return stats
     _raise_if_feed_parsed_nothing(fetched, pending_events)
     if not fetched.complete:
         logger.warning("results_fetch_incomplete", matches=len(fetched.matches))
@@ -197,9 +212,10 @@ async def main(ctx: JobContext) -> None:
     """
     sport = require_sport(ctx, "fetch-oddsportal-results")
     since = season_start(datetime.now(UTC), sport)
+    dry_run = get_settings().scheduler.dry_run
     await run_daily_results_job(
         make_compound_job_name("fetch-oddsportal-results", sport),
         sport,
-        lambda: process_results(sport=sport, since=since),
+        lambda: process_results(sport=sport, since=since, dry_run=dry_run),
         schedule_sport=sport,
     )

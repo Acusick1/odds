@@ -32,6 +32,7 @@ from odds_lambda.jobs import (
     fetch_oddsportal,
     fetch_oddsportal_results,
 )
+from odds_lambda.oddsportal_client import OddsPortalHeld
 from odds_lambda.scheduling import helpers as scheduling_helpers
 from odds_lambda.scheduling.decision import ScheduleDecision
 from odds_lambda.scheduling.jobs import JobContext
@@ -1281,6 +1282,19 @@ class TestOddsPortalJob:
 
         assert alerts.heartbeats == ["heartbeat:fetch-oddsportal-epl"]
 
+    async def test_a_run_whose_feeds_are_all_fresh_is_no_empty_collection(
+        self, monkeypatch: pytest.MonkeyPatch, seed: Callable[..., Any], alerts: _AlertRecorder
+    ) -> None:
+        await seed(datetime.now(UTC) + timedelta(hours=20))
+        stats = fetch_oddsportal.IngestionStats(
+            events_listed=2, upcoming_listed=2, feeds=fetch_oddsportal.FeedUse(in_horizon=2)
+        )
+        monkeypatch.setattr(fetch_oddsportal, "ingest_league", AsyncMock(return_value=stats))
+
+        await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
+
+        assert alerts.heartbeats == ["heartbeat:fetch-oddsportal-epl"]
+
     async def test_games_fetched_with_nothing_stored_fail(
         self, monkeypatch: pytest.MonkeyPatch, seed: Callable[..., Any], alerts: _AlertRecorder
     ) -> None:
@@ -1296,6 +1310,18 @@ class TestOddsPortalJob:
             await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
 
         assert alerts.heartbeats == []
+
+    async def test_waiting_as_the_site_asks_is_no_failure(
+        self, monkeypatch: pytest.MonkeyPatch, seed: Callable[..., Any], alerts: _AlertRecorder
+    ) -> None:
+        await seed(datetime.now(UTC) + timedelta(hours=20))
+        monkeypatch.setattr(
+            fetch_oddsportal, "ingest_league", AsyncMock(side_effect=OddsPortalHeld("until later"))
+        )
+
+        await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
+
+        assert alerts.heartbeats == ["heartbeat:fetch-oddsportal-epl"]
 
     async def test_a_failed_league_fails_the_job(
         self, monkeypatch: pytest.MonkeyPatch, alerts: _AlertRecorder

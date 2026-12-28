@@ -567,7 +567,7 @@ class TestOddsPortalStoresOnArrival:
             LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(datetime.now(UTC))
         )
 
-        assert (stats.snapshots_stored, stats.markets_not_stored) == (1, 1)
+        assert (stats.snapshots_stored, len(stats.games_not_stored)) == (1, 1)
         assert "not stored: ConnectionError: gone" in stats.errors[0]
 
     async def test_a_cancelled_run_keeps_every_market_already_fetched(

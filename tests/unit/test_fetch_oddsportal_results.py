@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -10,10 +11,12 @@ import pytest
 from odds_core.models import Event, EventStatus
 from odds_lambda.jobs.fetch_oddsportal_results import DEFAULT_SPORT_KEY, process_results
 from odds_lambda.oddsportal_client import (
+    RESULTS_THROTTLE_WAITS,
     CancelledMatch,
     FetchedResults,
     FinishedMatch,
     OddsPortalError,
+    OddsPortalThrottled,
 )
 from odds_lambda.results_run import ResultsStats, get_pending_events, record_run_outcome
 from sqlalchemy import select
@@ -241,9 +244,35 @@ class TestProcessResults:
             stats = await process_results(sport="soccer_epl")
 
         client.fetch_results.assert_awaited_once_with(
-            "/football/england/premier-league/results/", since=KICKOFF - timedelta(hours=2)
+            "/football/england/premier-league/results/",
+            since=KICKOFF - timedelta(hours=2),
+            throttle_waits=RESULTS_THROTTLE_WAITS,
         )
         assert stats.events_updated == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("dry_run", [True, False])
+    async def test_only_a_deploy_smoke_passes_over_a_throttled_site(
+        self, test_session, dry_run: bool
+    ) -> None:
+        test_session.add(_make_event())
+        await test_session.commit()
+        client = MagicMock()
+        client.fetch_results = AsyncMock(side_effect=OddsPortalThrottled("HTTP 429"))
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+
+        with (
+            patch(
+                "odds_lambda.jobs.fetch_oddsportal_results.async_session_maker",
+                _session_maker(test_session),
+            ),
+            patch(
+                "odds_lambda.jobs.fetch_oddsportal_results.OddsPortalClient", return_value=client
+            ),
+            nullcontext() if dry_run else pytest.raises(OddsPortalThrottled),
+        ):
+            await process_results(sport="soccer_epl", dry_run=dry_run)
 
     @pytest.mark.asyncio
     async def test_a_football_league_settles_from_its_own_results_page(self, test_session) -> None:
@@ -277,7 +306,9 @@ class TestProcessResults:
             stats = await process_results(sport="soccer_germany_bundesliga")
 
         client.fetch_results.assert_awaited_once_with(
-            "/football/germany/bundesliga/results/", since=KICKOFF - timedelta(hours=2)
+            "/football/germany/bundesliga/results/",
+            since=KICKOFF - timedelta(hours=2),
+            throttle_waits=RESULTS_THROTTLE_WAITS,
         )
         assert (stats.events_updated, stats.events_unresolved) == (1, 0)
         assert (await _stored(test_session, 1)).status == EventStatus.FINAL
@@ -477,7 +508,11 @@ class TestMainRecovery:
             await fetch_oddsportal_results.main(JobContext(sport="soccer_spain_la_liga"))
 
         assert calls == [
-            {"sport": "soccer_spain_la_liga", "since": datetime(2026, 8, 1, tzinfo=UTC)}
+            {
+                "sport": "soccer_spain_la_liga",
+                "since": datetime(2026, 8, 1, tzinfo=UTC),
+                "dry_run": False,
+            }
         ]
 
 

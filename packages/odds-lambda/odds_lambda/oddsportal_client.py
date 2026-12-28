@@ -17,9 +17,10 @@ import math
 import re
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Any
 from urllib.parse import urldefrag
@@ -28,6 +29,7 @@ import aiohttp
 import structlog
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from odds_core.time import ensure_utc
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -64,6 +66,13 @@ MAX_FEED_AGE_SECONDS = 120
 FEED_SERVED = "served"
 FEED_FAULT = "fault"
 FEED_NOT_FOUND = "notFound"
+THROTTLED = "HTTP 429"
+# How long a scheduled results request that is refused as one too many waits before each retry.
+RESULTS_THROTTLE_WAITS = (60.0, 180.0)
+# A longer wait than this is left to the job's next run.
+MAX_THROTTLE_WAIT = 600.0
+# A longer hold is taken as this long: after a day the process asks once, and is told again.
+MAX_HOLD = timedelta(days=1)
 
 _PUSH_RE = re.compile(r"self\.__next_f\.push\((\[.*?\])\)</script>", re.DOTALL)
 _EVENT_KEYS = ("encodeEventId", "home-name", "away-name", "date-start-timestamp", "url", "sport-id")
@@ -79,6 +88,46 @@ class OddsPortalError(Exception):
     """Raised when OddsPortal returns something the client cannot use."""
 
 
+class OddsPortalUnavailable(OddsPortalError):
+    """OddsPortal gave no page this time, whatever the page holds."""
+
+
+class OddsPortalThrottled(OddsPortalUnavailable):
+    """OddsPortal answered that it gets too many requests."""
+
+
+class OddsPortalHeld(OddsPortalThrottled):
+    """No request was sent, because OddsPortal asked for none until a time still to come."""
+
+
+class SiteHold:
+    """The time until which OddsPortal has asked this process for no requests (``Retry-After``)."""
+
+    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self._now = clock
+        self.until = datetime.min.replace(tzinfo=UTC)
+        self._since: datetime | None = None
+
+    @property
+    def active(self) -> bool:
+        return self._now() < self.until
+
+    @property
+    def length(self) -> timedelta:
+        """How long the active hold lasts in all, counted from the first one no request was served
+        after; zero when none is active."""
+        return self.until - self._since if self.active and self._since else timedelta(0)
+
+    def ask(self, wait: timedelta) -> None:
+        now = self._now()
+        self._since = self._since or now
+        self.until = max(self.until, now + wait)
+        logger.warning("oddsportal_hold", until=self.until.isoformat())
+
+    def answered(self) -> None:
+        self._since = None
+
+
 class _TransientError(Exception):
     """Retryable HTTP status (429 or 5xx), possibly wrapped in a proxy error body."""
 
@@ -88,6 +137,7 @@ class _Response:
     status: int
     text: str
     age: float | None
+    retry_after: timedelta | None = None
 
 
 def _age_seconds(raw: str | None) -> float | None:
@@ -98,6 +148,22 @@ def _age_seconds(raw: str | None) -> float | None:
         return float(raw)
     except ValueError:
         return math.inf
+
+
+def _retry_after(raw: str | None, now: datetime) -> timedelta | None:
+    """The wait a ``Retry-After`` header asks for, in seconds or as an HTTP date, up to
+    ``MAX_HOLD``; ``None`` when it asks for none or cannot be read."""
+    if raw is None:
+        return None
+    try:
+        seconds = float(raw) if raw.strip().isdigit() else _seconds_until(raw, now)
+    except (ValueError, OverflowError):
+        return None
+    return timedelta(seconds=min(seconds, MAX_HOLD.total_seconds())) if seconds > 0 else None
+
+
+def _seconds_until(http_date: str, now: datetime) -> float:
+    return (ensure_utc(parsedate_to_datetime(http_date)) - now).total_seconds()
 
 
 @dataclass(frozen=True)
@@ -564,17 +630,26 @@ class _FeedRefused(Exception):
         self.reason = reason
 
 
+def _is_throttled(response: _Response) -> bool:
+    wrapped = _PROXY_ERROR_RE.match(response.text)
+    return response.status == 429 or (wrapped is not None and wrapped.group(1) == "429")
+
+
 def _checked(response: _Response, url: str) -> _Response:
     """The response when its status, or the one its proxy wrapped, is good."""
     status = response.status
-    if status == 429 or status >= 500:
+    if status == 429:
+        raise OddsPortalThrottled(f"{THROTTLED} for {url}")
+    if status >= 500:
         raise _TransientError(f"HTTP {status}")
     if status != 200:
         raise OddsPortalError(f"HTTP {status} for {url}")
     wrapped = _PROXY_ERROR_RE.match(response.text)
     if wrapped is not None:
         upstream = int(wrapped.group(1))
-        if upstream == 429 or upstream >= 500:
+        if upstream == 429:
+            raise OddsPortalThrottled(f"{THROTTLED} upstream for {url}")
+        if upstream >= 500:
             raise _TransientError(f"upstream status {upstream}")
         raise OddsPortalError(f"upstream status {upstream} for {url}")
     return response
@@ -600,6 +675,8 @@ class RequestPacer:
             await _sleep(slot - now)
 
 
+# OddsPortal sees every client of the process as one caller, so a hold binds them all.
+PROCESS_HOLD = SiteHold()
 # One pacer per process for every request but the match feeds, which wait in the slower
 # ``odds_lambda.oddsportal_feeds.FeedQueue``. OddsPortal sees all leagues as one caller.
 _PROCESS_PACER = RequestPacer()
@@ -623,6 +700,7 @@ class OddsPortalClient:
         request_delay: float = 1.0,
         pacer: RequestPacer | None = None,
         on_feed_response: Callable[[str], None] = lambda outcome: None,
+        hold: SiteHold | None = None,
     ) -> None:
         self._request_delay = request_delay
         self._pacer = pacer if pacer is not None else _PROCESS_PACER
@@ -630,6 +708,7 @@ class OddsPortalClient:
         # Told how each match feed request was answered: ``FEED_SERVED``, ``FEED_FAULT`` or why it
         # was refused, such as OddsPortal's ``notFound``.
         self._on_feed_response = on_feed_response
+        self._hold = hold if hold is not None else PROCESS_HOLD
 
     async def __aenter__(self) -> OddsPortalClient:
         self._session = aiohttp.ClientSession(
@@ -652,10 +731,44 @@ class OddsPortalClient:
             raise RuntimeError("OddsPortalClient must be used as an async context manager")
         async with self._session.get(url, headers=headers) as response:
             return _Response(
-                response.status, await response.text(), _age_seconds(response.headers.get("Age"))
+                response.status,
+                await response.text(),
+                _age_seconds(response.headers.get("Age")),
+                _retry_after(response.headers.get("Retry-After"), datetime.now(UTC)),
             )
 
-    async def _get(self, url: str, headers: dict[str, str]) -> _Response:
+    async def _send(self, url: str, headers: dict[str, str]) -> _Response:
+        """The one way a request leaves: never while OddsPortal has asked for none."""
+        if self._hold.active:
+            raise OddsPortalHeld(f"OddsPortal asks for no requests until {self._hold.until}")
+        response = await self._fetch(url, headers)
+        if _is_throttled(response):
+            logger.warning("oddsportal_throttled", url=url, retry_after=str(response.retry_after))
+            if response.retry_after is not None:
+                self._hold.ask(response.retry_after)
+        elif response.status == 200:
+            self._hold.answered()
+        return response
+
+    async def _get(
+        self, url: str, headers: dict[str, str], throttle_waits: Sequence[float] = ()
+    ) -> _Response:
+        """GET ``url`` at the request pace, retrying a brief failure.
+
+        A refusal for too many requests is retried only once per entry of ``throttle_waits``, after
+        its seconds or the hold OddsPortal asked for, whichever is longer.
+        """
+        for wait in throttle_waits:
+            try:
+                return await self._get_once_served(url, headers)
+            except OddsPortalThrottled:
+                held = (self._hold.until - datetime.now(UTC)).total_seconds()
+                if held > MAX_THROTTLE_WAIT:
+                    raise
+                await _sleep(max(held, wait))
+        return await self._get_once_served(url, headers)
+
+    async def _get_once_served(self, url: str, headers: dict[str, str]) -> _Response:
         retrying = AsyncRetrying(
             stop=stop_after_attempt(_RETRY_ATTEMPTS),
             wait=wait_exponential(multiplier=1, min=1, max=8),
@@ -669,18 +782,20 @@ class OddsPortalClient:
             async for attempt in retrying:
                 with attempt:
                     await self._pacer.wait(self._request_delay)
-                    return _checked(await self._fetch(url, headers), url)
+                    return _checked(await self._send(url, headers), url)
         except OddsPortalError:
             raise
         except (TimeoutError, aiohttp.ClientError, _TransientError) as e:
-            raise OddsPortalError(
+            raise OddsPortalUnavailable(
                 f"request failed after {_RETRY_ATTEMPTS} attempts for {url}: "
                 f"{type(e).__name__}: {e}"
             ) from e
         raise AssertionError("unreachable")  # pragma: no cover
 
-    async def _get_json(self, url: str, headers: dict[str, str]) -> Any:
-        return _decrypt(await self._get(url, headers), url)
+    async def _get_json(
+        self, url: str, headers: dict[str, str], throttle_waits: Sequence[float] = ()
+    ) -> Any:
+        return _decrypt(await self._get(url, headers, throttle_waits), url)
 
     async def fetch_listing(self, path: str) -> list[ListingEvent]:
         response = await self._get(
@@ -688,14 +803,18 @@ class OddsPortalClient:
         )
         return parse_listing(response.text)
 
-    async def fetch_results(self, path: str, since: datetime) -> FetchedResults:
+    async def fetch_results(
+        self, path: str, since: datetime, throttle_waits: Sequence[float] = RESULTS_THROTTLE_WAITS
+    ) -> FetchedResults:
         """Finished and cancelled matches on a results page, newest first, back to the page holding ``since``.
 
         A page that fails after the first keeps the earlier pages and marks the result
         incomplete; a failure on the first page raises.
         """
         response = await self._get(
-            BASE_URL + path, {**_BASE_HEADERS, "Accept": "text/html,application/xhtml+xml"}
+            BASE_URL + path,
+            {**_BASE_HEADERS, "Accept": "text/html,application/xhtml+xml"},
+            throttle_waits,
         )
         archive = parse_archive_path(response.text)
         matches: list[FinishedMatch] = []
@@ -704,7 +823,9 @@ class OddsPortalClient:
         page = 1
         while True:
             try:
-                feed = await self._get_json(f"{BASE_URL}{archive}/page/{page}/", _XHR_HEADERS)
+                feed = await self._get_json(
+                    f"{BASE_URL}{archive}/page/{page}/", _XHR_HEADERS, throttle_waits
+                )
                 results = parse_results_page(feed)
             except OddsPortalError as e:
                 if page == 1:
@@ -796,7 +917,9 @@ class OddsPortalClient:
         """One request for a feed, past the CDN cache."""
         try:
             # The CDN keys its cache on every query param except ``_``.
-            response = _checked(await self._fetch(f"{url}&cb={uuid.uuid4().hex}", headers), url)
+            response = _checked(await self._send(f"{url}&cb={uuid.uuid4().hex}", headers), url)
+        except OddsPortalThrottled as e:
+            raise _FeedRefused(THROTTLED) from e
         except (TimeoutError, aiohttp.ClientError, _TransientError) as e:
             raise _FeedRefused(
                 str(e) if isinstance(e, _TransientError) else type(e).__name__

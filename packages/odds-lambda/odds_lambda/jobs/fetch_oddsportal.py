@@ -2,8 +2,8 @@
 
 Scrapes pre-match odds for one league per run, converts them to pipeline format and stores each
 market as it arrives. Match feeds are scarce, so every league's requests share the process's
-``FeedQueue``, which serves candidates' input points first, then NBA, then the football and MLB
-feeds fetched longest ago. A run asks for what it could use and stops after ``RUN_BUDGET`` with
+``FeedQueue``, which serves candidates' input points first, then NBA moneylines, then every
+other feed that is due, the one fetched longest ago first. A run asks for what it could use and stops after ``RUN_BUDGET`` with
 whatever it got.
 
 Scheduling strategy: look up the next kickoff, compute interval from game proximity, pre-schedule
@@ -18,7 +18,9 @@ Interval table:
   no game in 28d → 6h check-in, no scrape
   DB unreachable    → 1h (fallback)
 
-A run is also added when the window of each input point opens (``candidate_scrape_leads``).
+A run is also added when the window of each input point opens (``candidate_scrape_leads``), and as
+soon as one of the league's own feeds is due again, so feeds a run got no slot for are asked for
+straight away instead of a whole interval later.
 """
 
 from __future__ import annotations
@@ -67,10 +69,13 @@ from odds_lambda.oddsportal_adapter import MatchOdds, convert_market
 from odds_lambda.oddsportal_client import (
     FEED_MARKETS,
     FEED_SERVED,
+    THROTTLED,
     BookmakerContext,
     ListingEvent,
     OddsPortalClient,
     OddsPortalError,
+    OddsPortalHeld,
+    OddsPortalThrottled,
     SlotWaiter,
 )
 from odds_lambda.oddsportal_feeds import (
@@ -88,13 +93,16 @@ from odds_lambda.oddsportal_feeds import (
 )
 from odds_lambda.scheduling.collection import CollectionResult, run_collection
 from odds_lambda.scheduling.decision import (
+    MIN_LEAD_RUN_GAP,
     OVERNIGHT_WINDOWS,
     CadenceConfig,
     Lead,
     ScheduleDecision,
 )
+from odds_lambda.scheduling.helpers import apply_overnight_skip
 from odds_lambda.scheduling.jobs import JobContext, make_compound_job_name, require_sport
 from odds_lambda.storage.shaped_snapshots import SnapshotShape, store_payload
+from odds_lambda.tier_utils import calculate_tier
 
 logger = structlog.get_logger()
 
@@ -115,12 +123,21 @@ SMOKE_BUDGET = timedelta(seconds=10)
 # cannot be read.
 FEED_ATTEMPTS = 3
 
+# Every request counts towards OddsPortal's limit, so runs share these pages. A listing changes
+# with a new or moved game, and the book names and region hardly ever.
+LISTING_FRESH = timedelta(minutes=30)
+LISTING_USABLE = timedelta(hours=6)
+CONTEXT_FRESH = timedelta(hours=6)
+CONTEXT_USABLE = timedelta(days=2)
+
 # Games whose every book is pulled at once are a feed fault from this many on; a few can be
 # postponed together.
 PULLED_GAMES_FAULT = 3
 # One snapshot holds every scope of a market, so scopes further apart than this are not joined.
-SCOPE_SPREAD = timedelta(minutes=5)
-# With this many games fetched, storing nothing is no accident of one game.
+SCOPE_SPREAD = timedelta(minutes=8)
+# A league's own feed that was refused, unreadable or not stored is left alone this long.
+POSTPONEMENT = timedelta(hours=1)
+# With this many games fetched or unreadable, a run without a price is no accident of one game.
 EMPTY_RUN_GAMES = 2
 
 
@@ -142,6 +159,7 @@ class LeagueSpec:
     decision_feeds: Mapping[Market, str] = field(
         default_factory=lambda: {Market.ONE_X_TWO: "1x2", Market.TOTALS: "over_under_2_5"}
     )
+    # The tier of the primary market's feed; the league's other markets are routine.
     tier: FeedTier = FeedTier.ROUTINE
 
 
@@ -252,10 +270,14 @@ class FeedUse:
     fetched: int = 0
     games_fetched: list[str] = field(default_factory=list)
     responses: dict[str, int] = field(default_factory=dict)
+    # The league's own feeds of the games inside its horizon, due or not.
+    in_horizon: int = 0
     # The run ended on its budget with a candidate's input still to fetch.
     decisions_waiting: bool = False
     # Feeds of games moved to the Odds API that the run left to it.
     moved: int = 0
+    # When the first of the league's own feeds is due again; past for one the run never got.
+    next_due: datetime | None = None
 
 
 @dataclass
@@ -272,7 +294,7 @@ class IngestionStats:
     events_created: int = 0
     dropped_games: list[DroppedGame] = field(default_factory=list)
     snapshots_stored: int = 0
-    markets_not_stored: int = 0
+    games_not_stored: list[str] = field(default_factory=list)
     feeds: FeedUse = field(default_factory=FeedUse)
     errors: list[str] = field(default_factory=list)
 
@@ -281,9 +303,9 @@ class IngestionStats:
         """Whether the run got too little of what it asked for to call an empty result a fault:
         its slots went elsewhere or were refused, or its one game may have had no prices."""
         return (
-            self.feeds.planned > 0
+            (self.feeds.planned > 0 or self.feeds.in_horizon > 0)
             and len(self.feeds.games_fetched) < EMPTY_RUN_GAMES
-            and not self.markets_not_stored
+            and len(self.games_not_stored) < EMPTY_RUN_GAMES
         )
 
     @property
@@ -320,6 +342,19 @@ def _game_row(match: MatchOdds) -> GameRow:
     return GameRow(match.home_team, match.away_team, match.match_date)
 
 
+def routine_due_at(queue: FeedQueue, event: ListingEvent, feed: str) -> datetime:
+    """When one of the league's own feeds is due: a ``ROW_CADENCE`` interval after it was fetched,
+    now if it never was, and not while it is postponed."""
+    key, now = (event.event_id, feed), queue.now()
+    due = queue.postponed.get(key, now)
+    fetched_at = queue.fetched_at.get(key)
+    if fetched_at is not None:
+        hours_to_kickoff = (event.start_time - now).total_seconds() / 3600
+        interval = timedelta(hours=ROW_CADENCE.interval_for(calculate_tier(hours_to_kickoff)))
+        due = max(due, fetched_at + interval)
+    return max(now, due)
+
+
 class _LeagueFeeds:
     """One run's match feeds: what to ask the queue for, and what came back."""
 
@@ -342,6 +377,7 @@ class _LeagueFeeds:
         self.scrape = scrape
         self.sink = sink
         self.listed = listed
+        self.unreadable_games: set[str] = set()
         self._pulled: list[tuple[FeedKey, MatchOdds]] = []
         self._storing = asyncio.Lock()
 
@@ -396,20 +432,28 @@ class _LeagueFeeds:
     async def fetch_routinely(
         self, event: ListingEvent, feed: str, until: datetime | None = None
     ) -> None:
-        """Fetch ``feed`` if the queue has a slot to spare before the run ends, or ``until``."""
-        last = self.queue.fetched_at.get((event.event_id, feed))
-        window = Window(self.queue.now(), min(self.ends, event.start_time, until or self.ends))
+        """Fetch ``feed`` once it is due, if the queue has a slot to spare before the run ends,
+        or ``until``."""
+        key = (event.event_id, feed)
+        last = self.queue.fetched_at.get(key)
+        window = Window(
+            routine_due_at(self.queue, event, feed),
+            min(self.ends, event.start_time, until or self.ends),
+        )
+        tier = self.spec.tier if feed == self.spec.primary_market else FeedTier.ROUTINE
         first_scope_at: datetime | None = None
 
         async def wait_for_slot(held_scopes: int, refusals: int) -> None:
             nonlocal first_scope_at
             if refusals >= FEED_ATTEMPTS:
+                if not self.queue.throttled:
+                    self.queue.postpone(key, POSTPONEMENT)
                 raise WindowClosed
             asked = window
             if held_scopes and first_scope_at is not None:
                 asked = replace(window, closes=min(window.closes, first_scope_at + SCOPE_SPREAD))
             rank: Rank = (
-                self.spec.tier,
+                tier,
                 # A market's later scopes go before its tier's other feeds.
                 -held_scopes,
                 refusals,
@@ -423,7 +467,8 @@ class _LeagueFeeds:
                 first_scope_at = self.queue.now()
 
         with contextlib.suppress(WindowClosed):
-            await self._fetch(event, feed, wait_for_slot)
+            if not await self._fetch(event, feed, wait_for_slot):
+                self.queue.postpone(key, POSTPONEMENT)
 
     async def _fetch(self, event: ListingEvent, feed: str, wait_for_slot: SlotWaiter) -> bool:
         """Fetch and hand over one market; false when its feed could not be read.
@@ -436,6 +481,7 @@ class _LeagueFeeds:
         except OddsPortalError as e:
             message = f"{event.home_team} vs {event.away_team} ({feed}): {e}"
             self.scrape.errors.append(message)
+            self.unreadable_games.add(event.event_id)
             logger.warning("oddsportal_market_failed", error=message)
             return False
         self.scrape.feeds.fetched += 1
@@ -468,6 +514,8 @@ class _LeagueFeeds:
     async def _store(self, key: FeedKey, match: MatchOdds) -> None:
         if self.sink is None or await self.sink(match, self.listed):
             self.queue.record_fetched(key, at=match.scraped_date)
+        else:
+            self.queue.postpone(key, POSTPONEMENT)
 
     async def finish(self) -> None:
         """Settle the held markets.
@@ -503,8 +551,8 @@ async def scrape_league(
     snapshot replaces the Odds API's.
 
     Listing and bookmaker-context failures propagate, and a run that fetched nothing raises when
-    any of its feeds could not be read. A refused feed is no such fault: the queue's outage check
-    judges those.
+    the feeds of ``EMPTY_RUN_GAMES`` games could not be read. A refused feed is no such fault:
+    the queue's outage check judges those.
     """
     scrape = LeagueScrape()
     queue = process_feed_queue()
@@ -513,10 +561,27 @@ async def scrape_league(
 
     def note_response(outcome: str) -> None:
         scrape.feeds.responses[outcome] = scrape.feeds.responses.get(outcome, 0) + 1
-        queue.record_response(served=outcome == FEED_SERVED)
+        queue.record_response(
+            served=outcome == FEED_SERVED,
+            throttled=outcome == THROTTLED,
+        )
+
+    async def page[T](fetch: Awaitable[T]) -> T:
+        try:
+            return await fetch
+        except OddsPortalHeld:
+            raise
+        except OddsPortalThrottled:
+            queue.slow_down()
+            raise
 
     async with OddsPortalClient(on_feed_response=note_response) as client:
-        events = await client.fetch_listing(spec.listing_path)
+        events = await queue.copies.get(
+            spec.listing_path,
+            lambda: page(client.fetch_listing(spec.listing_path)),
+            fresh=LISTING_FRESH,
+            usable=LISTING_USABLE,
+        )
         scrape.events_listed = len(events)
         scrape.latest_listed_start = max((e.start_time for e in events), default=None)
         upcoming = [e for e in events if e.start_time > started]
@@ -558,19 +623,39 @@ async def scrape_league(
             for feed in points_by_feed
             if (e, feed) not in handed and decides(e, feed)
         ]
-        routine = [
-            (e, feed, quiet_until(e, feed) if (e, feed) in handed else None)
+        in_horizon = [
+            (e, feed)
             for e in upcoming
             for feed in spec.markets
-            if e.start_time - started <= spec.game_horizon and (e, feed) not in deciding
+            if e.start_time - started <= spec.game_horizon
         ]
-        routine = [(e, feed, until) for e, feed, until in routine if until != started]
+        scrape.feeds.in_horizon = len(in_horizon)
+        moved_until = {pair: quiet_until(*pair) for pair in in_horizon if pair in handed}
+        # Inside a moved game's input window its feed is left to the Odds API.
+        fetchable = [pair for pair in in_horizon if moved_until.get(pair) != started]
+
+        def next_due() -> datetime | None:
+            playable = [(e, f) for e, f in fetchable if e.start_time > queue.now()]
+            return min((routine_due_at(queue, e, f) for e, f in playable), default=None)
+
+        routine = [
+            (*pair, moved_until.get(pair))
+            for pair in fetchable
+            if pair not in deciding
+            and routine_due_at(queue, *pair) < min(ends, moved_until.get(pair) or ends)
+        ]
         scrape.feeds.moved = len(handed)
         scrape.feeds.planned = len(deciding) + len(routine)
         if not scrape.feeds.planned:
+            scrape.feeds.next_due = next_due()
             return scrape
 
-        context = await client.fetch_bookmaker_context()
+        context = await queue.copies.get(
+            "bookmaker context",
+            lambda: page(client.fetch_bookmaker_context()),
+            fresh=CONTEXT_FRESH,
+            usable=CONTEXT_USABLE,
+        )
         feeds = _LeagueFeeds(
             spec, client, context, queue, ends, scrape, sink, [_listed_row(e) for e in upcoming]
         )
@@ -585,12 +670,13 @@ async def scrape_league(
         finally:
             if sink is not None:
                 await record_feed_responses(spec.sport_key, scrape.feeds.responses)
-        if scrape.feeds.fetched == 0 and scrape.errors:
+        if scrape.feeds.fetched == 0 and len(feeds.unreadable_games) >= EMPTY_RUN_GAMES:
             raise OddsPortalError(
                 f"no feed could be read for {len(upcoming)} upcoming events "
                 f"({len(scrape.errors)} errors); first: {scrape.errors[0]}"
             )
         await feeds.finish()
+        scrape.feeds.next_due = next_due()
         scrape.feeds.decisions_waiting = queue.now() >= ends and any(
             window is not None and window.opens <= queue.now()
             for window in (
@@ -633,7 +719,8 @@ class _LeagueStore:
                 f"{type(e).__name__}: {e}"
             ]
         self.stats.errors.extend(errors)
-        self.stats.markets_not_stored += bool(errors)
+        if errors and match.match_link not in self.stats.games_not_stored:
+            self.stats.games_not_stored.append(match.match_link)
         return not errors
 
     async def _write(self, match: MatchOdds, listed: Sequence[GameRow]) -> list[str]:
@@ -814,7 +901,8 @@ async def main(ctx: JobContext) -> None:
     leads = candidate_scrape_leads(points)
     budget = SMOKE_BUDGET if settings.scheduler.dry_run else RUN_BUDGET
     started = datetime.now(UTC)
-    decisions_waiting = False
+    feeds = FeedUse()
+    odds_api_waiting = False
     leagues = crowded_leagues()
     # A deploy smoke spends no units.
     crowded = (
@@ -827,16 +915,23 @@ async def main(ctx: JobContext) -> None:
         decision = await decide_collection_run(
             sport_keys, CADENCE, overnight=overnight, leads=leads, run_started=started
         )
-        if decisions_waiting:
+        now = datetime.now(UTC)
+        if feeds.decisions_waiting or odds_api_waiting:
             return replace(
-                decision,
-                next_execution=datetime.now(UTC),
-                reason="a candidate's input is still to fetch",
+                decision, next_execution=now, reason="a candidate's input is still to fetch"
             )
+        if feeds.next_due is not None and decision.next_execution is not None:
+            due = apply_overnight_skip(
+                max(feeds.next_due, now + MIN_LEAD_RUN_GAP),
+                overnight_start_utc=overnight[0],
+                overnight_resume_utc=overnight[1],
+            )
+            if due < decision.next_execution:
+                return replace(decision, next_execution=due, reason="a routine feed is due")
         return decision
 
     async def collect() -> CollectionResult:
-        nonlocal decisions_waiting
+        nonlocal feeds, odds_api_waiting
         logger.info(
             "fetch_oddsportal_started",
             sport=sport,
@@ -860,6 +955,14 @@ async def main(ctx: JobContext) -> None:
                 moved=functools.partial(plan.moved, spec.sport_key),
             )
         except Exception as e:
+            if isinstance(e, OddsPortalHeld):
+                # Waiting as asked is no failure; a long hold has its own alert.
+                logger.info("oddsportal_run_held", league=spec.league, reason=str(e))
+                return CollectionResult()
+            if isinstance(e, OddsPortalThrottled) and settings.scheduler.dry_run:
+                # A smoke has no copy to fall back on, and a busy site is no fault of the code.
+                logger.warning("oddsportal_smoke_throttled", league=spec.league)
+                return CollectionResult()
             logger.error(
                 "league_failed",
                 league=spec.league,
@@ -872,10 +975,11 @@ async def main(ctx: JobContext) -> None:
         finally:
             try:
                 use = await odds_api
+                odds_api_waiting = use.waiting or use.stopped
             finally:
                 await alert_on_feed_outage()
 
-        decisions_waiting = stats.feeds.decisions_waiting or use.waiting or use.stopped
+        feeds = stats.feeds
         total_scraped = stats.matches_scraped
         await alert_dropped_games(compound_job_name, stats.dropped_games)
 

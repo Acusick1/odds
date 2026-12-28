@@ -27,6 +27,8 @@ COLLECTION_JOBS = (
     | {f"fetch-espn-games-{league}" for league in FOOTBALL | {"nba"}}
     | {f"fetch-odds-{league}" for league in ("epl", "nba")}
     | {f"fetch-polymarket-odds-{league}" for league in ("epl", "nba")}
+    | {f"fetch-oddsportal-{league}" for league in EVERY_LEAGUE}
+    | {f"fetch-oddsportal-results-{league}" for league in FOOTBALL}
     | {
         "fetch-scores-epl",
         "fetch-injuries-nba",
@@ -36,12 +38,7 @@ COLLECTION_JOBS = (
         "check-health",
     }
 )
-PRODUCTION_ONLY_JOBS = (
-    {f"fetch-oddsportal-{league}" for league in EVERY_LEAGUE}
-    | {f"fetch-oddsportal-results-{league}" for league in FOOTBALL}
-    | {f"run-candidates-{league}" for league in EVERY_LEAGUE}
-    | {"backup-database"}
-)
+PRODUCTION_ONLY_JOBS = {f"run-candidates-{league}" for league in EVERY_LEAGUE} | {"backup-database"}
 
 
 def uv_environment(env_files: str, **exported: str) -> dict[str, str]:
@@ -90,7 +87,7 @@ class TestScheduleProfile:
 
         assert sorted(jobs) == sorted(default_bootstrap_jobs())
 
-    def test_aws_leaves_out_candidates_backup_and_oddsportal(self) -> None:
+    def test_aws_leaves_out_candidates_and_the_backup(self) -> None:
         assert job_names(load_settings(AWS)) == COLLECTION_JOBS
 
     def test_aws_starts_the_health_check_after_every_job_it_checks(self) -> None:
