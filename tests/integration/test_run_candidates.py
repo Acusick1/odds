@@ -653,6 +653,27 @@ class TestCandidateSelection:
         assert [r.candidate.name for r in selection.runnable] == ["good"]
         assert "needs a fitted model" in selection.invalid["model"]
 
+    async def test_an_exchange_lay_rule_candidate_is_skipped_as_invalid(
+        self, registry, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setitem(
+            RULES,
+            "bet_lay",
+            RuleSpec(
+                bet_home,
+                FixtureRuleParams,
+                frozenset({SharpInput.EXCHANGE, SharpInput.EXCHANGE_LAY}),
+                estimate_basis=EstimateBasis.EXCHANGE,
+            ),
+        )
+        write_candidate(registry, "good")
+        write_candidate(registry, "lay", rule="bet_lay")
+
+        selection = select_candidates(EPL, NOW)
+
+        assert [r.candidate.name for r in selection.runnable] == ["good"]
+        assert "reads the Betfair Exchange lay" in selection.invalid["lay"]
+
     async def test_unreadable_registry_runs_nothing(self, registry) -> None:
         (registry / "broken.yaml").write_text("name: [")
 

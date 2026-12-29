@@ -565,6 +565,31 @@ def betfair_exchange_bookmaker(
     )
 
 
+def odds_api_exchange_bookmaker(
+    backs: tuple[float, float, float],
+    lays: tuple[float, float, float] | None,
+    home_team: str = "Arsenal",
+    away_team: str = "Chelsea",
+) -> dict[str, Any]:
+    """The Odds API's Betfair Exchange entry: its 1x2 backs, and its lays as ``h2h_lay``."""
+    names = (home_team, "Draw", away_team)
+    keys = [("1x2", backs)] + ([("h2h_lay", lays)] if lays is not None else [])
+    return {
+        "key": "betfair_ex_uk",
+        "title": "Betfair",
+        "markets": [
+            {
+                "key": key,
+                "outcomes": [
+                    {"name": name, "price_decimal": price}
+                    for name, price in zip(names, prices, strict=True)
+                ],
+            }
+            for key, prices in keys
+        ],
+    }
+
+
 def snapshot_shape(source: str | None, fduk_basis: str | None = None) -> tuple[Source, TimeBasis]:
     """The source and time basis a ``make_tagged_snapshot`` tag is stored under."""
     if source == "football_data_uk":

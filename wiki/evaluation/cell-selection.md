@@ -30,7 +30,7 @@ Before anything is replayed, `odds_analytics.cell_selection.load_selectable` ref
 - a file outside `candidates/preregistrations/`, or one not named by its own issue, market and version (`odds_analytics.holdout.load_preregistration`);
 - a file whose `selection_rule` is not the link of a [round's rule](#rules) (`odds_analytics.cell_selection.rule_of`);
 - a grid whose selection file already exists, since a selection is never changed (with `--store` the replay is instead [checked against it](#storing-the-grid));
-- any cell that does not resolve as a pooled draft: a rule name that is not registered (the error lists the registered rules), a market one of the draft's leagues has no rule for, or params the rule rejects (`odds_lambda.candidate_rules.registry.resolve_rule`).
+- any cell that does not resolve as a pooled draft: a rule name that is not registered (the error lists the registered rules), a market one of the draft's leagues has no rule for, a rule that reads the exchange lay without the exchange backs, or params the rule rejects (`odds_lambda.candidate_rules.registry.resolve_rule`).
 
 ## Rules
 

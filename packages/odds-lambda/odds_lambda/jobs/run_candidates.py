@@ -36,7 +36,6 @@ from odds_lambda.candidate_registry_checks import (
     record_registry_check,
 )
 from odds_lambda.candidate_rules import (
-    ModelRuleSpec,
     RuleParams,
     RuleSpec,
     Selection,
@@ -44,7 +43,7 @@ from odds_lambda.candidate_rules import (
     decision_times,
     run_rule,
 )
-from odds_lambda.candidate_rules.registry import RULES
+from odds_lambda.candidate_rules.registry import RULES, live_refusal
 from odds_lambda.candidate_rules.snapshot import registry_snapshot
 from odds_lambda.scheduling.helpers import self_schedule
 from odds_lambda.scheduling.jobs import JobContext, make_compound_job_name, require_sport
@@ -98,7 +97,7 @@ def select_candidates(sport: SportKey, today: datetime) -> CandidateSelection:
     """Active rule candidates that bet in ``sport``, have started and validate, from the
     process's ``registry_snapshot``.
 
-    An invalid candidate, or one whose rule needs a fitted model (which only a replay fits), is
+    An invalid candidate, or one whose rule the live runner refuses (``live_refusal``), is
     skipped and listed in ``invalid``; an unreadable registry skips them all.
     """
     try:
@@ -118,10 +117,12 @@ def select_candidates(sport: SportKey, today: datetime) -> CandidateSelection:
         ):
             continue
         spec = RULES.get(candidate.rule)
-        if isinstance(spec, ModelRuleSpec):
-            error: ValueError | None = ValueError(
-                f"candidate {candidate.name!r}: rule {candidate.rule!r} needs a fitted model, "
-                "which only the replay backtest fits; the live runner does not run it"
+        refusal = None if spec is None else live_refusal(spec)
+        error: ValueError | None
+        if refusal is not None:
+            error = ValueError(
+                f"candidate {candidate.name!r}: rule {candidate.rule!r} {refusal}; "
+                "the live runner does not run it"
             )
         else:
             error = snapshot.invalid.get(candidate.name)

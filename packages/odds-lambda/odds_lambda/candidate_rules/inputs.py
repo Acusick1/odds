@@ -24,10 +24,11 @@ RULE_BOOKMAKERS: frozenset[str] = UK_RETAIL_BOOKMAKERS | {EXCHANGE_BOOKMAKER}
 
 
 class SharpInput(StrEnum):
-    """A sharp price a rule compares retail with: the Betfair Exchange backs in the retail
-    snapshot itself, or Polymarket's mids from its own latest snapshot."""
+    """A sharp price a rule compares retail with: the Betfair Exchange backs or lays in the
+    retail snapshot itself, or Polymarket's mids from its own latest snapshot."""
 
     EXCHANGE = "exchange"
+    EXCHANGE_LAY = "exchange_lay"
     POLYMARKET = "polymarket"
 
 
@@ -68,16 +69,22 @@ async def rule_quotes(
     also_markets: Collection[Market] = (),
 ) -> list[Quote]:
     """The back prices of UK retail books and the Betfair Exchange in ``event_id``'s retail
-    snapshots of ``market`` and of each of ``also_markets``, and with ``SharpInput.POLYMARKET`` in ``sharp_inputs`` the mids of
-    its Polymarket snapshots, in snapshot time, snapshot id and price id order.
+    snapshots of ``market`` and of each of ``also_markets``, with ``SharpInput.EXCHANGE_LAY`` in
+    ``sharp_inputs`` the Betfair Exchange's lay prices in them too, and with
+    ``SharpInput.POLYMARKET`` the mids of its Polymarket snapshots, in snapshot time, snapshot id
+    and price id order.
 
     Narrowed when given to snapshots stamped from ``since`` to ``until`` inclusive, or stored
     (``created_at``) by ``known_at``. With ``snapshot_ids``, those snapshots in place of the
     event's, whatever event they now belong to. Polymarket mids are read for ``market`` only.
     """
+    side: Any = col(Price.side) == Side.BACK
+    if SharpInput.EXCHANGE_LAY in sharp_inputs:
+        exchange_lay = and_(col(Price.side) == Side.LAY, col(Price.bookmaker) == EXCHANGE_BOOKMAKER)
+        side = or_(side, exchange_lay)
     retail = and_(
         col(OddsSnapshot.source).in_(RETAIL_SOURCES),
-        col(Price.side) == Side.BACK,
+        side,
         col(Price.bookmaker).in_(sorted(RULE_BOOKMAKERS)),
     )
     retail = and_(

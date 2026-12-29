@@ -859,6 +859,16 @@ def _candidate(**overrides: Any) -> RuleCandidate:
     return RuleCandidate.model_validate(fields)
 
 
+def _register_gap_variant(
+    monkeypatch: pytest.MonkeyPatch, name: str, sharp_inputs: frozenset[SharpInput]
+) -> None:
+    monkeypatch.setitem(
+        RULES,
+        name,
+        RuleSpec(exchange_gap, GapParams, sharp_inputs, estimate_basis=EstimateBasis.EXCHANGE),
+    )
+
+
 class TestValidateCandidateRules:
     def test_valid_candidate_passes(self) -> None:
         validate_candidate_rules([_candidate()])
@@ -951,6 +961,20 @@ class TestValidateCandidateRules:
         with pytest.raises(ValueError, match="'gap'.*no model for market 'totals'"):
             resolve_rule(candidate)
 
+    def test_a_rule_reading_the_exchange_lay_without_its_backs_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _register_gap_variant(monkeypatch, "lay_only", frozenset({SharpInput.EXCHANGE_LAY}))
+        with pytest.raises(ValueError, match="'lay_only' reads the Betfair Exchange lay without"):
+            resolve_rule(_candidate(rule="lay_only"))
+
+    def test_a_rule_reading_the_exchange_lay_and_backs_resolves(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _register_gap_variant(monkeypatch, "lay", EXCHANGE | {SharpInput.EXCHANGE_LAY})
+        spec, _ = resolve_rule(_candidate(rule="lay"))
+        assert SharpInput.EXCHANGE_LAY in spec.sharp_inputs
+
     def test_registered_candidates_are_valid(self) -> None:
         validate_candidate_rules(load_candidates(candidates_dir()))
 
@@ -994,6 +1018,12 @@ class TestInputPoints:
         assert input_points(candidates, "soccer_epl") == [
             _one_x_two(before, PARAMS.max_input_age_minutes) for before in (60, 30, 15)
         ]
+
+    def test_a_candidate_the_live_runner_refuses_gives_no_points(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _register_gap_variant(monkeypatch, "lay", EXCHANGE | {SharpInput.EXCHANGE_LAY})
+        assert input_points([_candidate(rule="lay")], "soccer_epl") == []
 
     def test_a_totals_candidate_reads_totals(self) -> None:
         [point] = input_points([_candidate(market="totals")], "soccer_epl")
