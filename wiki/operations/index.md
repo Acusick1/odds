@@ -26,5 +26,6 @@ How the system is deployed, verified and watched: production is deployed with `d
 
 - [Collect on AWS while production is unreachable](howto-collect-on-aws.md) — Start the temporary AWS collector, check that it is collecting, move it to another commit, and save its data and destroy it once the production host is back.
 - [Deploy to AWS by hand](howto-deploy-aws.md) — Deploy the dormant AWS stack by hand — first-deploy bootstrap, then build, apply, migrate, activate rules and verify.
+- [Merge collected data into production](howto-merge-collected-data.md) — Add an AWS collector dump to the production database — fetch it, restore it to a scratch database, match the migrations, back up, dry-run, merge and read the result — and what the merge does with data both databases hold.
 - [Set up the odds-web host](howto-set-up-odds-web-host.md) — Run the one-time, sudo-only wizard that creates the odds_web role, writes WEB_DATABASE_URL, installs the unit and its sudo rules, and exposes the UI on the tailnet, before the first deploy.
 <!-- pages:end -->

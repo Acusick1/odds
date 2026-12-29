@@ -26,7 +26,7 @@ Supplementary EPL data that feeds the retail-EV schedule features ([EPL context 
 
 | Source | Table (model) | Written by | Read by |
 |---|---|---|---|
-| ESPN events | `espn_games` (`odds_core.epl_data_models.EspnGame`) | the `fetch-espn-games` job; `scripts.ingest_espn_games.write_db` | `odds_lambda.storage.espn_game_reader.EspnGameReader`, `odds_analytics.feature_groups.load_games_df` (all events, or those up to an optional date) |
+| ESPN events | `espn_games` (`odds_core.epl_data_models.EspnGame`) | the `fetch-espn-games` job; `scripts.ingest_espn_games.write_db`; `odds merge collected`, from a [collector dump](../operations/howto-merge-collected-data.md) | `odds_lambda.storage.espn_game_reader.EspnGameReader`, `odds_analytics.feature_groups.load_games_df` (all events, or those up to an optional date) |
 | ESPN lineups | `espn_lineups` (`odds_core.epl_data_models.EspnLineup`) | `scripts.ingest_espn_lineups.write_db` (manual) | no reader is exposed |
 | FPL availability | `fpl_availability` (`odds_core.epl_data_models.FplAvailability`) | `scripts.ingest_fpl_availability.write_db` (manual) | no reader is exposed |
 | FBref player stats | none | `scripts.ingest_fbref_player_stats.write_csv` (CSV only) | n/a |
