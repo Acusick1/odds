@@ -63,7 +63,7 @@ Python 3.12+ (`pyproject.toml`), a uv workspace linted by one root ruff configur
 
 | Concern | Library | Declared in |
 |---|---|---|
-| ORM and driver | SQLModel (odds-analytics declares it too, for `sqlmodel.col`), asyncpg, on PostgreSQL 15 with `pg_stat_statements` preloaded, run by Docker Compose (`docker-compose.yml`) | `packages/odds-core/pyproject.toml`, `packages/odds-analytics/pyproject.toml` |
+| ORM and driver | SQLModel (odds-analytics declares it too, for `sqlmodel.col`), asyncpg, on PostgreSQL 15 with `pg_stat_statements` preloaded, run by Docker Compose and reachable only from its own host (`docker-compose.yml`) | `packages/odds-core/pyproject.toml`, `packages/odds-analytics/pyproject.toml` |
 | Settings and logging | Pydantic Settings, structlog | `packages/odds-core/pyproject.toml` |
 | HTTP client | aiohttp | `packages/odds-core/pyproject.toml`, `packages/odds-lambda/pyproject.toml`, `packages/odds-analytics/pyproject.toml` |
 | Local scheduler | APScheduler 4 (pinned alpha), tenacity retries | `packages/odds-lambda/pyproject.toml` |
