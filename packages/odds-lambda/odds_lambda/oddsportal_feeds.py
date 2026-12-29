@@ -19,7 +19,7 @@ from odds_core.vocabulary import Market
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from odds_lambda.candidate_rules.registry import resolve_rule
+from odds_lambda.candidate_rules.registry import live_refusal, resolve_rule
 
 FETCHED_AT_RETENTION = timedelta(days=2)
 # When every feed has failed for this long, over this many requests, OddsPortal has stopped
@@ -197,8 +197,8 @@ def decisions_of(candidates: Sequence[Candidate], sport: str) -> list[Decision]:
     """Each decision the active rule candidates betting in ``sport`` take for an event, with the
     decision time and lookback points of every market the rule reads.
 
-    A candidate whose rule or params do not resolve is left out; the run-candidates job alerts
-    on it.
+    A candidate whose rule or params do not resolve, or whose rule the live runner refuses
+    (``live_refusal``), is left out; the run-candidates job alerts on it.
     """
     found: list[Decision] = []
     for candidate in candidates:
@@ -211,6 +211,8 @@ def decisions_of(candidates: Sequence[Candidate], sport: str) -> list[Decision]:
         try:
             spec, params = resolve_rule(candidate)
         except ValueError:
+            continue
+        if live_refusal(spec) is not None:
             continue
         for minutes in params.minutes_before_kickoff:
             reads = [(minutes, params.max_input_age_minutes)] + [

@@ -14,6 +14,7 @@ from odds_lambda.candidate_rules.crowded_gap import CROWDED_GAP
 from odds_lambda.candidate_rules.exchange_steam import EXCHANGE_STEAM
 from odds_lambda.candidate_rules.favourite_price import FAVOURITE_PRICE
 from odds_lambda.candidate_rules.gap import EXCHANGE_GAP, POLYMARKET_GAP
+from odds_lambda.candidate_rules.inputs import SharpInput
 from odds_lambda.candidate_rules.last_result_overreaction import LAST_RESULT_OVERREACTION
 from odds_lambda.candidate_rules.retail_ev_model import RETAIL_EV_MODEL
 from odds_lambda.candidate_rules.retail_quorum_lag import RETAIL_QUORUM_LAG
@@ -68,6 +69,15 @@ def estimate_basis(rule: str) -> EstimateBasis | None:
     return None if spec is None else spec.estimate_basis
 
 
+def live_refusal(spec: RuleSpec | ModelRuleSpec) -> str | None:
+    """Why the live runner does not run candidates of ``spec``, or None when it does."""
+    if isinstance(spec, ModelRuleSpec):
+        return "needs a fitted model, which only the replay backtest fits"
+    if SharpInput.EXCHANGE_LAY in spec.sharp_inputs:
+        return "reads the Betfair Exchange lay, whose live source is not chosen yet"
+    return None
+
+
 def resolve_rule(candidate: RuleCandidate) -> tuple[RuleSpec | ModelRuleSpec, RuleParams]:
     """The candidate's rule and validated params; ``ValueError`` names what is invalid.
 
@@ -91,6 +101,14 @@ def resolve_rule(candidate: RuleCandidate) -> tuple[RuleSpec | ModelRuleSpec, Ru
         raise ValueError(
             f"candidate {candidate.name!r}: rule {candidate.rule!r} has no model for market "
             f"{candidate.market.value!r}, model markets {sorted(m.value for m in spec.markets)}"
+        )
+    if (
+        SharpInput.EXCHANGE_LAY in spec.sharp_inputs
+        and SharpInput.EXCHANGE not in spec.sharp_inputs
+    ):
+        raise ValueError(
+            f"candidate {candidate.name!r}: rule {candidate.rule!r} reads the Betfair Exchange lay "
+            "without its backs; a back-lay spread needs both, so it must declare both"
         )
     for sport in candidate.leagues:
         sport_markets = SPORT_MARKETS.get(sport, frozenset())
