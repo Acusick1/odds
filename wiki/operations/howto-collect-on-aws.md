@@ -57,9 +57,10 @@ Run `up` again. It stops the scheduler, dumps the database, migrates it and star
 
    > [!WARNING]
    > `down --skip-final-dump` destroys the VM without saving its data. Use it only for a VM that cannot be dumped.
-3. **Keep the dump.** The data is not in production until it is merged. The dump's name ends with the migration whose schema it holds.
+3. **Keep the dump.** The data is not in production until it is [merged](howto-merge-collected-data.md).
 
 ## Related
 
 - [AWS collector](aws-collector.md)
+- [Merge collected data into production](howto-merge-collected-data.md)
 - [Where each job runs](../scheduling/job-deployment-matrix.md)

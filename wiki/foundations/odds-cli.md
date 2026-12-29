@@ -36,6 +36,7 @@ status: stable
 | `odds status` | [odds status](../operations/health-monitor.md#odds-status), [Odds API quota](../collection/odds-api-quota.md) |
 | `validate`, `quality` | [Coverage and completeness checks](../storage/coverage-checks.md) (`quality coverage` lists each book by its canonical key, from price rows) |
 | `copy` | [Copy production data locally](howto-copy-production-data.md) |
+| `odds_cli.commands.merge_collected` (`odds merge collected`) | [Merge collected data into production](../operations/howto-merge-collected-data.md); exits 1 when an event is refused or fails, or a result conflicts |
 | `scheduler` | [Local scheduler](../scheduling/local-scheduler.md) |
 | `polymarket` | [Polymarket odds snapshots](../collection/polymarket-odds-snapshots.md#backfill-command) (`odds_cli.commands.polymarket.backfill_odds` attaches listed events to stored events before storing history for EPL or NBA from a required `--since`, and reports the ones that failed) |
 | `injuries`, `nba-stats`, `pbpstats` | [NBA feeds](../collection/nba-injuries-and-stats.md) |

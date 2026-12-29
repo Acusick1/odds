@@ -15,6 +15,7 @@ from odds_cli.commands import (
     events,
     fetch,
     injuries,
+    merge_collected,
     nba_stats,
     pbpstats,
     polymarket,
@@ -43,6 +44,9 @@ app.add_typer(scheduler.app, name="scheduler", help="Scheduler management (local
 app.add_typer(validate.app, name="validate", help="Validate data completeness")
 app.add_typer(quality.app, name="quality", help="Data quality coverage analysis")
 app.add_typer(copy_from_prod.app, name="copy", help="Copy data from production database")
+app.add_typer(
+    merge_collected.app, name="merge", help="Merge data another host collected into a database"
+)
 app.add_typer(discover.app, name="discover", help="Discover upcoming and historical games")
 app.add_typer(polymarket.app, name="polymarket", help="Polymarket data operations")
 app.add_typer(injuries.app, name="injuries", help="NBA injury report operations")

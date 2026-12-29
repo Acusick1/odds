@@ -72,6 +72,7 @@ Nothing happens when no start is given or it equals the stored kick-off. Otherwi
 - `odds_lambda.mlb_season_load.load_games` ([MLB season load](../collection/mlb-season-load.md)), through `odds_lambda.storage.event_resolver.resolve_event`, with the MLB Stats API and the played slot's start (none for a TBD start).
 - `odds_lambda.storage.game_pk_backfill.apply_assignment` ([assigning gamePks](event-merge.md#assigning-gamepks)), with the MLB Stats API, after it records the `gamePk` (`odds_lambda.storage.event_resolver.record_game_pk`).
 - `odds_lambda.odds_api_events.resolve_odds_api_event` ([events](events.md#writing-events)), for Odds API ingestion, event sync and `odds discover games` (the API's reissued id replaces the recorded `odds_api` external id), through `odds_lambda.storage.event_resolver.resolve_event`: the Odds API with the listed start. Except for MLB, a game listed under way that matches no event is dropped, so its in-play start never becomes a new event's kick-off ([Odds API events](event-matching.md#odds-api-events)).
+- `odds_lambda.merge_collected` ([merging collected data](../operations/howto-merge-collected-data.md#what-it-merges)), for each event the collector stored at another kick-off, with the best-ranked source it has an id from. `now` is the time the collector learned the start; for a finished game refused at that time, it is the stored kick-off, so a start at least an hour later is accepted from any source in the order.
 
 ## Related
 
