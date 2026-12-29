@@ -34,7 +34,7 @@ The production host's `.env` holds the overrides. The committed [schedule profil
 | `fetch-odds` | yes | EPL and NBA (allowlist; Odds API quota, one key each) | self-scheduling by [tier](../storage/fetch-tier.md), 2 h to 48 h for EPL, per slate for NBA ([NBA schedule](../collection/fetch-odds-job.md#nba-schedule)) |
 | `fetch-scores` | yes | EPL (allowlist; Odds API quota) | self-scheduling, event activity |
 | `update-status`, `check-health` | yes | global | self-scheduling; health every 60 min |
-| `fetch-oddsportal` | yes | every configured league (the six football leagues, MLB, NBA) | proximity (30 min to 2 h), dormant with no event in 28 days |
+| `fetch-oddsportal` | yes | every configured league (the six football leagues, MLB, NBA); Odds API quota for the [crowded kick-offs](../collection/fetch-oddsportal-job.md#crowded-kick-offs) of the football leagues other than the EPL | proximity (30 min to 2 h) plus a run as each candidate input window opens, dormant with no event in 28 days |
 | `fetch-oddsportal-results` | yes | the six football leagues (allowlist) | daily 08:00 UTC |
 | `fetch-mlb-results` | yes | MLB (not per league) | daily 08:00 UTC |
 | `fetch-betfair-exchange` | yes | every Betfair-supported league (the six football leagues, MLB, NBA) | self-scheduling, 15 min to 2 h, plus a run 5 min before each kick-off, dormant with no event in 28 days ([Betfair job](../collection/betfair-exchange.md#flow)) |

@@ -17,6 +17,8 @@ sources:
   - odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key
   - odds_lambda.storage.readers.QUOTA_MAX_AGE
   - odds_lambda.health_monitor.HealthMonitor.check_api_quota
+  - odds_lambda.crowded_kickoffs.has_spare_units
+  - odds_lambda.crowded_kickoffs.RESERVE_UNITS
   - odds_lambda.storage.readers.OddsReader.get_fetch_logs
   - odds_lambda.storage.readers.OddsReader.get_database_stats
   - odds_cli.commands.status._show_quota
@@ -26,7 +28,7 @@ status: stable
 
 # Odds API quota accounting
 
-Quota is a per-key monthly balance that only [the client](odds-api-client.md#cost-per-call) spends. Each live league spends one key, EPL key 0 and NBA key 1, so a key's balance is the balance of the league that spends it, and every view below is per key (two leagues given the same index would share one reading). A backfill spends the acquisition key whatever its league and records no quota, because a `fetch_logs` row names a league and every view credits a row's balance to the key that league spends ([keys](odds-api-client.md#retry-and-keys)); the balance of the acquisition key is the last `x-requests-remaining` the run prints. A fetch-odds run (one league per run) that stores no snapshot while an EPL event is within 48 hours, or an NBA game within 14 hours, fails and alerts regardless of quota ([fetch-odds-job](fetch-odds-job.md#flow)). Three places read or act on it, and each reads it differently.
+Quota is a per-key monthly balance that only [the client](odds-api-client.md#cost-per-call) spends. Each live league spends one key, EPL key 0 and NBA key 1, so a key's balance is the balance of the league that spends it, and every view below is per key (two leagues given the same index would share one reading). A backfill spends the acquisition key whatever its league and records no quota, because a `fetch_logs` row names a league and every view credits a row's balance to the key that league spends ([keys](odds-api-client.md#retry-and-keys)); the balance of the acquisition key is the last `x-requests-remaining` the run prints. A fetch-odds run (one league per run) that stores no snapshot while an EPL event is within 48 hours, or an NBA game within 14 hours, fails and alerts regardless of quota ([fetch-odds-job](fetch-odds-job.md#flow)). Four places read or act on it, and each reads it differently.
 
 ## Where quota is recorded, alerted and checked
 
@@ -34,6 +36,7 @@ Quota is a per-key monthly balance that only [the client](odds-api-client.md#cos
 |---|---|---|---|
 | `odds_core.models.FetchLog.api_quota_remaining` and `odds_core.models.FetchLog.api_quota_used` | the `x-requests-remaining` and `x-requests-used` headers, written once per league and run by `odds_lambda.ingestion.OddsIngestionService.ingest_sport`, after its listed games are stored (each resolved to its event through the event resolver, or dropped and logged; [fetch logs](odds-ingestion-service.md#fetch-logs)) | n/a | n/a |
 | `odds_lambda.health_monitor.HealthMonitor.check_api_quota` | per key, the newest `fetch_logs` row with a non-null remaining and used count of the leagues that spend it, ignoring rows over 31 days old (`odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key`), same fraction | yes | yes |
+| `odds_lambda.crowded_kickoffs.has_spare_units` | per key, the same reading as the health monitor; a call for [crowded kick-offs](fetch-oddsportal-job.md#crowded-kick-offs) is made only above `odds_lambda.crowded_kickoffs.RESERVE_UNITS` (100 units), and a key with no reading has spare units | no: once, until a call is recorded | yes |
 | `odds status quota` (`odds_cli.commands.status._show_quota`; exits 1 when the read fails) | per key, the newest 10 `fetch_logs` rows with a non-null remaining quota of its leagues, for each key with a reading under 31 days old, headed by the key's plan size, used plus remaining from its newest reading, and its burn projection (`odds_lambda.storage.readers.OddsReader.get_quota_burn`: the spend per day over the last 7 days since the key's latest reset, and the days the balance lasts at it, `unknown` under a day of readings); the per-fetch Used column is the next-older row's remaining minus this row's, `reset` when negative, blank for the oldest | n/a | n/a |
 
 - Quota views skip rows with a null quota, such as Betfair rows ([betfair-exchange](betfair-exchange.md)): `odds_lambda.storage.readers.OddsReader.get_fetch_logs` with `with_quota=True` and `odds_lambda.storage.readers.OddsReader.get_database_stats` both filter in the query; the latter also counts price rows, and snapshots as distinct event and snapshot-time pairs. `fetch_logs` has no source column, so Odds API rows are inferred from the nullable quota.
@@ -43,7 +46,7 @@ Quota is a per-key monthly balance that only [the client](odds-api-client.md#cos
 
 ## Scheduled spend
 
-Each `fetch-odds` call names at most 10 books for its league (`odds_core.config.DataCollectionConfig.bookmakers`, [configuration](../foundations/configuration.md#sections)), which the Odds API bills as one region, so a call costs one unit per configured market ([sport-and-market-keys](sport-and-market-keys.md#odds-api-scope)). The scheduled jobs that spend units are `fetch-odds` and `fetch-scores`, both run on the production host; the `sports` allowlists of their `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS`s limit `fetch-odds` to EPL and NBA and `fetch-scores` to EPL, while Polymarket, Betfair, the ESPN schedule syncs (`fetch-espn-games`) and the NBA injury-report job spend none (MLB results come from the free MLB Stats API) ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)). `odds scheduler smoke`, which [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) runs, skips both (the `paid_api` flag of their `odds_core.job_specs.JOB_SPECS` records) unless passed `--include-paid-api`, so a deploy spends no units ([local-scheduler](../scheduling/local-scheduler.md#cli)).
+Each `fetch-odds` call names at most 10 books for its league (`odds_core.config.DataCollectionConfig.bookmakers`, [configuration](../foundations/configuration.md#sections)), which the Odds API bills as one region, so a call costs one unit per configured market ([sport-and-market-keys](sport-and-market-keys.md#odds-api-scope)). The scheduled jobs that spend units are `fetch-odds`, `fetch-scores` and, for [crowded kick-offs](fetch-oddsportal-job.md#crowded-kick-offs) only, `fetch-oddsportal`, all run on the production host; the `sports` allowlists of their `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS`s limit `fetch-odds` to EPL and NBA and `fetch-scores` to EPL, and `fetch-oddsportal` calls only for the football leagues other than the EPL, on the key they spend (key 0 by default), while Polymarket, Betfair, the ESPN schedule syncs (`fetch-espn-games`) and the NBA injury-report job spend none (MLB results come from the free MLB Stats API) ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)). `odds scheduler smoke`, which [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) runs, skips both (the `paid_api` flag of their `odds_core.job_specs.JOB_SPECS` records) unless passed `--include-paid-api`, and runs `fetch-oddsportal` in dry-run mode, which makes no Odds API call, so a deploy spends no units ([local-scheduler](../scheduling/local-scheduler.md#cli)).
 
 The vendor bills `/odds` at markets x regions, and every group of 10 books counts as one region ([usage quota costs](https://the-odds-api.com/liveapi/guides/v4/#usage-quota-costs)), so a `fetch-odds` call is 3 units and its cadence sets the monthly spend ([cadence](../scheduling/decision-engine.md#cadence)). The closing tier polls every 2 h and the pregame tier every 3 h (`odds_lambda.jobs.fetch_odds.CADENCE`) to fit the 500-unit key, which resets on the 1st of the month ([vendor FAQ](https://the-odds-api.com/frequently-asked-questions/)); Betfair and OddsPortal cover closing-tier prices. Simulating the cadence over a month of 4 weekend rounds (Friday night to Monday night) with 1 or 3 midweek rounds, against the previous 0.5 h closing and 3 h pregame cadence:
 
@@ -55,6 +58,18 @@ The vendor bills `/odds` at markets x regions, and every group of 10 books count
 `fetch-scores` adds 2 units per call (the vendor charges 2 when `daysFrom` is sent); the fetch logs of 17-20 Oct 2026 show about 27 units beyond the odds fetches over one weekend round, so a month adds roughly 110-150 `(inferred)`. The free `/events` sync costs nothing.
 
 On a 500-unit key the quota alerts fire below 100 units (warning) and 50 units (critical) remaining. With 161 units left on EPL's key on 20 Oct, the 23-26 Oct and 31 Oct rounds need about 90 units of `fetch-odds` and about 40 of `fetch-scores` before the reset on 1 Nov, leaving about 30, so that cycle crosses the critical threshold around 31 Oct. In a normal month the thresholds trip only late.
+
+### Crowded kick-off spend
+
+A crowded kick-off call costs 1 unit (`h2h` in the `uk` region with no named books). Simulated over stored fixtures with perfect scheduling during planning (#736), the calls add:
+
+| Period | Extra units | Decisions covered by both sources |
+|---|---|---|
+| 26 Dec 2026 | 8 | 247 of 251 |
+| 26 Dec 2026 to 1 Jan 2027 | 28 | 725 of 736 |
+| 20 Nov to 19 Dec 2026 | 127 | 3,679 of 3,729 |
+
+Key 0 had 315 of 500 units left on 22 Dec 2026, after 225 spent in November. Below the 100-unit reserve the calls stop and those games go back to OddsPortal, so the `fetch-odds-epl` and `fetch-scores-epl` cadence keeps the last 100 units. `odds scrape coverage` shows the units spent per day ([coverage report](fetch-oddsportal-job.md#coverage-report)).
 
 ### NBA spend
 
