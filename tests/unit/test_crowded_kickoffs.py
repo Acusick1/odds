@@ -6,6 +6,9 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import count
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from odds_core.vocabulary import Market
@@ -273,3 +276,45 @@ class TestServeMovedGames:
         use = await _serve(api, KICKOFF, plan=plan, points=[_point(30, market=Market.TOTALS)])
 
         assert (api.calls, use) == ([], OddsApiUse())
+
+
+class TestCall:
+    async def test_only_moved_games_not_yet_under_way_are_kept(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = datetime.now(UTC)
+        started, due = now - timedelta(hours=2), now + timedelta(hours=1)
+        kept: list[datetime] = []
+
+        class Client:
+            units_used = 1
+
+            async def __aenter__(self) -> Client:
+                return self
+
+            async def __aexit__(self, *args: object) -> None:
+                return None
+
+        class Service:
+            def __init__(self, client: Client) -> None:
+                pass
+
+            async def ingest_sport(self, sport_key: str, **kwargs: Any) -> Any:
+                for listed in (started, due, due + timedelta(minutes=4), due + timedelta(hours=1)):
+                    event = SimpleNamespace(commence_time=listed)
+                    if kwargs["keep"](event):
+                        kept.append(listed)
+                assert (kwargs["regions"], kwargs["markets"]) == (["uk"], ["h2h"])
+                return SimpleNamespace(processed_events=len(kept), quota_remaining=200, failures=[])
+
+        monkeypatch.setattr(crowded_kickoffs, "TheOddsAPIClient", Client)
+        monkeypatch.setattr(crowded_kickoffs, "OddsIngestionService", Service)
+        monkeypatch.setattr(crowded_kickoffs, "record_to_alert_history", AsyncMock())
+        use = OddsApiUse()
+
+        await crowded_kickoffs._call(
+            CHAMP, [Fixture(started, CHAMP, 1), Fixture(due, CHAMP, 2)], use
+        )
+
+        assert kept == [due, due + timedelta(minutes=4)]
+        assert (use.calls, use.units, use.snapshots_stored) == (1, 1, 2)

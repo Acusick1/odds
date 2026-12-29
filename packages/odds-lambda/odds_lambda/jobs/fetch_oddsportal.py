@@ -842,7 +842,13 @@ async def main(ctx: JobContext) -> None:
             sport=sport,
         )
 
-        plan = await crowded_plan(leagues, started) if crowded else CrowdedPlan()
+        plan = CrowdedPlan()
+        if crowded:
+            try:
+                plan = await crowded_plan(leagues, started)
+            except Exception:
+                # OddsPortal then serves every game, as when nothing is crowded.
+                logger.error("crowded_plan_failed", league=spec.league, exc_info=True)
         odds_api = asyncio.create_task(
             serve_moved_games(spec.sport_key, plan, points, started + budget)
         )
@@ -864,8 +870,10 @@ async def main(ctx: JobContext) -> None:
                 f"{compound_job_name} failed: {spec.league}: {type(e).__name__}: {e}"
             ) from e
         finally:
-            await alert_on_feed_outage()
-            use = await odds_api
+            try:
+                use = await odds_api
+            finally:
+                await alert_on_feed_outage()
 
         decisions_waiting = stats.feeds.decisions_waiting or use.waiting or use.stopped
         total_scraped = stats.matches_scraped

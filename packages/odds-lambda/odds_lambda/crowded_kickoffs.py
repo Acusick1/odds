@@ -22,6 +22,7 @@ from odds_core.models import Event, EventStatus, OddsSnapshot
 from odds_core.vocabulary import Market, Source
 from sqlalchemy import select
 
+from odds_lambda.collection_calendar import EPL_SPORT_KEY
 from odds_lambda.data_fetcher import TheOddsAPIClient
 from odds_lambda.ingestion import OddsIngestionService
 from odds_lambda.oddsportal_feeds import InputPoint, Window
@@ -32,8 +33,9 @@ logger = structlog.get_logger()
 # Games kicking off within this span of a cluster's first game share its decision times.
 CLUSTER_SPAN = timedelta(minutes=45)
 # The games of one cluster OddsPortal's feeds can serve; above this, leagues move.
-ODDSPORTAL_GAMES = 6
-NEVER_MOVED: frozenset[str] = frozenset({"soccer_epl"})
+ODDSPORTAL_CLUSTER_CAPACITY = 6
+# Decided with the user in #736: EPL games always stay on OddsPortal.
+NEVER_MOVED: frozenset[str] = frozenset({EPL_SPORT_KEY})
 # The market a call serves: the Odds API's three-way ``h2h``, stored as ``1x2``.
 SERVED_MARKET = Market.ONE_X_TWO
 REQUEST_MARKETS = ["h2h"]
@@ -96,22 +98,18 @@ def clusters(fixtures: Iterable[Fixture]) -> list[list[Fixture]]:
     groups them alike.
     """
     found: list[list[Fixture]] = []
-    previous: datetime | None = None
     for fixture in sorted(fixtures):
-        current = found[-1] if found else None
-        gap = previous is None or fixture.kickoff - previous > CLUSTER_SPAN
-        if current is None or gap or fixture.kickoff - current[0].kickoff > CLUSTER_SPAN:
-            found.append([fixture])
+        if found and fixture.kickoff - found[-1][0].kickoff <= CLUSTER_SPAN:
+            found[-1].append(fixture)
         else:
-            current.append(fixture)
-        previous = fixture.kickoff
+            found.append([fixture])
     return found
 
 
 def assign(fixtures: Iterable[Fixture], movable: Collection[str]) -> tuple[Move, ...]:
     """The leagues' games each cluster moves to the Odds API.
 
-    While more than ``ODDSPORTAL_GAMES`` of a cluster's games remain on OddsPortal, the movable
+    While more than ``ODDSPORTAL_CLUSTER_CAPACITY`` of a cluster's games remain on OddsPortal, the movable
     league with the most games in it moves all of them, ties broken by league key.
     ``NEVER_MOVED`` leagues stay whatever ``movable`` says.
     """
@@ -124,7 +122,7 @@ def assign(fixtures: Iterable[Fixture], movable: Collection[str]) -> tuple[Move,
             key=lambda s: (-counts[s], s),
         )
         for sport_key in candidates:
-            if remaining <= ODDSPORTAL_GAMES:
+            if remaining <= ODDSPORTAL_CLUSTER_CAPACITY:
                 break
             kickoffs = [f.kickoff for f in cluster if f.sport_key == sport_key]
             moves.append(Move(sport_key, min(kickoffs), max(kickoffs)))
@@ -253,7 +251,8 @@ async def serve_moved_games(
 
     Each call is made ``CALL_MARGIN`` before the earliest closing window still to serve, so it
     lands in as many later windows as it can. A window is served by an Odds API snapshot of the
-    game in it, or by this run's call at a time in it. Windows of the moved games that closed in
+    game in it, or by this run's call at a time in it, even one that failed, so a failing call is
+    not repeated at once. Windows of the moved games that closed in
     ``MISSED_LOOKBACK`` with no snapshot, and calls that fail, alert. Never raises.
     """
     use = OddsApiUse()
@@ -332,7 +331,9 @@ async def _serve(
 
 async def _call(sport_key: str, games: Sequence[Fixture], use: OddsApiUse) -> None:
     """One ``h2h`` call for the league in ``REQUEST_REGIONS``, storing the moved games."""
-    kickoffs = {g.kickoff for g in games}
+    now = datetime.now(UTC)
+    # Games under way are priced in play; their decisions have passed.
+    kickoffs = {g.kickoff for g in games if g.kickoff > now}
 
     def keep(event: ApiEvent) -> bool:
         return any(abs(event.commence_time - k) <= KICKOFF_TOLERANCE for k in kickoffs)

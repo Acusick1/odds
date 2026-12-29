@@ -61,7 +61,7 @@ On a 500-unit key the quota alerts fire below 100 units (warning) and 50 units (
 
 ### Crowded kick-off spend
 
-A crowded kick-off call costs 1 unit (`h2h` in the `uk` region with no named books). Simulated over stored fixtures with perfect scheduling during planning (#736), the calls add:
+A crowded kick-off call costs 1 unit (`h2h` in the `uk` region with no named books). Simulated over stored fixtures with perfect scheduling (#736), the calls add:
 
 | Period | Extra units | Decisions covered by both sources |
 |---|---|---|
@@ -69,7 +69,7 @@ A crowded kick-off call costs 1 unit (`h2h` in the `uk` region with no named boo
 | 26 Dec 2026 to 1 Jan 2027 | 28 | 725 of 736 |
 | 20 Nov to 19 Dec 2026 | 127 | 3,679 of 3,729 |
 
-Key 0 had 315 of 500 units left on 22 Dec 2026, after 225 spent in November. Below the 100-unit reserve the calls stop and those games go back to OddsPortal, so the `fetch-odds-epl` and `fetch-scores-epl` cadence keeps the last 100 units. `odds scrape coverage` shows the units spent per day ([coverage report](fetch-oddsportal-job.md#coverage-report)).
+Below the 100-unit reserve the calls stop and those games go back to OddsPortal, so the `fetch-odds-epl` and `fetch-scores-epl` cadence keeps the last 100 units. `odds scrape coverage` shows the units spent per day ([coverage report](fetch-oddsportal-job.md#coverage-report)).
 
 ### NBA spend
 
