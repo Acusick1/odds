@@ -1,0 +1,27 @@
+# Production's additions to docker-compose.yml: Postgres with pgBackRest, archiving its WAL.
+# Selected in the production host's .env with
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.production.yml
+services:
+  postgres:
+    build: ./deployment/postgres
+    # The tag is a digest of deployment/postgres, so deploy.sh sees a changed image as a changed
+    # definition: (cd deployment/postgres && sha256sum Dockerfile pgbackrest.conf | sha256sum | cut -c1-12)
+    image: odds-postgres:0020ec0dea32
+    # Replaces the whole command in docker-compose.yml, so it repeats those settings first.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track_utility=off
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=odds archive-push %p
+      # Bounds what losing the host can lose while little is written.
+      - -c
+      - archive_timeout=300
+    env_file: .env.pgbackrest
+    # Postgres must not be PID 1: it would adopt pgBackRest's detached archiver and take a failed
+    # upload for a crashed backend, which restarts the database.
+    init: true

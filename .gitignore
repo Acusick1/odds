@@ -30,6 +30,7 @@ ENV/
 .env
 .env.local
 .env.prod
+.env.pgbackrest
 
 # Betfair Exchange API certificates (never commit private keys)
 .betfair/

@@ -58,6 +58,7 @@ docker)
     case "$1 $2" in
     "compose config") [[ -n "${FAIL_COMPOSE_CONFIG:-}" ]] && exit 1; echo "postgres ${WANTED_HASH:-h1}" ;;
     "compose ps") echo "${POSTGRES_CONTAINER-c0ffee}" ;;
+    "compose build") [[ -n "${FAIL_COMPOSE_BUILD:-}" ]] && exit 1 ;;
     "compose up") [[ -n "${FAIL_COMPOSE_UP:-}" ]] && exit 1 ;;
     "inspect --format") [[ -n "${FAIL_INSPECT:-}" ]] && exit 1; echo "h1" ;;
     esac
@@ -159,6 +160,7 @@ def mutating(host: Path) -> list[str]:
     ]
 
 
+BUILD = "docker compose build postgres"
 RECREATE = "docker compose up -d --wait postgres"
 
 
@@ -403,6 +405,7 @@ class TestPostgresDefinition:
         result = deploy(host)
 
         assert result.returncode == 0, result.stderr
+        assert BUILD not in calls(host)
         assert RECREATE not in calls(host)
         assert not any(" stop " in c for c in calls(host))
 
@@ -419,6 +422,7 @@ class TestPostgresDefinition:
         stops = [i for i, c in enumerate(log) if " stop " in c]
         assert [log[i].split()[-1] for i in stops] == ["odds-scheduler", "odds-web"]
         recreate = log.index(RECREATE)
+        assert log.index(BUILD) < min(stops)
         assert max(stops) < recreate < log.index("uv run alembic current")
         assert recreate < log.index("uv run python -m odds_web.role_check")
         assert [c.split()[-1] for c in log if " restart " in c] == ["odds-scheduler", "odds-web"]
@@ -442,6 +446,14 @@ class TestPostgresDefinition:
         assert "docker compose up -d --wait postgres   # on the old code" in result.stderr
         assert "alembic downgrade" not in result.stderr
         assert not any("alembic" in c or " restart " in c for c in calls(host))
+
+    def test_a_failed_image_build_exits_with_no_service_stopped(self, host: Path) -> None:
+        result = deploy(host, WANTED_HASH="h2", FAIL_COMPOSE_BUILD="1")
+
+        assert result.returncode == 1
+        assert "no service was stopped" in result.stderr
+        assert not any(" stop " in c for c in calls(host))
+        assert RECREATE not in calls(host)
 
     @pytest.mark.parametrize("failing", ["FAIL_COMPOSE_CONFIG", "FAIL_INSPECT"])
     def test_a_failed_compose_read_exits_with_no_service_stopped(
