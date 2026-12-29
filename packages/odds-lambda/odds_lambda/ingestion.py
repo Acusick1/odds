@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 import structlog
+from odds_core.api_models import ApiEvent
 from odds_core.config import Settings, get_settings
 from odds_core.database import async_session_maker
 from odds_core.models import FetchLog
@@ -117,19 +118,29 @@ class OddsIngestionService:
         *,
         validate: bool | None = None,
         callbacks: OddsIngestionCallbacks | None = None,
+        regions: list[str] | None = None,
+        markets: list[str] | None = None,
+        keep: Callable[[ApiEvent], bool] | None = None,
     ) -> SportIngestionResult:
-        """Fetch and persist odds for a single sport."""
+        """Fetch and persist odds for a single sport.
+
+        Args:
+            regions: Request every book of these regions instead of the sport's configured
+                bookmakers.
+            markets: The markets to request; the configured ones by default.
+            keep: Store only the listed games it accepts; the others are not resolved or counted.
+        """
         validation_enabled = (
             self._settings.data_quality.enable_validation if validate is None else validate
         )
         callback_bundle = callbacks or OddsIngestionCallbacks()
 
-        bookmakers = self._settings.data_collection.bookmakers_for(sport_key)
+        collection = self._settings.data_collection
         response = await self._client.get_odds(
             sport=sport_key,
-            regions=self._settings.data_collection.regions,
-            markets=self._settings.data_collection.markets,
-            bookmakers=bookmakers,
+            regions=regions or collection.regions,
+            markets=markets or collection.markets,
+            bookmakers=[] if regions else collection.bookmakers_for(sport_key),
         )
 
         if callback_bundle.on_fetch_complete:
@@ -140,11 +151,16 @@ class OddsIngestionService:
 
         dropped_games: list[DroppedGame] = []
 
-        finder = await odds_api_finder(sport_key, response.events)
+        listed = [
+            (event, event_data)
+            for event, event_data in zip(response.events, response.raw_events_data, strict=True)
+            if keep is None or keep(event)
+        ]
+        finder = await odds_api_finder(sport_key, [event for event, _ in listed])
         # The run's payload is written with the first event that stores a snapshot
         payload_id: int | None = None
 
-        for event, event_data in zip(response.events, response.raw_events_data, strict=True):
+        for event, event_data in listed:
             payload_written = False
             try:
                 async with self._session_factory() as session:
@@ -216,14 +232,14 @@ class OddsIngestionService:
             "sport_ingested",
             sport=sport_key,
             processed_events=processed,
-            total_events=len(response.events),
+            total_events=len(listed),
             failures=len(failures),
             quota_remaining=response.quota_remaining,
         )
 
         return SportIngestionResult(
             sport_key=sport_key,
-            total_events=len(response.events),
+            total_events=len(listed),
             processed_events=processed,
             quota_remaining=response.quota_remaining,
             response_time_ms=response.response_time_ms,

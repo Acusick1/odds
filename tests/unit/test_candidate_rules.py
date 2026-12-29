@@ -34,8 +34,9 @@ from odds_lambda.candidate_rules.code_hash import closure, root_module
 from odds_lambda.candidate_rules.gap import GapParams, exchange_gap, polymarket_gap
 from odds_lambda.candidate_rules.market_state import PolymarketPrice
 from odds_lambda.candidate_rules.pinning import RULE_ROOTS, rule_sha256, validate_candidate_rules
-from odds_lambda.candidate_rules.registry import RULES, input_leads, resolve_rule
+from odds_lambda.candidate_rules.registry import RULES, resolve_rule
 from odds_lambda.candidate_rules.retail_ev_model import RetailEvModelParams, retail_ev_model
+from odds_lambda.oddsportal_feeds import InputPoint, input_points
 from pydantic import ValidationError
 
 from tests.test_helpers import (
@@ -973,7 +974,11 @@ class TestValidateCandidateRules:
             validate_candidate_rules([candidate])
 
 
-class TestInputLeads:
+def _one_x_two(before: int, max_age: int = 10) -> InputPoint:
+    return InputPoint(Market.ONE_X_TWO, timedelta(minutes=before), timedelta(minutes=max_age))
+
+
+class TestInputPoints:
     def test_active_rule_candidates_of_the_sport(self) -> None:
         candidates = [
             _candidate(),
@@ -981,22 +986,25 @@ class TestInputLeads:
                 name="later",
                 params={**PARAMS.model_dump(mode="json"), "minutes_before_kickoff": [30, 15]},
             ),
+            _candidate(name="same-times"),
             _candidate(name="mlb", leagues=["baseball_mlb"], market="h2h"),
             _candidate(name="killed", status="killed"),
             _candidate(name="broken", params={"threshold": -1}),
         ]
-        assert input_leads(candidates, "soccer_epl") == [
-            timedelta(minutes=60),
-            timedelta(minutes=30),
-            timedelta(minutes=15),
+        assert input_points(candidates, "soccer_epl") == [
+            _one_x_two(before, PARAMS.max_input_age_minutes) for before in (60, 30, 15)
         ]
 
-    def test_a_pooled_candidate_gives_leads_in_each_of_its_leagues(self) -> None:
-        pooled = [_candidate(leagues=["soccer_epl", "soccer_italy_serie_a"])]
-        assert input_leads(pooled, "soccer_italy_serie_a") == [timedelta(minutes=60)]
-        assert input_leads(pooled, "soccer_efl_champ") == []
+    def test_a_totals_candidate_reads_totals(self) -> None:
+        [point] = input_points([_candidate(market="totals")], "soccer_epl")
+        assert point.market is Market.TOTALS
 
-    def test_each_lookback_point_of_each_decision_time_gives_a_lead(self) -> None:
+    def test_a_pooled_candidate_gives_points_in_each_of_its_leagues(self) -> None:
+        pooled = [_candidate(leagues=["soccer_epl", "soccer_italy_serie_a"])]
+        assert len(input_points(pooled, "soccer_italy_serie_a")) == 1
+        assert input_points(pooled, "soccer_efl_champ") == []
+
+    def test_each_lookback_point_of_each_decision_time_is_a_point_of_its_own_age(self) -> None:
         steam = _candidate(
             rule="exchange_steam",
             rule_sha256=rule_sha256("exchange_steam"),
@@ -1008,11 +1016,11 @@ class TestInputLeads:
                 "max_input_age_minutes": 10,
             },
         )
-        assert input_leads([steam], "soccer_epl") == [
-            timedelta(minutes=120),
-            timedelta(minutes=300),
-            timedelta(minutes=60),
-            timedelta(minutes=240),
+        assert input_points([steam], "soccer_epl") == [
+            _one_x_two(300, 60),
+            _one_x_two(240, 60),
+            _one_x_two(120),
+            _one_x_two(60),
         ]
 
 

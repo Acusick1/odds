@@ -11,7 +11,14 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 import yaml
 from odds_lambda.fetch_tier import FetchTier
-from odds_lambda.jobs.fetch_oddsportal import CADENCE, candidate_scrape_leads, main
+from odds_lambda.jobs.fetch_oddsportal import (
+    CADENCE,
+    FeedUse,
+    IngestionStats,
+    candidate_input_points,
+    candidate_scrape_leads,
+    main,
+)
 from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS, Lead
 from odds_lambda.scheduling.jobs import JobContext
 
@@ -37,8 +44,12 @@ class TestCadenceBands:
         assert CADENCE.db_fallback == 1.0
 
 
+def leads_of(sport_key: str) -> list[Lead]:
+    return candidate_scrape_leads(candidate_input_points(sport_key))
+
+
 class TestCandidateScrapeLeads:
-    def test_scrapes_five_minutes_before_each_decision(self, registry: Path) -> None:
+    def test_runs_as_the_input_of_each_decision_can_first_be_fetched(self, registry: Path) -> None:
         fields = {
             "name": "gap",
             "description": "d",
@@ -60,12 +71,12 @@ class TestCandidateScrapeLeads:
         }
         (registry / "gap.yaml").write_text(yaml.safe_dump(fields))
 
-        assert candidate_scrape_leads("soccer_epl") == [
-            Lead(timedelta(minutes=65), until=timedelta(minutes=60))
-        ]
-        assert candidate_scrape_leads("baseball_mlb") == []
+        assert leads_of("soccer_epl") == [Lead(timedelta(minutes=70), until=timedelta(minutes=60))]
+        assert leads_of("baseball_mlb") == []
 
-    def test_scrapes_five_minutes_before_each_lookback_point(self, registry: Path) -> None:
+    def test_runs_as_the_input_of_each_lookback_point_can_first_be_fetched(
+        self, registry: Path
+    ) -> None:
         fields = {
             "name": "news",
             "description": "d",
@@ -89,15 +100,15 @@ class TestCandidateScrapeLeads:
         }
         (registry / "news.yaml").write_text(yaml.safe_dump(fields))
 
-        assert candidate_scrape_leads("soccer_italy_serie_a") == [
-            Lead(timedelta(minutes=55), until=timedelta(minutes=50)),
-            Lead(timedelta(minutes=70), until=timedelta(minutes=65)),
+        assert leads_of("soccer_italy_serie_a") == [
+            Lead(timedelta(minutes=75), until=timedelta(minutes=65)),
+            Lead(timedelta(minutes=60), until=timedelta(minutes=50)),
         ]
 
     def test_unreadable_registry_adds_no_runs(self, registry: Path) -> None:
         (registry / "broken.yaml").write_text("name: [")
 
-        assert candidate_scrape_leads("soccer_epl") == []
+        assert leads_of("soccer_epl") == []
 
 
 class TestProximityScheduling:
@@ -106,7 +117,7 @@ class TestProximityScheduling:
     @pytest.fixture(autouse=True)
     def no_candidate_leads(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            "odds_lambda.jobs.fetch_oddsportal.candidate_scrape_leads", lambda sport_key: []
+            "odds_lambda.jobs.fetch_oddsportal.candidate_input_points", lambda sport_key: []
         )
 
     @staticmethod
@@ -115,26 +126,29 @@ class TestProximityScheduling:
         yield
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("matches_scraped", "expected_bookings"), [(5, 2), (0, 1)])
-    async def test_scrape_count_controls_postbooking(
-        self, matches_scraped: int, expected_bookings: int
+    @pytest.mark.parametrize("decisions_waiting", [False, True])
+    async def test_a_run_books_again_after_it_and_at_once_with_a_decision_waiting(
+        self, decisions_waiting: bool
     ) -> None:
         mock_backend = AsyncMock()
         mock_backend.get_backend_name = Mock(return_value="test")
+        stats = IngestionStats(
+            league="test",
+            matches_scraped=5,
+            snapshots_stored=3,
+            feeds=FeedUse(decisions_waiting=decisions_waiting),
+        )
 
         with (
-            patch(
-                "odds_lambda.jobs.fetch_oddsportal.ingest_league", new_callable=AsyncMock
-            ) as mock_ingest,
+            patch("odds_lambda.jobs.fetch_oddsportal.ingest_league", AsyncMock(return_value=stats)),
             patch(
                 "odds_lambda.scheduling.helpers.get_scheduler_backend",
                 return_value=mock_backend,
             ),
             patch("odds_core.config.get_settings") as mock_settings,
             patch(
-                "odds_lambda.jobs.fetch_oddsportal.require_rows_for_games",
-                new_callable=AsyncMock,
-            ) as validate_rows,
+                "odds_lambda.jobs.fetch_oddsportal.require_rows_for_games", new_callable=AsyncMock
+            ),
             patch(
                 "odds_lambda.scheduling.collection.job_alert_context",
                 side_effect=self._noop_alert_context,
@@ -145,24 +159,15 @@ class TestProximityScheduling:
                 return_value=datetime.now(UTC) + timedelta(hours=20),
             ),
         ):
-            from odds_lambda.jobs.fetch_oddsportal import IngestionStats
-
             mock_settings.return_value.scheduler.dry_run = False
-            mock_ingest.return_value = IngestionStats(
-                league="test",
-                matches_scraped=matches_scraped,
-                snapshots_stored=3 if matches_scraped else 0,
-            )
-
             await main(JobContext(sport="soccer_epl"))
 
-        validate_rows.assert_awaited_once()
-        assert mock_backend.schedule_next_execution.call_count == expected_bookings
-        # No retry_count in any payload
-        for call in mock_backend.schedule_next_execution.call_args_list:
-            payload = call.kwargs.get("payload")
-            if payload:
-                assert "retry_count" not in payload
+        before, after = (
+            call.kwargs["next_time"] - datetime.now(UTC)
+            for call in mock_backend.schedule_next_execution.call_args_list
+        )
+        assert before > timedelta(minutes=30)
+        assert (after < timedelta(0)) is decisions_waiting
 
     @pytest.mark.asyncio
     async def test_db_failure_falls_back_to_1h(self) -> None:
@@ -193,8 +198,6 @@ class TestProximityScheduling:
                 side_effect=lambda t, **kw: t,
             ),
         ):
-            from odds_lambda.jobs.fetch_oddsportal import IngestionStats
-
             mock_settings.return_value.scheduler.dry_run = False
             mock_ingest.return_value = IngestionStats(
                 league="test", matches_scraped=5, snapshots_stored=3
@@ -240,8 +243,6 @@ class TestProximityScheduling:
                 side_effect=lambda t, **kw: t,
             ),
         ):
-            from odds_lambda.jobs.fetch_oddsportal import IngestionStats
-
             mock_settings.return_value.scheduler.dry_run = False
             mock_ingest.return_value = IngestionStats(
                 league="test", matches_scraped=5, snapshots_stored=3
@@ -287,8 +288,6 @@ class TestProximityScheduling:
                 side_effect=lambda t, **kw: t,
             ),
         ):
-            from odds_lambda.jobs.fetch_oddsportal import IngestionStats
-
             mock_settings.return_value.scheduler.dry_run = False
             mock_ingest.return_value = IngestionStats(
                 league="test", matches_scraped=5, snapshots_stored=3
@@ -338,8 +337,6 @@ class TestDormancy:
                 new_callable=AsyncMock,
             ),
         ):
-            from odds_lambda.jobs.fetch_oddsportal import IngestionStats
-
             mock_ingest.return_value = IngestionStats(league="mlb")
             mock_settings.return_value.scheduler.dry_run = False
             await main(JobContext(sport="baseball_mlb"))

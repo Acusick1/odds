@@ -5,10 +5,7 @@ No rule imports this module, so a rule's hash does not cover the registry or the
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from datetime import timedelta
-
-from odds_core.candidates import Candidate, CandidateStatus, RuleCandidate
+from odds_core.candidates import RuleCandidate
 from odds_core.sports import SportKey
 from odds_core.vocabulary import Market
 from pydantic import ValidationError
@@ -111,31 +108,3 @@ def resolve_rule(candidate: RuleCandidate) -> tuple[RuleSpec | ModelRuleSpec, Ru
             f"candidate {candidate.name!r}: invalid params for rule {candidate.rule!r}: {exc}"
         ) from exc
     return spec, params
-
-
-def input_leads(candidates: Sequence[Candidate], sport: str) -> list[timedelta]:
-    """How long before kick-off the active rule candidates that bet in ``sport`` read
-    the market: one lead per decision time, and one per lookback point of each decision time.
-
-    A candidate whose rule or params do not resolve is left out; the run-candidates job
-    alerts on it.
-    """
-    leads: list[timedelta] = []
-    for candidate in candidates:
-        if (
-            not isinstance(candidate, RuleCandidate)
-            or sport not in candidate.leagues
-            or candidate.status != CandidateStatus.ACTIVE
-        ):
-            continue
-        try:
-            _, params = resolve_rule(candidate)
-        except ValueError:
-            continue
-        for minutes in params.minutes_before_kickoff:
-            leads.append(timedelta(minutes=minutes))
-            leads.extend(
-                timedelta(minutes=minutes + point.minutes_before_decision)
-                for point in params.lookbacks
-            )
-    return leads

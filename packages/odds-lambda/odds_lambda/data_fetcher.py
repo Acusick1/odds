@@ -255,7 +255,8 @@ class TheOddsAPIClient:
             regions: List of regions (defaults to settings)
             markets: List of markets (defaults to settings)
             odds_format: Odds format ('american', 'decimal', 'fractional')
-            bookmakers: List of bookmakers (defaults to settings)
+            bookmakers: Bookmakers to request (defaults to the sport's configured ones); none
+                requests every book of ``regions``
 
         Returns:
             OddsResponse with the listed games and raw data
@@ -269,16 +270,18 @@ class TheOddsAPIClient:
         app_settings = get_settings()
         regions = regions or app_settings.data_collection.regions
         markets = markets or app_settings.data_collection.markets
-        bookmakers = bookmakers or app_settings.data_collection.bookmakers_for(sport)
-        if not bookmakers:
-            require_distinct_odds_api_region_keys(regions)
+        if bookmakers is None:
+            bookmakers = app_settings.data_collection.bookmakers_for(sport)
 
         params = {
             "regions": ",".join(regions),
             "markets": ",".join(markets),
             "oddsFormat": odds_format,
-            "bookmakers": ",".join(bookmakers),
         }
+        if bookmakers:
+            params["bookmakers"] = ",".join(bookmakers)
+        else:
+            require_distinct_odds_api_region_keys(regions)
 
         data, response_time = await self._make_request(f"sports/{sport}/odds", sport, params=params)
 

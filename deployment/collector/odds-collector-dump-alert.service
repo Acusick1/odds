@@ -1,0 +1,10 @@
+[Unit]
+Description=Alert that the collector's hourly dump failed
+
+[Service]
+Type=oneshot
+User=odds
+WorkingDirectory=/opt/odds
+Environment=HOME=/home/odds
+Environment=UV_NO_SYNC=1
+ExecStart=/usr/local/bin/uv run python deployment/collector/notify.py "The hourly dump to S3 failed, so newly collected data exists only on the VM. See `journalctl -u odds-collector-dump` there."

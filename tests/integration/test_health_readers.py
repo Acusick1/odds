@@ -62,11 +62,11 @@ async def add_event(
     await session.commit()
 
 
-def oddsportal_epl(found: list) -> dict[Market, tuple[Freshness, float | None]]:
+def epl_markets(found: list, source: str) -> dict[Market, tuple[Freshness, float | None]]:
     return {
         f.market: (f.status, f.active_hours)
         for f in found
-        if f.source_key == "oddsportal" and f.sport_key == "soccer_epl"
+        if f.source_key == source and f.sport_key == "soccer_epl"
     }
 
 
@@ -78,13 +78,13 @@ class TestSourceFreshness:
             pglite_async_session,
             1,
             NOW + timedelta(hours=4),
-            ((Source.ODDSPORTAL, NOW - timedelta(hours=5)),),
+            ((Source.BETFAIR, NOW - timedelta(hours=7)),),
         )
 
         found = await source_freshness(pglite_async_session, get_settings(), NOW)
 
-        assert oddsportal_epl(found) == {
-            Market.ONE_X_TWO: (Freshness.STALE, pytest.approx(5.0)),
+        assert epl_markets(found, "betfair_exchange") == {
+            Market.ONE_X_TWO: (Freshness.STALE, pytest.approx(6.0)),
             Market.TOTALS: (Freshness.UNKNOWN, None),
         }
 
@@ -100,7 +100,7 @@ class TestSourceFreshness:
 
         found = await source_freshness(pglite_async_session, get_settings(), NOW)
 
-        assert oddsportal_epl(found)[Market.ONE_X_TWO][0] is Freshness.FRESH
+        assert epl_markets(found, "oddsportal")[Market.ONE_X_TWO][0] is Freshness.FRESH
 
     async def test_without_a_game_in_the_horizon_a_source_is_idle_and_keeps_its_last_time(
         self, pglite_async_session: AsyncSession

@@ -1,0 +1,20 @@
+[Unit]
+Description=Odds collector (the local scheduler with the AWS schedule profile)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=odds
+WorkingDirectory=/opt/odds
+Environment=HOME=/home/odds
+Environment="UV_ENV_FILE=schedules/production.env schedules/aws.env"
+# setup.sh installs the dependencies, so a restart never changes them.
+Environment=UV_NO_SYNC=1
+ExecStart=/usr/local/bin/uv run odds scheduler start
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

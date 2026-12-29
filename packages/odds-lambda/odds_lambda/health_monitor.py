@@ -13,6 +13,7 @@ Stale data is detected via OddsSnapshot recency; other checks use OddsReader.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple, Protocol
@@ -76,12 +77,14 @@ LEAGUE_SPORTS: tuple[str, ...] = (
     "soccer_germany_bundesliga",
     "soccer_france_ligue_one",
 )
-UNSETTLED_SPORTS: tuple[str, ...] = (
-    *LEAGUE_SPORTS,
-    "soccer_efl_champ",
-    "baseball_mlb",
-    "basketball_nba",
-)
+# The jobs that give each league's events their final result. A league whose jobs this host does not
+# run is not checked for unsettled events.
+SETTLING_JOBS: Mapping[str, tuple[str, ...]] = {
+    **dict.fromkeys((*LEAGUE_SPORTS, "soccer_efl_champ"), ("fetch-oddsportal-results",)),
+    "soccer_epl": ("fetch-scores", "fetch-oddsportal-results"),
+    "baseball_mlb": ("fetch-mlb-results",),
+    "basketball_nba": ("fetch-espn-games",),
+}
 UNSETTLED_AGE = timedelta(hours=24)
 EVENT_IDS_SHOWN = 10
 UNSETTLED_ALERT_MINUTES = 24 * 60
@@ -99,6 +102,7 @@ BETFAIR_CLOSE_JOB = "fetch-betfair-exchange"
 BETFAIR_HISTORY_WINDOW = timedelta(hours=72)
 BETFAIR_CLOSE_ALERT_TYPE = "missing_betfair_close"
 RUN_CANDIDATES_JOB = "run-candidates"
+CHECK_HEALTH_JOB = "check-health"
 # How far back the unmatched-outcome check reads a source's row issues.
 UNMATCHED_LOOKBACK = timedelta(hours=72)
 UNMATCHED_ALERT_TYPE = "unmatched_outcomes"
@@ -671,7 +675,7 @@ class HealthMonitor:
         """
         Check that no league event stays pending long after kick-off.
 
-        Alerts per sport in ``UNSETTLED_SPORTS``, at most once a day, naming the
+        Alerts per sport with a bootstrapped job in ``SETTLING_JOBS``, at most once a day, naming the
         events of the current season still SCHEDULED or LIVE more than
         ``UNSETTLED_AGE`` after kick-off.
 
@@ -679,7 +683,10 @@ class HealthMonitor:
             Issue descriptions, empty when healthy.
         """
         issues: list[str] = []
-        for sport in UNSETTLED_SPORTS:
+        bootstrapped = set(self.settings.scheduler.bootstrap_jobs)
+        for sport, settling_jobs in SETTLING_JOBS.items():
+            if bootstrapped.isdisjoint(settling_jobs):
+                continue
             events = await find_unsettled_events(self.session, sport, UNSETTLED_AGE, now)
             if not events:
                 continue
@@ -769,7 +776,7 @@ class HealthMonitor:
         now = now or datetime.now(UTC)
         expected = expected_compound_job_names(
             self.settings.scheduler.bootstrap_jobs, self.settings.data_collection.sports
-        )
+        ) - {CHECK_HEALTH_JOB}  # Running now, it books its next run only when it ends.
         next_runs = {
             job.job_name: job.next_run_time for job in await self.schedules.get_scheduled_jobs()
         }

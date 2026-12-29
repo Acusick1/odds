@@ -17,8 +17,7 @@ import math
 import re
 import time
 import uuid
-from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from types import TracebackType
@@ -60,12 +59,11 @@ _XHR_HEADERS = {
 
 _REQUEST_TIMEOUT_SECONDS = 30
 _RETRY_ATTEMPTS = 3
-_FEED_ERROR_MAX_RETRIES = 2
-_FEED_ERROR_DEFAULT_REFRESH_SECONDS = 20
-_FEED_ERROR_MAX_REFRESH_SECONDS = 30
 # The CDN caches a match feed for up to 5 h; a candidate reads prices at most 10 minutes old.
 MAX_FEED_AGE_SECONDS = 120
-_STALE_FEED_RETRIES = 1
+FEED_SERVED = "served"
+FEED_FAULT = "fault"
+FEED_NOT_FOUND = "notFound"
 
 _PUSH_RE = re.compile(r"self\.__next_f\.push\((\[.*?\])\)</script>", re.DOTALL)
 _EVENT_KEYS = ("encodeEventId", "home-name", "away-name", "date-start-timestamp", "url", "sport-id")
@@ -558,97 +556,80 @@ def _decrypt(response: _Response, url: str) -> Any:
         raise OddsPortalError(f"{e} (url={url})") from e
 
 
+class _FeedRefused(Exception):
+    """A feed request that got no feed this time; a later one may."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _checked(response: _Response, url: str) -> _Response:
+    """The response when its status, or the one its proxy wrapped, is good."""
+    status = response.status
+    if status == 429 or status >= 500:
+        raise _TransientError(f"HTTP {status}")
+    if status != 200:
+        raise OddsPortalError(f"HTTP {status} for {url}")
+    wrapped = _PROXY_ERROR_RE.match(response.text)
+    if wrapped is not None:
+        upstream = int(wrapped.group(1))
+        if upstream == 429 or upstream >= 500:
+            raise _TransientError(f"upstream status {upstream}")
+        raise OddsPortalError(f"upstream status {upstream} for {url}")
+    return response
+
+
 async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-@dataclass
-class _Waiter:
-    granted: asyncio.Future[None]
-    spacing: float
-
-
 class RequestPacer:
-    """Spaces the starts of the requests of every client that shares it.
-
-    Each request starts at least the previous request's ``spacing`` after it. While requests
-    wait, a priority request takes the next slot before any other, and requests of one level
-    keep their order.
-    """
+    """Spaces the starts of the requests of every client that shares it, in arrival order."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._next_slot = -math.inf
-        self._priority: deque[_Waiter] = deque()
-        self._normal: deque[_Waiter] = deque()
-        self._dispatcher: asyncio.Task[None] | None = None
 
-    async def wait(self, spacing: float, priority: bool = False) -> None:
+    async def wait(self, spacing: float) -> None:
         """Wait for a slot, then hold the next ``spacing`` seconds."""
         now = self._clock()
-        if not self._priority and not self._normal and now >= self._next_slot:
-            self._next_slot = now + spacing
-            return
-        loop = asyncio.get_running_loop()
-        waiter = _Waiter(loop.create_future(), spacing)
-        (self._priority if priority else self._normal).append(waiter)
-        if (
-            self._dispatcher is None
-            or self._dispatcher.done()
-            or self._dispatcher.get_loop() is not loop
-        ):
-            self._dispatcher = loop.create_task(self._dispatch())
-        await waiter.granted
-
-    async def _dispatch(self) -> None:
-        while self._has_waiters():
-            delay = self._next_slot - self._clock()
-            if delay > 0:
-                await _sleep(delay)
-            # Chosen after the wait, so a priority request that arrived during it goes first.
-            waiter = self._take_waiter()
-            if waiter is None:
-                return
-            self._next_slot = self._clock() + waiter.spacing
-            waiter.granted.set_result(None)
-            # Let the granted request start before the next wait begins.
-            await asyncio.sleep(0)
-
-    def _has_waiters(self) -> bool:
-        for queue in (self._priority, self._normal):
-            # A cancelled request gives up its place.
-            while queue and queue[0].granted.done():
-                queue.popleft()
-        return bool(self._priority or self._normal)
-
-    def _take_waiter(self) -> _Waiter | None:
-        if not self._has_waiters():
-            return None
-        return (self._priority or self._normal).popleft()
+        slot = max(now, self._next_slot)
+        self._next_slot = slot + spacing
+        if slot > now:
+            await _sleep(slot - now)
 
 
-# One pacer per process: the scheduler scrapes several leagues concurrently, and OddsPortal sees
-# them all as one caller.
+# One pacer per process for every request but the match feeds, which wait in the slower
+# ``odds_lambda.oddsportal_feeds.FeedQueue``. OddsPortal sees all leagues as one caller.
 _PROCESS_PACER = RequestPacer()
+
+
+type SlotWaiter = Callable[[int, int], Awaitable[None]]
+"""Waits for the slot of a feed request, given how many of the market's scopes are already held and
+how many times the request has been refused."""
 
 
 class OddsPortalClient:
     """Async client owning one HTTP session. Use as ``async with``.
 
-    Each request starts at least ``request_delay`` seconds after the previous request of any
-    client sharing ``pacer`` (by default every client in the process). After ``prioritise``,
-    its requests are served before the others' waiting requests.
+    Each request but a match feed starts at least ``request_delay`` seconds after the previous
+    one of any client sharing ``pacer`` (by default every client in the process). Match feeds
+    wait for the slots their caller gives (``fetch_market``).
     """
 
-    def __init__(self, request_delay: float = 1.0, pacer: RequestPacer | None = None) -> None:
+    def __init__(
+        self,
+        request_delay: float = 1.0,
+        pacer: RequestPacer | None = None,
+        on_feed_response: Callable[[str], None] = lambda outcome: None,
+    ) -> None:
         self._request_delay = request_delay
         self._pacer = pacer if pacer is not None else _PROCESS_PACER
-        self._priority = False
         self._session: aiohttp.ClientSession | None = None
-
-    def prioritise(self) -> None:
-        """Serve this client's later requests before other clients' waiting requests."""
-        self._priority = True
+        # Told how each match feed request was answered: ``FEED_SERVED``, ``FEED_FAULT`` or why it
+        # was refused, such as OddsPortal's ``notFound``.
+        self._on_feed_response = on_feed_response
 
     async def __aenter__(self) -> OddsPortalClient:
         self._session = aiohttp.ClientSession(
@@ -674,7 +655,7 @@ class OddsPortalClient:
                 response.status, await response.text(), _age_seconds(response.headers.get("Age"))
             )
 
-    async def _get(self, url: str, headers: dict[str, str], bust_cache: bool = False) -> _Response:
+    async def _get(self, url: str, headers: dict[str, str]) -> _Response:
         retrying = AsyncRetrying(
             stop=stop_after_attempt(_RETRY_ATTEMPTS),
             wait=wait_exponential(multiplier=1, min=1, max=8),
@@ -687,22 +668,8 @@ class OddsPortalClient:
         try:
             async for attempt in retrying:
                 with attempt:
-                    await self._pacer.wait(self._request_delay, priority=self._priority)
-                    # The CDN keys its cache on every query param except ``_``.
-                    request_url = f"{url}&cb={uuid.uuid4().hex}" if bust_cache else url
-                    response = await self._fetch(request_url, headers)
-                    status = response.status
-                    if status == 429 or status >= 500:
-                        raise _TransientError(f"HTTP {status}")
-                    if status != 200:
-                        raise OddsPortalError(f"HTTP {status} for {url}")
-                    wrapped = _PROXY_ERROR_RE.match(response.text)
-                    if wrapped is not None:
-                        upstream = int(wrapped.group(1))
-                        if upstream == 429 or upstream >= 500:
-                            raise _TransientError(f"upstream status {upstream}")
-                        raise OddsPortalError(f"upstream status {upstream} for {url}")
-                    return response
+                    await self._pacer.wait(self._request_delay)
+                    return _checked(await self._fetch(url, headers), url)
         except OddsPortalError:
             raise
         except (TimeoutError, aiohttp.ClientError, _TransientError) as e:
@@ -714,18 +681,6 @@ class OddsPortalClient:
 
     async def _get_json(self, url: str, headers: dict[str, str]) -> Any:
         return _decrypt(await self._get(url, headers), url)
-
-    async def _get_fresh_json(self, url: str, headers: dict[str, str]) -> Any:
-        """GET ``url`` past the CDN cache, refusing a response cached over ``MAX_FEED_AGE_SECONDS``."""
-        for attempt in range(_STALE_FEED_RETRIES + 1):
-            response = await self._get(url, headers, bust_cache=True)
-            if response.age is None or response.age <= MAX_FEED_AGE_SECONDS:
-                return _decrypt(response, url)
-            logger.warning("oddsportal_feed_stale", url=url, age=response.age, attempt=attempt + 1)
-        raise OddsPortalError(
-            f"feed still {response.age} s old in the CDN cache after "
-            f"{_STALE_FEED_RETRIES} retry for {url}"
-        )
 
     async def fetch_listing(self, path: str) -> list[ListingEvent]:
         response = await self._get(
@@ -782,20 +737,31 @@ class OddsPortalClient:
             raise OddsPortalError(f"unexpected bookmaker context shape: {e!r}") from e
 
     async def fetch_market(
-        self, event: ListingEvent, market_key: str, context: BookmakerContext
+        self,
+        event: ListingEvent,
+        market_key: str,
+        context: BookmakerContext,
+        wait_for_slot: SlotWaiter,
     ) -> list[BookmakerPrices]:
+        """Every bookmaker's prices for a market, one feed request per scope of the market.
+
+        Each request waits for ``wait_for_slot`` first. One that is refused waits for another
+        slot; whatever ``wait_for_slot`` raises ends the fetch.
+        """
         spec = FEED_MARKETS.get(market_key)
         if spec is None:
             raise OddsPortalError(f"unsupported market '{market_key}'")
         headers = {**_XHR_HEADERS, "Referer": urldefrag(event.url).url}
         by_book_line: dict[tuple[str, float | None], BookmakerPrices] = {}
-        for scope in spec.scopes:
+        for held_scopes, scope in enumerate(spec.scopes):
             url = (
                 f"{BASE_URL}/proxy/match-event/1-{event.sport_id}-{event.event_id}-"
                 f"{spec.betting_type}-{scope}-{context.hashed_bookmakers}.dat"
                 f"?geo={context.geo}&lang=en"
             )
-            feed = await self._fetch_feed(url, headers, event, market_key)
+            feed = await self._fetch_feed(
+                url, headers, functools.partial(wait_for_slot, held_scopes)
+            )
             for row in extract_market(feed, spec, context.names, scope):
                 # A bookmaker quoted in two scopes keeps its first scope's price that is not
                 # pulled, else its first scope's.
@@ -806,31 +772,41 @@ class OddsPortalClient:
         return select_main_line_window(prices, spec.line_window) if spec.ladder else prices
 
     async def _fetch_feed(
-        self, url: str, headers: dict[str, str], event: ListingEvent, market_key: str
+        self, url: str, headers: dict[str, str], wait_for_slot: Callable[[int], Awaitable[None]]
     ) -> dict[str, Any]:
-        for attempt in range(_FEED_ERROR_MAX_RETRIES + 1):
-            feed = await self._get_fresh_json(url, headers)
-            data = feed.get("d") if isinstance(feed, dict) else None
-            if not isinstance(data, dict):
-                raise OddsPortalError(f"unexpected feed shape for {url}")
-            if "E" not in data:
-                return feed
-            refresh = feed.get("refresh", _FEED_ERROR_DEFAULT_REFRESH_SECONDS)
-            delay = min(
-                refresh
-                if isinstance(refresh, int | float)
-                else _FEED_ERROR_DEFAULT_REFRESH_SECONDS,
-                _FEED_ERROR_MAX_REFRESH_SECONDS,
-            )
-            logger.warning(
-                "oddsportal_feed_error",
-                event_id=event.event_id,
-                market=market_key,
-                error=data["E"],
-                attempt=attempt + 1,
-            )
-            if attempt < _FEED_ERROR_MAX_RETRIES:
-                await _sleep(delay)
-        raise OddsPortalError(
-            f"feed error '{data['E']}' persisted after {_FEED_ERROR_MAX_RETRIES} retries for {url}"
-        )
+        refusals = 0
+        while True:
+            await wait_for_slot(refusals)
+            try:
+                feed = await self._request_feed(url, headers)
+            except _FeedRefused as e:
+                refusals += 1
+                self._on_feed_response(e.reason)
+                logger.warning(
+                    "oddsportal_feed_refused", url=url, reason=e.reason, refusals=refusals
+                )
+                continue
+            except OddsPortalError:
+                self._on_feed_response(FEED_FAULT)
+                raise
+            self._on_feed_response(FEED_SERVED)
+            return feed
+
+    async def _request_feed(self, url: str, headers: dict[str, str]) -> dict[str, Any]:
+        """One request for a feed, past the CDN cache."""
+        try:
+            # The CDN keys its cache on every query param except ``_``.
+            response = _checked(await self._fetch(f"{url}&cb={uuid.uuid4().hex}", headers), url)
+        except (TimeoutError, aiohttp.ClientError, _TransientError) as e:
+            raise _FeedRefused(
+                str(e) if isinstance(e, _TransientError) else type(e).__name__
+            ) from e
+        if response.age is not None and response.age > MAX_FEED_AGE_SECONDS:
+            raise _FeedRefused("stale")
+        feed = _decrypt(response, url)
+        data = feed.get("d") if isinstance(feed, dict) else None
+        if not isinstance(data, dict):
+            raise OddsPortalError(f"unexpected feed shape for {url}")
+        if "E" in data:
+            raise _FeedRefused(str(data["E"]))
+        return feed

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from odds_core.config import Settings
+from odds_lambda.health_monitor import HealthMonitor
 from odds_lambda.health_readers import SCHEDULE_OVERDUE_GRACE, DeadChain, dead_chains
 
 NOW = datetime(2026, 11, 9, 12, 0, tzinfo=UTC)
@@ -51,3 +53,19 @@ class TestDeadChains:
 
     def test_an_outstanding_job_is_alive_without_a_next_run(self, settings: Settings) -> None:
         assert dead_chains(["run-candidates-epl"], {}, {"run-candidates-epl"}, settings, NOW) == []
+
+
+class TestScheduleChainCheck:
+    async def test_the_running_health_check_does_not_report_itself(self) -> None:
+        """Before its first booking it has no schedule, though it is what is running."""
+        schedules = SimpleNamespace(
+            get_scheduled_jobs=AsyncMock(return_value=[]),
+            get_outstanding_job_names=AsyncMock(return_value=set()),
+        )
+        settings = SimpleNamespace(
+            scheduler=SimpleNamespace(bootstrap_jobs=["check-health", "update-status"]),
+            data_collection=SimpleNamespace(sports=["soccer_epl"]),
+        )
+        monitor = HealthMonitor(session=AsyncMock(), settings=settings, schedules=schedules)
+
+        assert await monitor.check_schedule_chains(NOW) == [DeadChain("update-status", None)]

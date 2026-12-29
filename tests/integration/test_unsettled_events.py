@@ -54,6 +54,29 @@ class TestUnsettledEvents:
         assert kwargs["context"]["event_ids"] == [1, 2]
 
     @pytest.mark.asyncio
+    async def test_ignores_a_league_whose_results_this_host_does_not_collect(
+        self, pglite_async_session
+    ) -> None:
+        session = pglite_async_session
+        session.add_all(
+            [
+                _event(1, NOW - timedelta(days=2)),
+                _event(2, NOW - timedelta(days=2), sport_key="soccer_spain_la_liga"),
+                _event(3, NOW - timedelta(days=2), sport_key="basketball_nba"),
+            ]
+        )
+        await session.flush()
+        settings = get_settings().model_copy(deep=True)
+        settings.scheduler.bootstrap_jobs = ["fetch-scores", "fetch-espn-games"]
+        monitor = HealthMonitor(session, settings)
+
+        with patch.object(monitor, "_send_alert", new=AsyncMock(return_value=True)):
+            issues = await monitor.check_unsettled_events(NOW)
+
+        assert len(issues) == 2
+        assert not any("soccer_spain_la_liga" in issue for issue in issues)
+
+    @pytest.mark.asyncio
     async def test_ignores_settled_recent_other_season_and_unchecked_sport_events(
         self, pglite_async_session
     ) -> None:
@@ -150,7 +173,7 @@ class TestCheckedSports:
         self,
     ) -> None:
         from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
-        from odds_lambda.health_monitor import BETFAIR_CLOSE_SPORTS, UNSETTLED_SPORTS
+        from odds_lambda.health_monitor import BETFAIR_CLOSE_SPORTS, SETTLING_JOBS
 
         football = {
             "soccer_epl",
@@ -161,4 +184,4 @@ class TestCheckedSports:
             "soccer_france_ligue_one",
         }
         assert set(BETFAIR_CLOSE_SPORTS) == football | set(BACKFILL_FOOTBALL_LEAGUES)
-        assert set(UNSETTLED_SPORTS) == football | {"baseball_mlb", "basketball_nba"}
+        assert set(SETTLING_JOBS) == football | {"baseball_mlb", "basketball_nba"}

@@ -345,20 +345,21 @@ class TestCheckStaleSources:
     async def test_flags_a_source_that_stopped_writing_before_a_game(
         self, pglite_async_session: Any, seed: Callable[..., Any]
     ) -> None:
-        await seed(NOW + timedelta(hours=4), snapshots=((OP, NOW - timedelta(hours=5)),))
+        await seed(NOW + timedelta(hours=4), snapshots=((OP, NOW - timedelta(hours=16)),))
 
         stale = await self._monitor(pglite_async_session).check_stale_sources(NOW)
 
         assert [(s.source, s.sport_key, s.market) for s in stale] == [
             ("oddsportal", "soccer_epl", ONE_X_TWO)
         ]
-        assert stale[0].active_hours == pytest.approx(5.0)
-        assert stale[0].threshold_hours == 3.0
+        # Eight of the sixteen hours were the overnight pause.
+        assert stale[0].active_hours == pytest.approx(8.0)
+        assert stale[0].threshold_hours == 6.0
 
     async def test_a_fresh_market_does_not_mask_a_dead_one(
         self, pglite_async_session: Any, seed: Callable[..., Any]
     ) -> None:
-        await seed(NOW + timedelta(hours=4), snapshots=((OP, NOW - timedelta(hours=5)),))
+        await seed(NOW + timedelta(hours=4), snapshots=((OP, NOW - timedelta(hours=16)),))
         await seed(
             NOW + timedelta(hours=4),
             snapshots=((OP, NOW - timedelta(minutes=10)),),
@@ -521,7 +522,7 @@ class TestCheckStaleSources:
             NOW - timedelta(days=30),
             sport_key="baseball_mlb",
             status=EventStatus.FINAL,
-            snapshots=((OP, evening - timedelta(hours=9)),),
+            snapshots=((OP, evening - timedelta(hours=16)),),
         )
         pglite_async_session.add(
             MlbProbablePitchers(
@@ -1263,6 +1264,38 @@ class TestOddsPortalJob:
         await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
 
         assert alerts.heartbeats == ["heartbeat:fetch-oddsportal-epl"]
+
+    async def test_a_run_given_too_few_feeds_is_no_empty_collection(
+        self, monkeypatch: pytest.MonkeyPatch, seed: Callable[..., Any], alerts: _AlertRecorder
+    ) -> None:
+        """One game's empty feed says nothing of the source."""
+        await seed(datetime.now(UTC) + timedelta(hours=20))
+        stats = fetch_oddsportal.IngestionStats(
+            events_listed=2,
+            upcoming_listed=2,
+            feeds=fetch_oddsportal.FeedUse(planned=2, fetched=1, games_fetched=["a"]),
+        )
+        monkeypatch.setattr(fetch_oddsportal, "ingest_league", AsyncMock(return_value=stats))
+
+        await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
+
+        assert alerts.heartbeats == ["heartbeat:fetch-oddsportal-epl"]
+
+    async def test_games_fetched_with_nothing_stored_fail(
+        self, monkeypatch: pytest.MonkeyPatch, seed: Callable[..., Any], alerts: _AlertRecorder
+    ) -> None:
+        await seed(datetime.now(UTC) + timedelta(hours=20))
+        stats = fetch_oddsportal.IngestionStats(
+            events_listed=2,
+            upcoming_listed=2,
+            feeds=fetch_oddsportal.FeedUse(planned=2, fetched=2, games_fetched=["a", "b"]),
+        )
+        monkeypatch.setattr(fetch_oddsportal, "ingest_league", AsyncMock(return_value=stats))
+
+        with pytest.raises(EmptyCollectionError):
+            await fetch_oddsportal.main(JobContext(sport="soccer_epl"))
+
+        assert alerts.heartbeats == []
 
     async def test_a_failed_league_fails_the_job(
         self, monkeypatch: pytest.MonkeyPatch, alerts: _AlertRecorder

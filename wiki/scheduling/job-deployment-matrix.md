@@ -16,7 +16,7 @@ status: stable
 
 # Where each job runs
 
-Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). The AWS Lambdas and their EventBridge rules are dormant. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
+Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). While that host is unreachable, a temporary [AWS collector](../operations/aws-collector.md) can run the collection jobs instead. The AWS Lambdas and their EventBridge rules are dormant. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
 
 ## Where each job runs
 
@@ -27,12 +27,14 @@ Job records and operator overrides decide what the production scheduler runs:
 - The `enabled` predicate of a record switches a bootstrapped job off by a setting; a switched-off job returns without booking a run. The [registry](job-registry.md#registry) lists the gated jobs and their settings.
 - The `sports` allowlist in `odds_core.job_specs.JOB_SPECS` limits a per-league job, cron or self-scheduling, to the leagues it lists (`fetch-espn-games` lists EPL, NBA, the Championship, La Liga, Serie A, the Bundesliga and Ligue 1, one cron run per league; `fetch-oddsportal-results` the six football leagues). A per-league job with no league allowlist runs for every league in `data_collection.sports` (`odds_lambda.scheduling.jobs.resolve_target_sports`).
 
+The production host's `.env` holds the overrides. The committed [schedule profile](../foundations/configuration.md#schedule-profiles), which the host has not adopted, records the leagues and the jobs marked "yes" in this table.
+
 | Job | Bootstrapped by default | Leagues | Schedule |
 |---|---|---|---|
 | `fetch-odds` | yes | EPL and NBA (allowlist; Odds API quota, one key each) | self-scheduling by [tier](../storage/fetch-tier.md), 2 h to 48 h for EPL, per slate for NBA ([NBA schedule](../collection/fetch-odds-job.md#nba-schedule)) |
 | `fetch-scores` | yes | EPL (allowlist; Odds API quota) | self-scheduling, event activity |
 | `update-status`, `check-health` | yes | global | self-scheduling; health every 60 min |
-| `fetch-oddsportal` | yes | every configured league (the six football leagues, MLB, NBA) | proximity (30 min to 2 h), dormant with no event in 28 days |
+| `fetch-oddsportal` | yes | every configured league (the six football leagues, MLB, NBA); Odds API quota for the [crowded kick-offs](../collection/fetch-oddsportal-job.md#crowded-kick-offs) of the football leagues other than the EPL | proximity (30 min to 2 h) plus a run as each candidate input window opens, dormant with no event in 28 days |
 | `fetch-oddsportal-results` | yes | the six football leagues (allowlist) | daily 08:00 UTC |
 | `fetch-mlb-results` | yes | MLB (not per league) | daily 08:00 UTC |
 | `fetch-betfair-exchange` | yes | every Betfair-supported league (the six football leagues, MLB, NBA) | self-scheduling, 15 min to 2 h, plus a run 5 min before each kick-off, dormant with no event in 28 days ([Betfair job](../collection/betfair-exchange.md#flow)) |

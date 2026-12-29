@@ -363,7 +363,9 @@ async def refresh_scrape(
 
     Adds a job to the shared APScheduler data store. If the scheduler
     process is running (``odds scheduler start``), it picks the job up
-    immediately via Postgres LISTEN/NOTIFY.
+    immediately via Postgres LISTEN/NOTIFY. The scrape shares the scheduler's
+    slow match feed pace, so it runs for up to 15 minutes and may not reach
+    every game.
 
     Args:
         league: League name from the scrape registry (e.g. "england-premier-league", "mlb").
