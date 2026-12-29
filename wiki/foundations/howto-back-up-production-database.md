@@ -14,7 +14,7 @@ status: draft
 
 # Back up and restore the production database
 
-Production is the Compose Postgres on the production host ([Databases and environments](databases-and-environments.md#environments)). Its data cannot be recreated from the repo. The [nightly backup job](database-backup-job.md) dumps it every night and copies the dump to an object store off the host, once its remote is set up. Every write that is not routine collection is also preceded by a dump on the host: [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) takes one itself before a pending migration, and anything else is dumped by hand.
+Production is the Compose Postgres on the production host ([Databases and environments](databases-and-environments.md#environments)). Run the steps on that host, or on its replacement when restoring there. Its data cannot be recreated from the repo. The [nightly backup job](database-backup-job.md) dumps it every night and copies the dump to an object store off the host, once its remote is set up. Every write that is not routine collection is also preceded by a dump on the host: [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) takes one itself before a pending migration, and anything else is dumped by hand.
 
 ## Set up the off-host copy
 
