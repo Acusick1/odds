@@ -320,7 +320,7 @@ async def _serve(
             return
         calls.append(clock())
         try:
-            await _call(sport_key, games, use)
+            await _call(sport_key, games, use, clock())
         except Exception as e:
             logger.error("odds_api_crowded_call_failed", sport=sport_key, exc_info=True)
             use.errors.append(f"{type(e).__name__}: {e}")
@@ -329,9 +329,8 @@ async def _serve(
         )
 
 
-async def _call(sport_key: str, games: Sequence[Fixture], use: OddsApiUse) -> None:
+async def _call(sport_key: str, games: Sequence[Fixture], use: OddsApiUse, now: datetime) -> None:
     """One ``h2h`` call for the league in ``REQUEST_REGIONS``, storing the moved games."""
-    now = datetime.now(UTC)
     # Games under way are priced in play; their decisions have passed.
     kickoffs = {g.kickoff for g in games if g.kickoff > now}
 

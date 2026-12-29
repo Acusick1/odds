@@ -156,7 +156,9 @@ class FakeOddsApi:
     async def has_spare_units(self, sport_key: str) -> bool:
         return self.spare
 
-    async def call(self, sport_key: str, games: Sequence[Fixture], use: OddsApiUse) -> None:
+    async def call(
+        self, sport_key: str, games: Sequence[Fixture], use: OddsApiUse, now: datetime
+    ) -> None:
         self.calls.append(self.time.now())
         if len(self.calls) in self.fail_at:
             raise RuntimeError("HTTP 500")
@@ -282,7 +284,7 @@ class TestCall:
     async def test_only_moved_games_not_yet_under_way_are_kept(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        now = datetime.now(UTC)
+        now = KICKOFF
         started, due = now - timedelta(hours=2), now + timedelta(hours=1)
         kept: list[datetime] = []
 
@@ -313,7 +315,7 @@ class TestCall:
         use = OddsApiUse()
 
         await crowded_kickoffs._call(
-            CHAMP, [Fixture(started, CHAMP, 1), Fixture(due, CHAMP, 2)], use
+            CHAMP, [Fixture(started, CHAMP, 1), Fixture(due, CHAMP, 2)], use, now
         )
 
         assert kept == [due, due + timedelta(minutes=4)]
