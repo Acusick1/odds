@@ -3,8 +3,8 @@
 # Deploy-with-confidence for the always-on local scheduler and the web UI.
 #
 # Pulls the latest code and re-executes itself from the pulled copy, so every deploy runs
-# the script it just pulled; then syncs dependencies, recreates the Postgres container when
-# its docker-compose.yml definition changed, applies migrations, smoke-tests
+# the script it just pulled; then syncs dependencies, rebuilds the image of and recreates the
+# Postgres container when its Compose definition changed, applies migrations, smoke-tests
 # the bootstrapped jobs, applies the odds_web role's grants and checks them as that role,
 # and only then restarts the systemd-managed scheduler and then odds-web. If migration,
 # smoke, the grants or the role check fails, the script aborts BEFORE the restarts;
@@ -157,7 +157,7 @@ stop_services() {
     web_down=1
 }
 
-# Postgres reads docker-compose.yml only when its container is created, so a changed
+# Postgres reads its Compose definition only when its container is created, so a changed
 # definition (such as a preloaded library) takes effect only by recreating the container.
 # Compose labels the container with the hash of the definition it was created from.
 if ! wanted_hash="$(docker compose config --hash postgres)"; then
@@ -174,6 +174,11 @@ if [[ -n "$container" ]]; then
     fi
 fi
 if [[ "$running_hash" != "$wanted_hash" ]]; then
+    # Build before stopping anything: a no-op unless the definition builds its image.
+    if ! docker compose build postgres; then
+        echo "deploy.sh: 'docker compose build' failed; no service was stopped" >&2
+        exit 1
+    fi
     stop_services "the postgres definition changed"
     echo "==> recreating postgres"
     postgres_recreated=1
