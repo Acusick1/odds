@@ -65,6 +65,7 @@ def _spec(sport_key: str) -> LeagueSpec:
 EPL = _spec("soccer_epl")
 NBA = _spec("basketball_nba")
 SERIE_A = _spec("soccer_italy_serie_a")
+CHAMPIONSHIP = _spec("soccer_efl_champ")
 
 
 class FakeSite:
@@ -352,6 +353,52 @@ class TestSharedPace:
         fetched = [event_id for _, event_id, _ in site.requests]
         # The second run starts where the first ran out of time.
         assert fetched[:18] == [f"game-{i:02}" for i in range(18)]
+
+
+class TestGamesMovedToTheOddsApi:
+    async def test_a_moved_game_gets_no_feed_for_its_points(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        moved_at = NOW + timedelta(minutes=65)
+        site.listings[CHAMPIONSHIP.listing_path] = [
+            _event("moved", moved_at),
+            _event("stays", NOW + timedelta(minutes=66)),
+        ]
+
+        scrape = await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == [("stays", "1x2")]
+        assert scrape.feeds.moved == 1
+
+    async def test_a_routine_feed_of_a_moved_game_never_lands_in_its_windows(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        # Its 60-minute window opens one minute from now, before the queue's next slot.
+        moved_at = NOW + timedelta(minutes=71)
+        site.listings[CHAMPIONSHIP.listing_path] = [
+            _event("stays", NOW + timedelta(minutes=65)),
+            _event("moved", moved_at),
+        ]
+
+        await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == [("stays", "1x2")]
+
+    async def test_a_moved_game_is_fetched_routinely_before_its_first_window(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        moved_at = NOW + timedelta(hours=3)
+        site.listings[CHAMPIONSHIP.listing_path] = [_event("moved", moved_at)]
+
+        await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == [("moved", "1x2")]
 
 
 class TestDecisionFeeds:

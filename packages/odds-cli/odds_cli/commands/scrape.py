@@ -106,7 +106,8 @@ async def _scrape_upcoming(
 def coverage(
     days: int = typer.Option(7, "--days", "-n", min=1, help="UTC days to show, today included"),
 ) -> None:
-    """Show, per day, the candidate decisions with OddsPortal inputs and how its feeds answered."""
+    """Show, per day, the candidate decisions with inputs by source, the Odds API units spent on
+    crowded kick-offs and how OddsPortal's feeds answered."""
     asyncio.run(_coverage(days))
 
 
@@ -114,6 +115,7 @@ async def _coverage(days: int) -> None:
     from datetime import UTC, datetime
 
     from odds_core.database import async_session_maker
+    from odds_core.vocabulary import Source
     from odds_lambda.candidate_rules.snapshot import registry_snapshot
     from odds_lambda.oddsportal_client import FEED_NOT_FOUND, FEED_SERVED
     from odds_lambda.oddsportal_coverage import coverage_window, daily_coverage
@@ -127,6 +129,9 @@ async def _coverage(days: int) -> None:
     for column in (
         "Decisions with inputs",
         "Share",
+        "OddsPortal alone",
+        "Odds API alone",
+        "Odds API units",
         "Feeds served",
         FEED_NOT_FOUND,
         "Other failures",
@@ -139,6 +144,9 @@ async def _coverage(days: int) -> None:
             row.day.isoformat(),
             f"{row.decisions_served} of {row.decisions_due}",
             share,
+            str(row.served_by[Source.ODDSPORTAL]),
+            str(row.served_by[Source.ODDS_API]),
+            str(row.odds_api_units),
             str(served),
             str(refused),
             str(row.responses.total() - served - refused),
