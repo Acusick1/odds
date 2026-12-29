@@ -1,6 +1,7 @@
 """What the stored events say about the other games around a game at a decision time: each team's
-previous result and previous kick-off, and the kick-offs near the game's own. Read-only input to a rule, loaded by
-the one query pair the runner, the replay backtest and the parity check share."""
+previous result and previous kick-off, and the kick-offs near the game's own. Read-only input
+to a rule, loaded by the one query pair the runner, the replay backtest and the parity check
+share."""
 
 from __future__ import annotations
 
@@ -77,9 +78,9 @@ class GameContext:
     ``RESULT_STORE_LAG`` before it, and in ``overdue_results`` otherwise; a decision with
     either has no inputs. ``previous_kickoff`` holds, per side, the kick-off of that same
     previous game whether or not its result is known, or ``None`` for a team with none.
-    ``concurrent_kickoffs`` counts the game itself and every other
-    kick-off within ``CONCURRENT_WINDOW`` of its own. ``event_ids`` are the events read, the
-    game's own excluded, in id order.
+    ``concurrent_kickoffs`` counts the game itself and every other kick-off within
+    ``CONCURRENT_WINDOW`` of its own. ``event_ids`` are the events read, the game's own
+    excluded, in id order.
     """
 
     previous: Mapping[Outcome, PreviousResult | None] = field(
@@ -229,9 +230,8 @@ async def load_game_context(
     season of ``kickoff``, whatever its status but a game not played (``NOT_A_GAME``); a
     team with none has ``None``, and one whose game has no result known then (``_known_result``)
     is pending or overdue, never replaced by an older game. Its kick-off needs no result. The
-    concurrent count is the
-    events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of ``kickoff`` plus the game
-    itself. With ``known_at``, an event stored (``created_at``) after it does not count.
+    concurrent count is the events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of
+    ``kickoff`` plus the game itself. With ``known_at``, an event stored (``created_at``) after it does not count.
     Kick-offs are the events' stored ones; an event keeps no history of them.
     """
     previous: dict[Outcome, PreviousResult | None] = {}
