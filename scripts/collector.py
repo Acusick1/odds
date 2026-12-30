@@ -375,6 +375,7 @@ if ! {VM_REPO}/{VM_SCRIPTS}/dump.sh final; then
     {VM_REPO}/{VM_SCRIPTS}/start.sh
     exit 1
 fi
+timeout 300 {VM_REPO}/{VM_SCRIPTS}/usage.sh 2>&1 || echo "WARNING: the CPU and memory history was not saved"
 """
 
 

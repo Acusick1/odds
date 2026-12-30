@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts.collector import FINAL_DUMP_SCRIPT
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "collector.py"
 COMMIT = "a" * 40
@@ -461,6 +463,55 @@ class TestDown:
         assert result.returncode == 0, result.stderr
         assert not (host / "vm").exists()
         assert changes(host)[-1] == "delete-parameters"
+
+
+class TestFinalDump:
+    """The script `down` runs on the VM, against stand-ins for what it calls there."""
+
+    def final_dump(self, vm: Path, **scripts: str) -> subprocess.CompletedProcess[str]:
+        here = vm / "opt" / "odds" / "deployment" / "collector"
+        here.mkdir(parents=True)
+        (vm / "bin").mkdir()
+        stand_ins = {here / f"{name}.sh": body for name, body in scripts.items()}
+        for path, body in (stand_ins | {vm / "bin" / "systemctl": "exit 0"}).items():
+            path.write_text(f"#!/bin/bash\n{body}\n")
+            path.chmod(0o755)
+        script = FINAL_DUMP_SCRIPT.replace("/opt/odds", str(vm / "opt" / "odds"))
+        script = script.replace("/run/odds-collector.lock", str(vm / "lock"))
+        return subprocess.run(
+            ["bash", "-c", f"set -euo pipefail\n{script}"],
+            env={"PATH": f"{vm / 'bin'}:/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+
+    def test_a_failed_usage_history_warns_with_its_reason_and_keeps_the_dump(
+        self, tmp_path: Path
+    ) -> None:
+        result = self.final_dump(
+            tmp_path, dump="echo DUMP_KEY=key", usage="echo AccessDenied >&2; exit 1"
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines()[0] == "DUMP_KEY=key"
+        assert "AccessDenied" in result.stdout
+        assert "WARNING" in result.stdout
+
+    def test_a_commit_without_the_usage_script_keeps_the_dump(self, tmp_path: Path) -> None:
+        result = self.final_dump(tmp_path, dump="echo DUMP_KEY=key")
+
+        assert result.returncode == 0, result.stderr
+        assert "DUMP_KEY=key" in result.stdout.splitlines()
+
+    def test_a_failed_dump_resumes_collecting_and_fails(self, tmp_path: Path) -> None:
+        result = self.final_dump(
+            tmp_path, dump="exit 1", start="echo resumed", usage="echo saved usage"
+        )
+
+        assert result.returncode == 1
+        assert result.stdout.splitlines() == ["resumed"]
 
 
 class TestInterrupt:

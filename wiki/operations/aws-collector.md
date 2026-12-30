@@ -9,6 +9,7 @@ sources:
   - deployment/collector/setup.sh
   - deployment/collector/start.sh
   - deployment/collector/dump.sh
+  - deployment/collector/usage.sh
   - deployment/collector/status.sh
   - deployment/collector/cron_jobs.py
   - deployment/collector/odds-collector.service
@@ -30,9 +31,18 @@ The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-
 Two directories under `deployment/collector/` have their own state, so destroying one cannot touch the other.
 
 - `deployment/collector/storage/main.tf` holds the dump bucket: private, encrypted, versioned and protected by `prevent_destroy`. `scripts.collector` never destroys it.
-- `deployment/collector/vm/main.tf` holds the VM, its role and its security group, in the London region. The security group has no inbound rule; access is through Session Manager. The role can read only the collector's parameters and read and write only the `dumps/` prefix of the bucket. A newer machine image does not replace a running VM.
+- `deployment/collector/vm/main.tf` holds the VM, its role and its security group, in the London region. The security group has no inbound rule; access is through Session Manager. The role can read only the collector's parameters. In the bucket it can read and write `dumps/` and write `usage/`, nothing else. A newer machine image does not replace a running VM.
 
 CI checks the formatting and validity of both directories ([CI/CD workflows](ci-cd-workflows.md)).
+
+## Size
+
+The VM's type is `instance_type` in `deployment/collector/vm/main.tf`. The run of 24–30 December 2026, on 4 GB, measured what it has to hold:
+
+- **Memory:** the most that could not be reclaimed was 1,232 MB on 28 December, up from 1,009 MB on 24 December. `free` showed use still rising when the run ended, and no reading showed swap in use.
+- **CPU:** about 2% on average.
+
+Setup adds 2 GB of swap (`deployment/collector/setup.sh`). Each run ends by storing its own [usage history](#teardown).
 
 ## Secrets
 
@@ -66,11 +76,11 @@ The dumps are full copies and none is deleted, because after the VM is lost the 
 `scripts.collector.down` follows this order:
 
 1. Shows the destroy plan and asks for confirmation.
-2. Stops the scheduler, which stops the OddsPortal collector with it, and takes the final dump.
+2. Stops the scheduler, which stops the OddsPortal collector with it, and takes the final dump. Then `deployment/collector/usage.sh` stores the VM's CPU, memory and swap history, sampled every 10 minutes by `sysstat`, as text in `usage/<UTC time>.txt` in the dump bucket. If that fails, `down` prints a warning and carries on.
 3. Checks from the operator's side that the dump is in the bucket and not empty.
 4. Destroys the VM directory's resources, then deletes the parameters.
 
-A failure in step 2 or 3 destroys nothing and starts the scheduler again through `deployment/collector/start.sh`; the message says whether that worked. A failure in step 4 leaves it stopped. `--skip-final-dump` leaves steps 2 and 3 out.
+A failure in step 2 or 3 destroys nothing and starts the scheduler again through `deployment/collector/start.sh`; the message says whether that worked. A failure in step 4 leaves it stopped. `--skip-final-dump` leaves steps 2 and 3 out, so it saves no usage history either.
 
 ## Related
 

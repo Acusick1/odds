@@ -100,6 +100,12 @@ resource "aws_iam_role_policy" "collector" {
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = "arn:aws:s3:::${local.dump_bucket}/dumps/*"
       },
+      {
+        Sid      = "UsageHistory"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "arn:aws:s3:::${local.dump_bucket}/usage/*"
+      },
     ]
   })
 }
@@ -124,7 +130,7 @@ resource "aws_security_group" "collector" {
 
 resource "aws_instance" "collector" {
   ami                    = data.aws_ssm_parameter.ami.value
-  instance_type          = "t3a.medium"
+  instance_type          = "t3a.small"
   iam_instance_profile   = aws_iam_instance_profile.collector.name
   vpc_security_group_ids = [aws_security_group.collector.id]
 
