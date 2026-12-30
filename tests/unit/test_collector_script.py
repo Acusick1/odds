@@ -385,6 +385,12 @@ class TestDown:
         script = (host / "vm-script").read_text()
         assert script.index("systemctl stop odds-collector") < script.index("dump.sh final")
 
+    def test_a_lost_usage_history_does_not_fail_the_final_dump(self, host: Path) -> None:
+        collector(host, "down")
+
+        script = (host / "vm-script").read_text()
+        assert script.index("dump.sh final") < script.index("usage.sh || echo")
+
     @pytest.mark.parametrize(
         "broken",
         [

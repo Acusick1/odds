@@ -100,6 +100,12 @@ resource "aws_iam_role_policy" "collector" {
         Action   = ["s3:PutObject", "s3:GetObject"]
         Resource = "arn:aws:s3:::${local.dump_bucket}/dumps/*"
       },
+      {
+        Sid      = "UsageHistory"
+        Effect   = "Allow"
+        Action   = "s3:PutObject"
+        Resource = "arn:aws:s3:::${local.dump_bucket}/usage/*"
+      },
     ]
   })
 }

@@ -51,7 +51,7 @@ Run `up` again. It stops the scheduler, dumps the database, migrates it and star
 ## Hand back and destroy it
 
 1. **Let the production host resume.** Its scheduler starts by itself ([scheduler service](../scheduling/howto-run-scheduler-service.md)). Check it with `uv run odds scheduler list-jobs` there. Until step 2, both hosts read OddsPortal, each at its own full pace, so keep the overlap short.
-2. **Destroy the collector.** `uv run python scripts/collector.py down` asks for `yes`, stops the scheduler, stores a final dump in S3, checks it, destroys the VM and deletes the secrets. It prints where the dump is.
+2. **Destroy the collector.** `uv run python scripts/collector.py down` asks for `yes`, stops the scheduler, stores a final dump in S3, checks it, destroys the VM and deletes the secrets. It prints where the dump and the VM's [usage history](aws-collector.md#teardown) are.
    - If there is no usable dump, nothing is destroyed. The script starts the scheduler again and says whether that worked.
    - If destroying fails, collection has stopped but the dump is safe. Run `down` again to finish.
 
