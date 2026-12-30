@@ -41,14 +41,14 @@ def retail_drift(state: MarketState, params: RetailDriftParams) -> list[BetInten
     relative to its price at the lookback, whose exchange fair probability fell by less than
     ``max_fair_fall``, whose book's overround fell by at least ``min_vig_drop`` when that is
     set, and whose EV against the exchange fair price now exceeds ``gap``."""
-    earlier_state = state.lookbacks[params.lookbacks[0].minutes_before_decision]
+    then_state = state.lookbacks[params.lookbacks[0].minutes_before_decision]
     outcomes = market_outcomes(state.market)
     scored: list[BetIntent] = []
     for line, now in state.exchange.items():
-        earlier = earlier_state.exchange.get(line)
-        if earlier is None:
+        then = then_state.exchange.get(line)
+        if then is None:
             continue
-        then_retail = earlier_state.retail.get(line, {})
+        then_retail = then_state.retail.get(line, {})
         for book, prices in state.retail.get(line, {}).items():
             then_prices = then_retail.get(book, {})
             if params.min_vig_drop is not None:
@@ -63,7 +63,7 @@ def retail_drift(state: MarketState, params: RetailDriftParams) -> list[BetInten
                     price is None
                     or then_price is None
                     or price / then_price - 1 < params.min_lengthening
-                    or earlier.fair[outcome] - now.fair[outcome] >= params.max_fair_fall
+                    or then.fair[outcome] - now.fair[outcome] >= params.max_fair_fall
                 ):
                     continue
                 ev = now.fair[outcome] * price - 1

@@ -21,7 +21,6 @@ from odds_analytics.holdout import Preregistration
 from odds_core.candidates import RuleCandidate
 from odds_lambda.candidate_rules.registry import RULES, resolve_rule
 from odds_lambda.candidate_rules.rules import RuleParams
-from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 ALL_FILES = sorted((ROOT / "candidates" / "preregistrations").glob("*.yaml"))
@@ -338,13 +337,13 @@ ROUND_TWO: dict[int, tuple[str, str, str, set[str], int, set[str]]] = {
 
 
 # Files whose rule is registered without a param value their grid sets: the exchange-reversal
-# spread gate reads the exchange lay, which the rule does not declare yet.
+# spread gate reads the exchange lay, which the rule does not declare.
 PENDING_PARAMS = {988}
 
 
 def round_two_param(path: Path) -> object:
     if load(path).issue in PENDING_PARAMS:
-        return pytest.param(path, marks=pytest.mark.xfail(strict=True, raises=ValidationError))
+        return pytest.param(path, marks=pytest.mark.xfail(strict=True, raises=ValueError))
     return path
 
 
@@ -384,11 +383,7 @@ class TestRoundTwoPreregistrationFiles:
 
     @pytest.mark.parametrize(
         "path",
-        [
-            p
-            for p in ROUND_TWO_FILES
-            if load(p).rule in RULES and load(p).issue not in PENDING_PARAMS
-        ],
+        [round_two_param(p) for p in ROUND_TWO_FILES if load(p).rule in RULES],
         ids=lambda p: p.stem,
     )
     def test_every_cell_resolves_as_a_candidate_of_its_pool(self, path: Path) -> None:

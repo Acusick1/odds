@@ -17,7 +17,7 @@ from odds_lambda.candidate_rules.rules import (
     best_bet,
 )
 
-# Books that share one trading platform, by ownership, frozen by the idea (#993).
+# Books that share one trading platform, grouped by ownership as the idea (#993) froze them.
 SIBLING_FAMILIES: tuple[frozenset[str], ...] = (
     frozenset({"ladbrokes", "coral", "bwin", "betmgm"}),
     frozenset({"paddypower", "skybet", "betfair_sportsbook"}),
@@ -40,23 +40,24 @@ def sibling_lag(state: MarketState, params: SiblingLagParams) -> list[BetIntent]
     then_state = state.lookbacks[params.lookbacks[0].minutes_before_decision]
     scored: list[BetIntent] = []
     for line, exchange in state.exchange.items():
-        now = state.retail.get(line, {})
-        then = then_state.retail.get(line, {})
+        now_retail = state.retail.get(line, {})
+        then_retail = then_state.retail.get(line, {})
         for outcome in market_outcomes(state.market):
             for family in SIBLING_FAMILIES:
                 quoted = {
-                    book: now[book][outcome]
+                    book: now_retail[book][outcome]
                     for book in sorted(family)
-                    if book in now and outcome in now[book]
+                    if book in now_retail and outcome in now_retail[book]
                 }
                 for book, price in quoted.items():
                     siblings = {b: p for b, p in quoted.items() if b != book}
                     if not siblings or price < params.min_ratio * max(siblings.values()):
                         continue
-                    if then.get(book, {}).get(outcome) != price:
+                    if then_retail.get(book, {}).get(outcome) != price:
                         continue
                     moved = any(
-                        (earlier := then.get(b, {}).get(outcome)) is not None and earlier != p
+                        (earlier := then_retail.get(b, {}).get(outcome)) is not None
+                        and earlier != p
                         for b, p in siblings.items()
                     )
                     ev = exchange.fair[outcome] * price - 1

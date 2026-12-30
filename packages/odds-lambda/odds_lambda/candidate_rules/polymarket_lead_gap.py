@@ -3,7 +3,6 @@ high as the exchange does."""
 
 from __future__ import annotations
 
-from odds_core.market_prices import market_outcomes
 from pydantic import Field, NonNegativeFloat
 
 from odds_lambda.candidate_rules.inputs import SharpInput
@@ -14,7 +13,7 @@ from odds_lambda.candidate_rules.rules import (
     RuleParams,
     RuleSpec,
     best_bet,
-    longest_retail,
+    gap_bets,
 )
 
 
@@ -28,21 +27,16 @@ def polymarket_lead_gap(state: MarketState, params: PolymarketLeadGapParams) -> 
     Polymarket price, whose Polymarket fair probability exceeds its exchange fair probability
     by at least ``min_lead`` and whose longest retail price has EV above ``threshold`` against
     the exchange fair price."""
-    scored: list[BetIntent] = []
-    for line, exchange in state.exchange.items():
-        polymarket = state.polymarket.get(line)
-        if polymarket is None:
-            continue
-        for outcome in market_outcomes(state.market):
-            longest = longest_retail(state.retail.get(line, {}), outcome)
-            fair = exchange.fair[outcome]
-            if longest is None or polymarket.fair[outcome] - fair < params.min_lead:
-                continue
-            price, book = longest
-            ev = fair * price - 1
-            if ev > params.threshold:
-                scored.append(BetIntent(outcome, book, price, 1.0, line, estimated_ev=ev))
-    return best_bet(state.market, scored)
+    fairs = {line: p.fair for line, p in state.exchange.items() if line in state.polymarket}
+    return best_bet(
+        state.market,
+        [
+            bet
+            for bet in gap_bets(state, fairs, params.threshold, 1.0)
+            if state.polymarket[bet.line].fair[bet.outcome] - fairs[bet.line][bet.outcome]
+            >= params.min_lead
+        ],
+    )
 
 
 POLYMARKET_LEAD_GAP = RuleSpec(
