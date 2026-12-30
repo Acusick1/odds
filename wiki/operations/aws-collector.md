@@ -31,9 +31,18 @@ The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-
 Two directories under `deployment/collector/` have their own state, so destroying one cannot touch the other.
 
 - `deployment/collector/storage/main.tf` holds the dump bucket: private, encrypted, versioned and protected by `prevent_destroy`. `scripts.collector` never destroys it.
-- `deployment/collector/vm/main.tf` holds the VM, its role and its security group, in the London region. The security group has no inbound rule; access is through Session Manager. The role can read only the collector's parameters. In the bucket it can read and write `dumps/` and write `usage/`, nothing else. A newer machine image does not replace a running VM. The VM's size comes from the run of 24–30 December 2026 on 4 GB: memory in use, without cache, rose from about 650 MB to 1,003 MB and swap stayed empty, while CPU averaged about 2%. Whether memory would have kept rising is not known, so watch the memory line that `scripts.collector.status` prints on a longer run, and check the [usage history](#teardown) of the last one before the next.
+- `deployment/collector/vm/main.tf` holds the VM, its role and its security group, in the London region. The security group has no inbound rule; access is through Session Manager. The role can read only the collector's parameters. In the bucket it can read and write `dumps/` and write `usage/`, nothing else. A newer machine image does not replace a running VM.
 
 CI checks the formatting and validity of both directories ([CI/CD workflows](ci-cd-workflows.md)).
+
+## Size
+
+The VM's type is `instance_type` in `deployment/collector/vm/main.tf`. The run of 24–30 December 2026, on 4 GB, measured what it has to hold:
+
+- **Memory:** the most that could not be reclaimed was 1,232 MB on 28 December, up from 1,009 MB on 24 December. `free` showed use still rising when the run ended, and no reading showed swap in use.
+- **CPU:** about 2% on average.
+
+Setup adds 2 GB of swap (`deployment/collector/setup.sh`). Each run ends by storing its own [usage history](#teardown).
 
 ## Secrets
 

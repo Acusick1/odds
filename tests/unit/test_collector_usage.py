@@ -11,7 +11,7 @@ import pytest
 USAGE = Path(__file__).resolve().parents[2] / "deployment" / "collector" / "usage.sh"
 
 SAR = """#!/usr/bin/env bash
-[[ "${FAIL:-}" == sar ]] && exit 1
+grep -q damaged "${*: -1}" && exit 1
 cat "${*: -1}"
 """
 AWS = r"""#!/usr/bin/env bash
@@ -33,9 +33,9 @@ def host(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def sample(host: Path, name: str, modified: int) -> None:
+def sample(host: Path, name: str, modified: int, content: str | None = None) -> None:
     path = host / "sa" / name
-    path.write_text(f"{name}\n")
+    path.write_text(f"{content or name}\n")
     os.utime(path, (modified, modified))
 
 
@@ -71,9 +71,21 @@ class TestUsage:
     def test_no_history_is_a_failure(self, host: Path) -> None:
         assert store_usage(host).returncode != 0
 
-    @pytest.mark.parametrize("failure", ["sar", "upload"])
-    def test_a_failure_reports_nothing_stored(self, host: Path, failure: str) -> None:
+    def test_a_damaged_day_does_not_lose_the_others(self, host: Path) -> None:
         sample(host, "sa01", 100)
+        sample(host, "sa02", 200, "damaged")
+        sample(host, "sa03", 300)
+
+        result = store_usage(host)
+
+        assert result.returncode == 0, result.stderr
+        [stored] = (host / "s3" / "odds-collector-dumps-123456789012" / "usage").iterdir()
+        assert stored.read_text() == "sa01\nsa03\n"
+        assert "sa02" in result.stderr
+
+    @pytest.mark.parametrize(("content", "failure"), [("damaged", ""), ("good", "upload")])
+    def test_a_failure_reports_nothing_stored(self, host: Path, content: str, failure: str) -> None:
+        sample(host, "sa01", 100, content)
 
         result = store_usage(host, FAIL=failure)
 

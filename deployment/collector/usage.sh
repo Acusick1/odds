@@ -20,8 +20,13 @@ if (( ${#days[@]} == 0 )); then
     exit 1
 fi
 for day in "${days[@]}"; do
-    sar -u -r -S -f "$day"
+    # A file damaged by a crash must not lose the other days.
+    sar -u -r -S -f "$day" || echo "usage.sh: could not read all of $day" >&2
 done >"$work/usage.txt"
+if [[ ! -s "$work/usage.txt" ]]; then
+    echo "usage.sh: no day could be read" >&2
+    exit 1
+fi
 
 account="$(aws sts get-caller-identity --query Account --output text)"
 target="s3://odds-collector-dumps-$account/usage/$(date -u +%Y%m%dT%H%M%SZ).txt"

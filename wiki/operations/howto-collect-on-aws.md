@@ -33,6 +33,7 @@ Run every step from the repo root on a development machine with `terraform`, `gi
 
 `uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the OddsPortal collector's state and its [coverage](../collection/oddsportal-collector.md#coverage-report) of the last 3 days, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
 
+- On a run longer than a week, watch its `memory` line: use may keep rising ([measured use](aws-collector.md#size)).
 - A league with no game in the next 28 days has no snapshots: its jobs are [dormant](../scheduling/decision-engine.md#dormancy) and OddsPortal lists no game to price.
 - Alerts from the AWS webhook are the collector's. Besides [production's alerts](alerts.md), it sends one when an hourly dump fails. With one Odds API key, expect failure alerts from `fetch-odds-nba`, several on a day with NBA games.
 - healthchecks.io alerts when the VM or its scheduler has stopped ([dead-man's switch](health-monitor.md#dead-mans-switch)). Pause its check after `down`.
