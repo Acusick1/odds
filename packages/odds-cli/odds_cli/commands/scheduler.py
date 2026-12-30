@@ -74,8 +74,6 @@ def _print_bootstrap_result(con: Console, result: BootstrapResult) -> None:
             )
         case BootstrapAction.BOOTSTRAPPED:
             con.print(f"[green]  {result.job_name} bootstrapped[/green]")
-        case BootstrapAction.BOOKED:
-            con.print(f"[green]  {result.job_name} booked to run now[/green]")
         case BootstrapAction.FAILED:
             con.print(f"[yellow]  {result.job_name} bootstrap failed: {result.error}[/yellow]")
 
@@ -115,7 +113,7 @@ def start_local(
     Simulates AWS Lambda + EventBridge behavior locally using APScheduler.
     Fixed-schedule jobs listed in ``JobSpec.cron`` have their cron re-applied
     at bootstrap; self-scheduling jobs keep a pending run, or run their
-    bootstrap function (or, for OddsPortal, are booked for now) when they have none.
+    bootstrap function when they have none.
 
     Requirements:
     - SCHEDULER_BACKEND=local in .env
@@ -382,7 +380,7 @@ def smoke(
 
     Usage:
         SCHEDULER_DRY_RUN=true odds scheduler smoke
-        odds scheduler smoke --only fetch-oddsportal --only fetch-espn-games
+        odds scheduler smoke --only fetch-betfair-exchange --only fetch-espn-games
         odds scheduler smoke --include-agent
         odds scheduler smoke --include-candidates
     """

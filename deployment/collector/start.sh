@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Starts the collector's scheduler, on the VM as root, and checks that it stays up.
+# Starts the collector's scheduler, which starts the OddsPortal collector, on the VM as root, and
+# checks that both stay up.
 #
 # It refuses while no commit is recorded: setup.sh drops the record before it migrates, so without
 # one the code and the database schema may not match.
@@ -22,13 +23,17 @@ fi
 
 systemctl enable --quiet odds-collector
 systemctl start odds-collector
-restarts() { systemctl show odds-collector -p NRestarts --value; }
-# The count can hold earlier crashes the scheduler recovered from; only a new one matters.
-before="$(restarts)"
+restarts() { systemctl show "$1" -p NRestarts --value; }
+services=(odds-collector odds-oddsportal)
+# The count can hold earlier crashes a service recovered from; only a new one matters.
+declare -A before
+for service in "${services[@]}"; do before[$service]="$(restarts "$service")"; done
 sleep 20
-if ! systemctl is-active --quiet odds-collector || [[ "$(restarts)" != "$before" ]]; then
-    systemctl stop odds-collector
-    echo "start.sh: odds-collector did not stay up" >&2
-    journalctl -u odds-collector -n 20 --no-pager -o cat >&2
-    exit 1
-fi
+for service in "${services[@]}"; do
+    if ! systemctl is-active --quiet "$service" || [[ "$(restarts "$service")" != "${before[$service]}" ]]; then
+        systemctl stop odds-collector
+        echo "start.sh: $service did not stay up" >&2
+        journalctl -u "$service" -n 20 --no-pager -o cat >&2
+        exit 1
+    fi
+done

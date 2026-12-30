@@ -300,14 +300,14 @@ class TestLocalSchedulerBackend:
                 next_time = datetime.now(UTC) + timedelta(milliseconds=100)
 
                 await backend.schedule_next_execution(
-                    job_name="fetch-oddsportal-epl", next_time=next_time
+                    job_name="fetch-betfair-exchange-epl", next_time=next_time
                 )
 
-                mock_get_job.assert_called_once_with("fetch-oddsportal")
+                mock_get_job.assert_called_once_with("fetch-betfair-exchange")
 
                 jobs = await backend.get_scheduled_jobs()
                 assert len(jobs) == 1
-                assert jobs[0].job_name == "fetch-oddsportal-epl"
+                assert jobs[0].job_name == "fetch-betfair-exchange-epl"
 
                 try:
                     await asyncio.wait_for(_execution_event.wait(), timeout=3.0)

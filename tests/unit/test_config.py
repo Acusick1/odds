@@ -362,7 +362,7 @@ class TestEnvExampleTemplate:
         assert settings.data_collection.sports == ["soccer_epl", "baseball_mlb", "basketball_nba"]
         assert settings.data_collection.markets == ["h2h", "spreads", "totals"]
         assert settings.data_collection.regions == ["us"]
-        assert "fetch-oddsportal" in settings.scheduler.bootstrap_jobs
+        assert "fetch-espn-games" in settings.scheduler.bootstrap_jobs
         assert settings.database.agent_url is not None
         assert settings.database.web_url is not None
 

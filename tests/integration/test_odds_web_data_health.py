@@ -23,11 +23,12 @@ from odds_core.models import AlertHistory, Event, FetchLog
 from odds_lambda.candidate_rules import load_market_state, max_input_age
 from odds_lambda.candidate_rules.pinning import rule_sha256
 from odds_lambda.candidate_rules.registry import resolve_rule
+from odds_lambda.oddsportal_leagues import COLLECTOR
 from odds_web.app import create_app
 from odds_web.closes import CloseClass, close_coverage, week_of
 from odds_web.coverage import RETAIL, candidate_coverage
 from odds_web.db import WebDatabase
-from odds_web.status import ChipState, load_status
+from odds_web.status import ChipState, JobChip, StatusStrip, load_status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -274,6 +275,12 @@ def bootstrapping(*jobs: str) -> Settings:
     )
 
 
+def scheduled(strip: StatusStrip) -> list[JobChip]:
+    """The strip's jobs without the OddsPortal collector, a service it always lists."""
+    assert strip.jobs[-1].name == COLLECTOR
+    return strip.jobs[:-1]
+
+
 class TestDeadChains:
     @pytest.fixture
     async def scheduler(self, pglite_async_session: AsyncSession) -> AsyncSession:
@@ -296,14 +303,15 @@ class TestDeadChains:
 
         strip = await load_status(scheduler, bootstrapping("run-candidates"), NOW)
 
-        [chip] = strip.jobs
+        [chip] = scheduled(strip)
         assert (chip.name, chip.state, chip.next_run) == (
             "run-candidates-epl",
             ChipState.STALE,
             None,
         )
         assert chip.last_success == NOW - timedelta(minutes=10)
-        assert strip.problem_jobs() == [chip]
+        # A collector that never recorded a heartbeat is a problem too.
+        assert [job.name for job in strip.problem_jobs()] == [chip.name, COLLECTOR]
 
     async def test_an_expected_job_with_no_schedule_row_is_listed_as_stale(
         self, scheduler: AsyncSession
@@ -313,7 +321,7 @@ class TestDeadChains:
 
         strip = await load_status(scheduler, bootstrapping("check-health", "run-candidates"), NOW)
 
-        assert [(j.name, j.state) for j in strip.jobs] == [
+        assert [(j.name, j.state) for j in scheduled(strip)] == [
             ("check-health", ChipState.UNKNOWN),
             ("run-candidates-epl", ChipState.STALE),
         ]
@@ -332,7 +340,7 @@ class TestDeadChains:
 
         strip = await load_status(scheduler, bootstrapping("run-candidates"), NOW)
 
-        assert [(j.name, j.state) for j in strip.jobs] == [
+        assert [(j.name, j.state) for j in scheduled(strip)] == [
             ("run-candidates-epl", ChipState.UNKNOWN)
         ]
 
@@ -343,7 +351,7 @@ class TestUnderTheRole:
     ) -> None:
         session = odds_web_session
         await create_scheduler_tables(session)
-        for job in ("check-health", "fetch-oddsportal-epl"):
+        for job in ("check-health", "run-candidates-epl"):
             await book(session, job, NOW + timedelta(minutes=30))
         session.add(make_epl_event(1, NOW + timedelta(hours=3)))
         # Two quota readings an hour apart: a balance, but too little history for a projection.
@@ -370,7 +378,7 @@ class TestUnderTheRole:
         with as_odds_web_login(engine):
             async with makers() as reader:
                 strip = await load_status(
-                    reader, bootstrapping("check-health", "fetch-oddsportal"), NOW
+                    reader, bootstrapping("check-health", "run-candidates"), NOW
                 )
                 assert (
                     await reader.scalar(text("SELECT current_setting('transaction_read_only')"))
@@ -381,9 +389,9 @@ class TestUnderTheRole:
                 data = (await client.get("/data")).text
                 fragment = (await client.get("/fragments/status")).text
 
-        assert [(j.name, j.state) for j in strip.jobs] == [
+        assert [(j.name, j.state) for j in scheduled(strip)] == [
             ("check-health", ChipState.UNKNOWN),
-            ("fetch-oddsportal-epl", ChipState.UNKNOWN),
+            ("run-candidates-epl", ChipState.UNKNOWN),
         ]
         [quota] = strip.quotas
         assert (quota.quota.remaining, quota.projection) == (416, None)

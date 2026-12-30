@@ -62,7 +62,7 @@ The model and agent lists differ on purpose, a maintainer decision recorded in #
 ### Why the agent tools read a sharp price
 
 - Pinnacle first posts NBA lines 12-24 h before kick-off `(inferred)`; the measurement behind it is an Odds API snapshot analysis whose date and query were not recorded, so re-check against `odds_snapshots`. Snapshots of the opening tier (72+ h before kick-off) hold only soft-book lines ([fetch tier](../storage/fetch-tier.md)).
-- The agent prompt treats sharp prices as strong but imperfect (`packages/odds-mcp/agents/common.md`); why the prompt says so is `(inferred)`.
+- The agent prompt treats sharp prices as strong but imperfect (the Thesis in `packages/odds-mcp/agents/common.md`); why the prompt says so is `(inferred)`.
 
 ## Retail-sharp divergence
 

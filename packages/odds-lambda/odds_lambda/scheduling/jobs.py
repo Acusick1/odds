@@ -155,8 +155,8 @@ def get_job_function(job_name: str) -> Callable[[JobContext], Awaitable[None]]:
     if job_name in _loaded_jobs:
         return _loaded_jobs[job_name]
 
-    if job_name not in JOB_SPECS:
-        available = ", ".join(sorted(JOB_SPECS))
+    if job_name not in JOB_SPECS or job_name in RETIRED_JOBS:
+        available = ", ".join(list_available_jobs())
         raise KeyError(f"Unknown job '{job_name}'. Available jobs: {available}")
 
     spec = JOB_SPECS[job_name]
@@ -228,12 +228,19 @@ def is_smoke_unsafe(job_name: str) -> bool:
     return spec.agent_bets if spec else False
 
 
+# Jobs a service of its own replaced. Their specs stay in ``odds_core.job_specs`` because an edit
+# there changes the hash of every registered candidate rule.
+RETIRED_JOBS = frozenset({"fetch-oddsportal", "fetch-oddsportal-results"})
+
+
 def resolve_target_sports(job_name: str, configured_sports: Sequence[SportKey]) -> list[SportKey]:
     """Sports a per-sport job actually schedules for, honoring any allowlist.
 
     A job may restrict itself to a subset of sports via its ``JobSpec``;
-    unrestricted jobs run for every configured sport.
+    unrestricted jobs run for every configured sport. A retired job runs for none.
     """
+    if job_name in RETIRED_JOBS:
+        return []
     allowed = get_job_sports(job_name)
     return [s for s in configured_sports if allowed is None or s in allowed]
 
@@ -293,4 +300,4 @@ def get_bootstrap_function(job_name: str) -> Callable[[JobContext], Awaitable[No
 
 def list_available_jobs() -> list[str]:
     """List all registered job names."""
-    return sorted(JOB_SPECS)
+    return sorted(JOB_SPECS.keys() - RETIRED_JOBS)

@@ -46,7 +46,7 @@ Only files named `odds-nightly-<YYYYmmddTHHMMZ>.dump` (`odds_lambda.jobs.backup_
 
 ## Missing backups
 
-`backup-database` has a 26 h entry in `odds_core.config.AlertConfig.heartbeat_expectations`, so the hourly health check sends `missing_heartbeat:backup-database` when no run has reached the remote for a day plus slack (`odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats`, [Heartbeats](../operations/health-monitor.md#heartbeats)). Like every heartbeat expectation it stays silent until the job's first clean run, so a host where `BACKUP_REMOTE` was never set raises nothing.
+`backup-database` has a 26 h entry in `odds_core.config.AlertConfig.heartbeat_expectations`, so the hourly health check sends `missing_heartbeat:backup-database` when no run has reached the remote for a day plus slack (`odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats`, which reads the expectations through `odds_lambda.health_readers.heartbeat_expectations`; [Heartbeats](../operations/health-monitor.md#heartbeats)). Like every heartbeat expectation it stays silent until the job's first clean run, so a host where `BACKUP_REMOTE` was never set raises nothing.
 
 ## Related
 

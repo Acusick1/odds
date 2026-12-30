@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
@@ -20,9 +21,10 @@ from odds_lambda.crowded_kickoffs import (
     Move,
     OddsApiUse,
     assign,
+    serve_crowded_kickoffs,
     serve_moved_games,
 )
-from odds_lambda.oddsportal_feeds import InputPoint
+from odds_lambda.oddsportal_schedule import InputPoint
 
 from tests.virtual_time import VirtualTime
 
@@ -215,18 +217,16 @@ class TestServeMovedGames:
     ) -> None:
         api.time.moment = KICKOFF - timedelta(minutes=75)
 
-        use = await _serve(api, KICKOFF - timedelta(minutes=60))
+        await _serve(api, KICKOFF - timedelta(minutes=60))
 
         assert api.calls == _before(65)
-        assert use.waiting
 
     async def test_a_window_opening_after_the_run_is_not_waited_for(self, api: FakeOddsApi) -> None:
         api.time.moment = KICKOFF - timedelta(minutes=125)
 
-        use = await _serve(api, KICKOFF - timedelta(minutes=110))
+        await _serve(api, KICKOFF - timedelta(minutes=110))
 
         assert api.calls == _before(120)
-        assert not use.waiting
 
     async def test_a_window_already_served_gets_no_call(self, api: FakeOddsApi) -> None:
         api.time.moment = KICKOFF - timedelta(minutes=70)
@@ -278,6 +278,81 @@ class TestServeMovedGames:
         use = await _serve(api, KICKOFF, plan=plan, points=[_point(30, market=Market.TOTALS)])
 
         assert (api.calls, use) == ([], OddsApiUse())
+
+
+class TestServeCrowdedKickoffs:
+    async def _run(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch, plan: AsyncMock
+    ) -> list[CrowdedPlan]:
+        """The plans handed over from 7 h before kick-off to kick-off."""
+        taken: list[CrowdedPlan] = []
+        monkeypatch.setattr(crowded_kickoffs, "crowded_plan", plan)
+        with pytest.raises(asyncio.CancelledError):
+            await api.time.run(
+                serve_crowded_kickoffs({CHAMP: POINTS}, taken.append, clock=api.time.now),
+                until=KICKOFF,
+            )
+        return taken
+
+    async def test_every_window_gets_its_one_call_across_the_readings_of_the_plan(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        taken = await self._run(api, monkeypatch, AsyncMock(return_value=PLAN))
+
+        assert api.calls == _before(360, 300, 240, 120, 65, 55, 40, 30)
+        assert not api.missed
+        assert len(taken) > 30
+
+    async def test_an_unreadable_plan_leaves_the_games_to_oddsportal_until_the_next_reading(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        plan = AsyncMock(side_effect=[RuntimeError("no database"), *[PLAN] * 100])
+
+        taken = await self._run(api, monkeypatch, plan)
+
+        assert taken[:2] == [CrowdedPlan(), PLAN]
+        assert len(api.calls) == 8
+
+    async def test_a_failure_while_serving_does_not_end_the_service(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(crowded_kickoffs, "serve_moved_games", AsyncMock(side_effect=OSError))
+
+        taken = await self._run(api, monkeypatch, AsyncMock(return_value=PLAN))
+
+        assert len(taken) > 30
+        assert taken[1] == CrowdedPlan()
+
+    async def test_a_key_at_its_reserve_hands_the_games_back_at_once(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        api.spare = False
+
+        taken = await self._run(
+            api, monkeypatch, AsyncMock(side_effect=[PLAN, *[CrowdedPlan()] * 100])
+        )
+
+        assert taken[:2] == [PLAN, CrowdedPlan()]
+        assert api.calls == []
+
+    async def test_a_pass_that_hangs_hands_the_games_back(
+        self, api: FakeOddsApi, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def hang(*args: object, **kwargs: object) -> None:
+            await asyncio.Event().wait()
+
+        taken: list[CrowdedPlan] = []
+        monkeypatch.setattr(crowded_kickoffs, "PASS_TIMEOUT", timedelta(milliseconds=20))
+        monkeypatch.setattr(crowded_kickoffs, "crowded_plan", AsyncMock(return_value=PLAN))
+        monkeypatch.setattr(crowded_kickoffs, "serve_moved_games", hang)
+        service = asyncio.create_task(
+            serve_crowded_kickoffs({CHAMP: POINTS}, taken.append, clock=api.time.now)
+        )
+
+        await asyncio.sleep(0.2)
+        service.cancel()
+
+        assert taken == [PLAN, CrowdedPlan()]
 
 
 class TestCall:

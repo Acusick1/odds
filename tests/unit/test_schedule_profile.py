@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 from odds_core.config import Settings
 from odds_core.job_specs import default_bootstrap_jobs
-from odds_lambda.scheduling.jobs import expected_compound_job_names, is_job_enabled
+from odds_lambda.scheduling.jobs import RETIRED_JOBS, expected_compound_job_names, is_job_enabled
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION = "schedules/production.env"
@@ -27,8 +27,6 @@ COLLECTION_JOBS = (
     | {f"fetch-espn-games-{league}" for league in FOOTBALL | {"nba"}}
     | {f"fetch-odds-{league}" for league in ("epl", "nba")}
     | {f"fetch-polymarket-odds-{league}" for league in ("epl", "nba")}
-    | {f"fetch-oddsportal-{league}" for league in EVERY_LEAGUE}
-    | {f"fetch-oddsportal-results-{league}" for league in FOOTBALL}
     | {
         "fetch-scores-epl",
         "fetch-injuries-nba",
@@ -85,7 +83,7 @@ class TestScheduleProfile:
     def test_production_lists_every_job_bootstrapped_by_default(self) -> None:
         jobs = load_settings(PRODUCTION).scheduler.bootstrap_jobs
 
-        assert sorted(jobs) == sorted(default_bootstrap_jobs())
+        assert sorted(jobs) == sorted(set(default_bootstrap_jobs()) - RETIRED_JOBS)
 
     def test_aws_leaves_out_candidates_and_the_backup(self) -> None:
         assert job_names(load_settings(AWS)) == COLLECTION_JOBS

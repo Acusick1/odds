@@ -19,7 +19,7 @@ from odds_lambda.scheduling.jobs import JobContext
 from odds_lambda.scheduling.schedule_store import BOOKED_AT, booking_stamp
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-JOB = "fetch-oddsportal-epl"
+JOB = "fetch-betfair-exchange-epl"
 SCHEDULER_ID = "scheduler"
 
 

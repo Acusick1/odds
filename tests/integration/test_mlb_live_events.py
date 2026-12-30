@@ -10,7 +10,7 @@ import pytest
 from odds_core.config import get_settings
 from odds_core.mlb_data_models import MlbProbablePitchers
 from odds_core.models import Event, EventExternalId, EventStatus, OddsSnapshot
-from odds_core.vocabulary import Source
+from odds_core.vocabulary import Market, Source
 from odds_lambda import live_events
 from odds_lambda.betfair.client import BetfairBook, BetfairRunner
 from odds_lambda.betfair.constants import SPORT_CONFIG
@@ -21,12 +21,17 @@ from odds_lambda.collection_calendar import (
 )
 from odds_lambda.fetch_tier import FetchTier
 from odds_lambda.health_monitor import HealthMonitor
-from odds_lambda.jobs import fetch_betfair_exchange, fetch_oddsportal
-from odds_lambda.jobs.fetch_oddsportal import LEAGUE_SPEC_BY_NAME, LeagueScrape, ingest_league
-from odds_lambda.live_events import DroppedGame, SkipReason, alert_dropped_games
+from odds_lambda.jobs import fetch_betfair_exchange
+from odds_lambda.live_events import (
+    DroppedGame,
+    ListingWrites,
+    SkipReason,
+    alert_dropped_games,
+    count_dropped,
+)
 from odds_lambda.mlb_game_resolver import GameRow
 from odds_lambda.mlb_stats_fetcher import MlbGameState
-from odds_lambda.oddsportal_adapter import MatchOdds
+from odds_lambda.oddsportal_client import ListingEvent
 from odds_lambda.storage.event_merge import ConflictingGamePks, EventMerger
 from odds_lambda.storage.event_resolver import ListedGame, ResolvedEvent
 from odds_lambda.tier_utils import snapshot_tier
@@ -36,10 +41,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.test_helpers import (
     FakeBetfairClient,
     FakeMlbStatsFetcher,
+    bet365_prices,
     game_pk_of,
     hold_game_pks,
+    listed_game,
     make_epl_event,
     mlb_game,
+    store_oddsportal,
     with_game_pk,
 )
 
@@ -51,36 +59,6 @@ EVENING = (datetime.now(UTC) + timedelta(days=1)).replace(
     hour=23, minute=10, second=0, microsecond=0
 )
 AFTERNOON = EVENING.replace(hour=17, minute=5)
-
-
-def _op_match(home: str, away: str, start: datetime) -> MatchOdds:
-    return MatchOdds(
-        market="home_away",
-        home_team=home,
-        away_team=away,
-        match_date=start,
-        match_link=f"https://www.oddsportal.com/baseball/usa/mlb/{home}-{away}-{start:%H%M}/",
-        scraped_date=datetime.now(UTC),
-        envelope={
-            "bookmakers": [
-                {
-                    "key": "bet365",
-                    "title": "bet365",
-                    "markets": [
-                        {
-                            "key": "h2h",
-                            "outcomes": [
-                                {"name": home, "price_decimal": 1.8},
-                                {"name": away, "price_decimal": 2.1},
-                            ],
-                        }
-                    ],
-                }
-            ],
-            "source": "oddsportal_live",
-        },
-        bookmaker_count=1,
-    )
 
 
 def _book(
@@ -129,10 +107,14 @@ async def _snapshot_event_ids(session: AsyncSession) -> list[int]:
     return list((await session.execute(select(OddsSnapshot.event_id))).scalars().all())
 
 
-async def _ingest_op(*matches: MatchOdds) -> fetch_oddsportal.IngestionStats:
-    return await ingest_league(
-        LEAGUE_SPEC_BY_NAME["mlb"], scraped=LeagueScrape(matches=list(matches), events_listed=1)
+async def _ingest_op(*games: ListingEvent) -> ListingWrites:
+    return await store_oddsportal(
+        MLB, *((game, Market.H2H, bet365_prices(1.8, 2.1)) for game in games)
     )
+
+
+def _dropped(writes: ListingWrites, reason: SkipReason) -> int:
+    return count_dropped(writes.dropped.values(), reason)
 
 
 async def _ingest_betfair(
@@ -152,17 +134,17 @@ class TestLiveMlbEventsCarryGamePk:
     ) -> None:
         mlb_schedule.schedule = [mlb_game(813001, EVENING, YANKEES, RED_SOX)]
 
-        stats = await _ingest_op(_op_match(YANKEES, RED_SOX, EVENING))
+        stats = await _ingest_op(listed_game(YANKEES, RED_SOX, EVENING))
 
         [event] = await _mlb_events(job_session)
         assert await game_pk_of(job_session, event) == 813001
-        assert (stats.events_created, stats.snapshots_stored, stats.games_unresolved) == (1, 1, 0)
+        assert (stats.events_created, stats.snapshots_stored, stats.dropped) == (1, 1, {})
 
     async def test_second_source_with_the_same_game_pk_lands_on_the_same_event(
         self, job_session: AsyncSession, mlb_schedule: type[FakeMlbStatsFetcher]
     ) -> None:
         mlb_schedule.schedule = [mlb_game(813001, EVENING, YANKEES, RED_SOX)]
-        await _ingest_op(_op_match(YANKEES, RED_SOX, EVENING + timedelta(minutes=1)))
+        await _ingest_op(listed_game(YANKEES, RED_SOX, EVENING + timedelta(minutes=1)))
 
         # Betfair lists the game 3 h later than OddsPortal: outside the ±2 h team match.
         stats = await _ingest_betfair(
@@ -203,14 +185,13 @@ class TestLiveMlbEventsCarryGamePk:
         mlb_schedule.schedule = [mlb_game(813001, EVENING, YANKEES, RED_SOX)]
 
         stats = await _ingest_op(
-            _op_match(YANKEES, RED_SOX, EVENING), _op_match(CUBS, CARDINALS, EVENING)
+            listed_game(YANKEES, RED_SOX, EVENING), listed_game(CUBS, CARDINALS, EVENING)
         )
 
         [event] = await _mlb_events(job_session)
         assert event.home_team == YANKEES
-        assert stats.games_unresolved == 1
+        assert _dropped(stats, SkipReason.UNRESOLVED) == 1
         assert stats.snapshots_stored == 1
-        assert mlb_schedule.requests == 1
 
     async def test_schedule_outage_matches_existing_events_but_creates_none(
         self, job_session: AsyncSession, mlb_schedule: type[FakeMlbStatsFetcher]
@@ -230,33 +211,22 @@ class TestLiveMlbEventsCarryGamePk:
         mlb_schedule.down = True
 
         stats = await _ingest_op(
-            _op_match(YANKEES, RED_SOX, EVENING + timedelta(minutes=5)),
-            _op_match(CUBS, CARDINALS, EVENING),
+            listed_game(YANKEES, RED_SOX, EVENING + timedelta(minutes=5)),
+            listed_game(CUBS, CARDINALS, EVENING),
         )
 
         assert [e.id for e in await _mlb_events(job_session)] == [1]
         assert await _snapshot_event_ids(job_session) == [1]
-        assert stats.games_skipped_schedule_unavailable == 1
-        assert stats.errors == ["MLB schedule unavailable: no new events created"]
+        assert _dropped(stats, SkipReason.SCHEDULE_UNAVAILABLE) == 1
+        assert stats.errors == []
 
     async def test_epl_neither_reads_the_schedule_nor_sets_a_game_pk(
         self, job_session: AsyncSession, mlb_schedule: type[FakeMlbStatsFetcher]
     ) -> None:
-        kickoff = EVENING.replace(hour=15, minute=0)
-        match = MatchOdds(
-            market="1x2",
-            home_team="Arsenal",
-            away_team="Chelsea",
-            match_date=kickoff,
-            match_link="https://www.oddsportal.com/football/x/",
-            scraped_date=datetime.now(UTC),
-            envelope={"bookmakers": [], "source": "oddsportal_live"},
-            bookmaker_count=1,
-        )
+        game = listed_game("Arsenal", "Chelsea", EVENING.replace(hour=15, minute=0))
 
-        stats = await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"],
-            scraped=LeagueScrape(matches=[match], events_listed=1),
+        stats = await store_oddsportal(
+            "soccer_epl", (game, Market.ONE_X_TWO, bet365_prices(2.0, 3.3, 3.5))
         )
 
         event = (await job_session.execute(select(Event))).scalar_one()
@@ -462,7 +432,7 @@ class TestDoubleheaderClaims:
         ]
 
         stats = await _ingest_op(
-            _op_match(CUBS, CARDINALS, game_two_listed), _op_match(CUBS, CARDINALS, AFTERNOON)
+            listed_game(CUBS, CARDINALS, game_two_listed), listed_game(CUBS, CARDINALS, AFTERNOON)
         )
 
         assert [pk for _, pk in await _mlb_events_with_pks(job_session)] == [901, 902]
@@ -489,7 +459,7 @@ class TestDoubleheaderClaims:
         monkeypatch.setattr(live_events, "resolve_event", failing)
 
         stats = await _ingest_op(
-            _op_match(CUBS, CARDINALS, EVENING), _op_match(YANKEES, RED_SOX, EVENING)
+            listed_game(CUBS, CARDINALS, EVENING), listed_game(YANKEES, RED_SOX, EVENING)
         )
 
         job_session.expire_all()
@@ -520,7 +490,7 @@ class TestRescheduledGame:
             mlb_game(813001, EVENING, YANKEES, RED_SOX),
         ]
 
-        await _ingest_op(_op_match(YANKEES, RED_SOX, EVENING + timedelta(minutes=1)))
+        await _ingest_op(listed_game(YANKEES, RED_SOX, EVENING + timedelta(minutes=1)))
 
         [event] = await _mlb_events(job_session)
         assert (event.id, event.commence_time, event.status) == (
@@ -541,7 +511,7 @@ class TestRescheduledGame:
             mlb_game(902, AFTERNOON + timedelta(minutes=6), CUBS, CARDINALS, 2, tbd=True),
         ]
 
-        await _ingest_op(_op_match(CUBS, CARDINALS, listed))
+        await _ingest_op(listed_game(CUBS, CARDINALS, listed))
 
         [event] = await _mlb_events(job_session)
         assert (await game_pk_of(job_session, event), event.commence_time) == (902, listed)
@@ -567,11 +537,11 @@ class TestScheduleOutage:
             _book("St. Louis Cardinals @ Chicago Cubs Game 2", placeholder, CUBS, CARDINALS),
         )
         oddsportal = await _ingest_op(
-            _op_match(CUBS, CARDINALS, AFTERNOON), _op_match(CUBS, CARDINALS, EVENING)
+            listed_game(CUBS, CARDINALS, AFTERNOON), listed_game(CUBS, CARDINALS, EVENING)
         )
 
         assert betfair.games_skipped_schedule_unavailable == 2
-        assert oddsportal.games_skipped_schedule_unavailable == 0
+        assert _dropped(oddsportal, SkipReason.SCHEDULE_UNAVAILABLE) == 0
         assert [event_id for event_id, _ in await _snapshots(job_session)] == [
             1,
             2,
@@ -584,10 +554,8 @@ class TestScheduleOutage:
         await hold_game_pks(job_session)
         await job_session.commit()
         mlb_schedule.down = True
-        match = _op_match(CUBS, CARDINALS, AFTERNOON)
-        match.envelope["oddsportal_event_id"] = "Op12AbCd"
 
-        stats = await _ingest_op(match)
+        stats = await _ingest_op(listed_game(CUBS, CARDINALS, AFTERNOON, "Op12AbCd"))
 
         assert (stats.events_matched, stats.events_created) == (1, 0)
         ids = (await job_session.execute(select(EventExternalId))).scalars().all()
@@ -608,9 +576,9 @@ class TestScheduleOutage:
         await job_session.commit()
         mlb_schedule.down = True
 
-        stats = await _ingest_op(_op_match(CUBS, CARDINALS, AFTERNOON + timedelta(minutes=20)))
+        stats = await _ingest_op(listed_game(CUBS, CARDINALS, AFTERNOON + timedelta(minutes=20)))
 
-        assert stats.games_skipped_schedule_unavailable == 1
+        assert _dropped(stats, SkipReason.SCHEDULE_UNAVAILABLE) == 1
         assert await _snapshots(job_session) == []
 
 

@@ -17,9 +17,13 @@ from odds_core.api_models import EventsResponse, OddsResponse
 from odds_core.models import Event, EventStatus, OddsSnapshot
 from odds_core.quotes import Quote
 from odds_core.sports import SportKey
-from odds_core.vocabulary import Source, TimeBasis
+from odds_core.vocabulary import Market, Source, TimeBasis
 from odds_lambda.fetch_tier import FetchTier
+from odds_lambda.live_events import ListingWrites
 from odds_lambda.mlb_stats_fetcher import MlbGameResult, MlbGameState
+from odds_lambda.oddsportal_client import BookmakerPrices, ListingEvent
+from odds_lambda.oddsportal_collector import store_odds
+from odds_lambda.oddsportal_leagues import LEAGUE_SPECS
 from odds_lambda.price_rows import expand_envelope
 from odds_lambda.scheduling.backends.local import schedules_by_job
 from odds_lambda.storage.event_resolver import ListedGame, MatchWindow, resolve_event
@@ -937,3 +941,33 @@ def fake_betfair_session() -> MagicMock:
         return await fetch(MagicMock())
 
     return MagicMock(run=AsyncMock(side_effect=run))
+
+
+def listed_game(home: str, away: str, start: datetime, event_id: str | None = None) -> ListingEvent:
+    """A game as OddsPortal lists it, with an id of its own."""
+    event_id = event_id or f"{home[:3]}{away[:3]}{start:%d%H%M}"
+    return ListingEvent(event_id, 1, home, away, start, f"https://www.oddsportal.com/x/#{event_id}")
+
+
+def bet365_prices(*prices: float) -> list[BookmakerPrices]:
+    return [BookmakerPrices("bet365", prices, None, None)]
+
+
+async def store_oddsportal(
+    sport: SportKey,
+    *markets: tuple[ListingEvent, Market, list[BookmakerPrices]],
+    fetched_at: datetime | None = None,
+) -> ListingWrites:
+    """Store each market as the OddsPortal collector does, with every game of ``markets`` listed."""
+    [spec] = [spec for spec in LEAGUE_SPECS if spec.sport_key == sport]
+    total = ListingWrites()
+    for event, market, prices in markets:
+        writes = await store_odds(
+            spec, event, market, prices, [m[0] for m in markets], fetched_at or datetime.now(UTC)
+        )
+        total.events_created += writes.events_created
+        total.events_matched += writes.events_matched
+        total.snapshots_stored += writes.snapshots_stored
+        total.dropped.update(writes.dropped)
+        total.errors.extend(writes.errors)
+    return total

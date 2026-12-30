@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from odds_core.job_specs import JOB_SPECS
 from odds_lambda.scheduling.jobs import (
+    RETIRED_JOBS,
     JobContext,
     expected_compound_job_names,
     get_bootstrap_function,
@@ -41,26 +42,6 @@ class TestResolveJobName:
         base, sport = resolve_job_name("fetch-scores-epl")
         assert base == "fetch-scores"
         assert sport == "soccer_epl"
-
-    def test_compound_name_fetch_oddsportal(self) -> None:
-        base, sport = resolve_job_name("fetch-oddsportal-epl")
-        assert base == "fetch-oddsportal"
-        assert sport == "soccer_epl"
-
-    def test_compound_name_fetch_oddsportal_results(self) -> None:
-        base, sport = resolve_job_name("fetch-oddsportal-results-epl")
-        assert base == "fetch-oddsportal-results"
-        assert sport == "soccer_epl"
-
-    def test_compound_name_mlb(self) -> None:
-        base, sport = resolve_job_name("fetch-oddsportal-mlb")
-        assert base == "fetch-oddsportal"
-        assert sport == "baseball_mlb"
-
-    def test_compound_name_mlb_results(self) -> None:
-        base, sport = resolve_job_name("fetch-oddsportal-results-mlb")
-        assert base == "fetch-oddsportal-results"
-        assert sport == "baseball_mlb"
 
     def test_compound_name_agent_run_epl(self) -> None:
         base, sport = resolve_job_name("agent-run-epl")
@@ -109,10 +90,10 @@ class TestMakeCompoundJobName:
         assert make_compound_job_name("fetch-odds", "soccer_epl") == "fetch-odds-epl"
 
     def test_with_sport_mlb(self) -> None:
-        assert make_compound_job_name("fetch-oddsportal", "baseball_mlb") == "fetch-oddsportal-mlb"
+        assert make_compound_job_name("run-candidates", "baseball_mlb") == "run-candidates-mlb"
 
     @pytest.mark.parametrize(
-        "job", sorted(name for name, spec in JOB_SPECS.items() if spec.per_sport)
+        "job", sorted(name for name in JOB_SPECS.keys() - RETIRED_JOBS if JOB_SPECS[name].per_sport)
     )
     def test_per_sport_job_without_sport_raises(self, job: str) -> None:
         with pytest.raises(ValueError, match="requires a sport"):
@@ -129,22 +110,10 @@ class TestMakeCompoundJobName:
 
     def test_roundtrip_resolve_then_make(self) -> None:
         """make_compound_job_name should produce names that resolve_job_name can parse back."""
-        compound = make_compound_job_name("fetch-oddsportal-results", "soccer_epl")
+        compound = make_compound_job_name("fetch-odds", "soccer_epl")
         base, sport = resolve_job_name(compound)
-        assert base == "fetch-oddsportal-results"
+        assert base == "fetch-odds"
         assert sport == "soccer_epl"
-
-    def test_roundtrip_mlb(self) -> None:
-        compound = make_compound_job_name("fetch-oddsportal", "baseball_mlb")
-        base, sport = resolve_job_name(compound)
-        assert base == "fetch-oddsportal"
-        assert sport == "baseball_mlb"
-
-    def test_roundtrip_mlb_results(self) -> None:
-        compound = make_compound_job_name("fetch-oddsportal-results", "baseball_mlb")
-        base, sport = resolve_job_name(compound)
-        assert base == "fetch-oddsportal-results"
-        assert sport == "baseball_mlb"
 
     def test_roundtrip_agent_run_epl(self) -> None:
         compound = make_compound_job_name("agent-run", "soccer_epl")
@@ -240,7 +209,7 @@ class TestJobCronRegistry:
         assert get_job_sports(job) == sports
 
     def test_get_job_sports_returns_none_for_unrestricted_job(self) -> None:
-        assert get_job_sports("fetch-oddsportal") is None
+        assert get_job_sports("run-candidates") is None
 
     def test_get_job_sports_returns_none_for_unknown_job(self) -> None:
         assert get_job_sports("totally-made-up") is None
@@ -250,7 +219,7 @@ class TestResolveTargetSports:
     """Tests for resolve_target_sports()."""
 
     def test_unrestricted_job_targets_all_configured_sports(self) -> None:
-        assert resolve_target_sports("fetch-oddsportal", ["soccer_epl", "baseball_mlb"]) == [
+        assert resolve_target_sports("run-candidates", ["soccer_epl", "baseball_mlb"]) == [
             "soccer_epl",
             "baseball_mlb",
         ]
@@ -269,7 +238,7 @@ class TestResolveTargetSports:
         assert resolve_target_sports("fetch-odds", ["baseball_mlb"]) == []
 
     def test_empty_configured_sports_yields_empty(self) -> None:
-        assert resolve_target_sports("fetch-oddsportal", []) == []
+        assert resolve_target_sports("run-candidates", []) == []
 
 
 class TestExpectedCompoundJobNames:
@@ -277,23 +246,29 @@ class TestExpectedCompoundJobNames:
 
     def test_expands_per_sport_and_keeps_global_jobs(self) -> None:
         expected = expected_compound_job_names(
-            ["fetch-oddsportal", "fetch-espn-games", "check-health"],
+            ["run-candidates", "fetch-espn-games", "check-health"],
             ["soccer_epl", "baseball_mlb"],
         )
         assert expected == {
-            "fetch-oddsportal-epl",
-            "fetch-oddsportal-mlb",
+            "run-candidates-epl",
+            "run-candidates-mlb",
             "fetch-espn-games-epl",  # sport allowlist drops MLB
             "check-health",  # global job kept as-is
         }
 
+    def test_a_retired_job_a_host_still_lists_is_not_expected(self) -> None:
+        expected = expected_compound_job_names(
+            ["fetch-oddsportal", "fetch-oddsportal-results", "check-health"], ["soccer_epl"]
+        )
+        assert expected == {"check-health"}
+
     def test_prune_drops_compound_for_unconfigured_sport(self) -> None:
         # When MLB is removed from config, its compound becomes stale while
         # the configured EPL schedule is preserved.
-        expected = expected_compound_job_names(["fetch-oddsportal"], ["soccer_epl"])
-        existing = ["fetch-oddsportal-epl", "fetch-oddsportal-mlb"]
+        expected = expected_compound_job_names(["run-candidates"], ["soccer_epl"])
+        existing = ["run-candidates-epl", "run-candidates-mlb"]
         stale = [name for name in existing if name not in expected]
-        assert stale == ["fetch-oddsportal-mlb"]
+        assert stale == ["run-candidates-mlb"]
 
     def test_allowlisted_event_driven_job_drops_unlisted_sport(self) -> None:
         expected = expected_compound_job_names(["fetch-odds"], ["soccer_epl", "baseball_mlb"])
@@ -334,7 +309,7 @@ class TestRequireSport:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "job", sorted(name for name, spec in JOB_SPECS.items() if spec.per_sport)
+        "job", sorted(name for name in JOB_SPECS.keys() - RETIRED_JOBS if JOB_SPECS[name].per_sport)
     )
     async def test_every_per_sport_job_rejects_missing_sport(self, job: str) -> None:
         spec = JOB_SPECS[job]

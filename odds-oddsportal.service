@@ -1,0 +1,15 @@
+[Unit]
+Description=OddsPortal collector (every request this host sends to OddsPortal)
+After=network-online.target docker.service
+# Stops and restarts with the scheduler, so a deploy and a migration handle both. A crash of the
+# scheduler restarts this too; a crash of this leaves the scheduler running.
+PartOf=odds-scheduler.service
+
+[Service]
+Type=simple
+# Replace with the deploying user and the absolute repo path on the host.
+User=andrew
+WorkingDirectory=/home/andrew/odds
+ExecStart=/home/andrew/.local/bin/uv run odds scrape collect
+Restart=always
+RestartSec=5

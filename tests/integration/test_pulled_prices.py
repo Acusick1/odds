@@ -44,7 +44,7 @@ def _recorded_books() -> list[BookmakerPrices]:
     """The recorded EPL 1x2 feed, in which 10bet's row is struck through (``act`` false)."""
     names = decrypt_payload((FIXTURES / "providers.enc").read_text())["d"]["providersNames"]
     feed = decrypt_payload((FIXTURES / "feed_epl_1x2.enc").read_text())
-    return extract_market(feed, FEED_MARKETS["1x2"], names)
+    return extract_market(feed, FEED_MARKETS[Market.ONE_X_TWO], names)
 
 
 def _envelope(event: Event, books: list[BookmakerPrices]) -> dict[str, Any]:
@@ -56,9 +56,7 @@ def _envelope(event: Event, books: list[BookmakerPrices]) -> dict[str, Any]:
         start_time=KICKOFF,
         url="https://www.oddsportal.com/football/h2h/x/y/#2wo3m634",
     )
-    match = convert_market(listing, "1x2", books, SNAPSHOT_TIME)
-    assert match is not None
-    return match.envelope
+    return convert_market(listing, Market.ONE_X_TWO, books, SNAPSHOT_TIME)
 
 
 async def _store(session: AsyncSession, event: Event, books: list[BookmakerPrices]) -> Any:

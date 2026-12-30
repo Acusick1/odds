@@ -14,6 +14,7 @@ from odds_lambda.health_monitor import (
     QuotaReading,
     StaleSource,
 )
+from odds_lambda.health_readers import heartbeat_expectations
 from odds_lambda.scheduling.backends.base import JobStatus, ScheduledJob
 from odds_lambda.storage.readers import KeyQuota
 
@@ -253,7 +254,7 @@ class TestHealthMonitor:
         """Should return empty list when all heartbeats are recent."""
         monitor = HealthMonitor(mock_session, mock_settings)
         recent = datetime.now(UTC) - timedelta(minutes=30)
-        beats = dict.fromkeys(mock_settings.alerts.heartbeat_expectations, recent)
+        beats = dict.fromkeys(heartbeat_expectations(mock_settings), recent)
 
         with (
             patch("odds_lambda.health_monitor.last_heartbeats", AsyncMock(return_value=beats)),
@@ -283,7 +284,8 @@ class TestHealthMonitor:
         monitor = HealthMonitor(mock_session, mock_settings)
         # 60 hours ago exceeds every expectation.
         old = datetime.now(UTC) - timedelta(hours=60)
-        beats = dict.fromkeys(mock_settings.alerts.heartbeat_expectations, old)
+        expected = heartbeat_expectations(mock_settings)
+        beats = dict.fromkeys(expected, old)
 
         with (
             patch("odds_lambda.health_monitor.last_heartbeats", AsyncMock(return_value=beats)),
@@ -291,7 +293,31 @@ class TestHealthMonitor:
         ):
             issues = await monitor.check_job_heartbeats()
 
-        assert len(issues) == len(mock_settings.alerts.heartbeat_expectations)
+        assert len(issues) == len(expected)
+
+    async def test_a_silent_collector_alerts_after_an_hour_and_a_retired_job_never(
+        self, mock_session: AsyncMock, mock_settings: MagicMock
+    ) -> None:
+        monitor = HealthMonitor(mock_session, mock_settings)
+        now = datetime.now(UTC)
+        beats = {
+            "oddsportal-collector": now - timedelta(minutes=61),
+            "fetch-oddsportal-epl": now - timedelta(days=5),
+            "fetch-oddsportal-results-epl": now - timedelta(days=5),
+        }
+
+        async def last_heartbeats(_session: object, names: list[str]) -> dict[str, datetime]:
+            return {name: beat for name, beat in beats.items() if name in names}
+
+        with (
+            patch("odds_lambda.health_monitor.last_heartbeats", last_heartbeats),
+            patch.object(monitor, "_send_alert", return_value=True) as alert,
+        ):
+            await monitor.check_job_heartbeats()
+
+        assert [c.kwargs["alert_type"] for c in alert.await_args_list] == [
+            "missing_heartbeat:oddsportal-collector"
+        ]
 
 
 class FakeSchedules:
@@ -315,7 +341,7 @@ class TestCheckScheduleChains:
     @pytest.fixture
     def chain_settings(self, mock_settings):
         mock_settings.scheduler = SchedulerConfig(
-            bootstrap_jobs=["fetch-betfair-exchange", "fetch-oddsportal", "fetch-espn-games"]
+            bootstrap_jobs=["fetch-betfair-exchange", "run-candidates", "fetch-espn-games"]
         )
         mock_settings.data_collection = SimpleNamespace(sports=["soccer_epl"])
         mock_settings.betfair = SimpleNamespace(enabled=True)
@@ -338,7 +364,7 @@ class TestCheckScheduleChains:
         dead = await self._dead(
             mock_session,
             chain_settings,
-            {"fetch-betfair-exchange-epl": soon, "fetch-oddsportal-epl": soon},
+            {"fetch-betfair-exchange-epl": soon, "run-candidates-epl": soon},
         )
         assert dead == []
 
@@ -347,7 +373,7 @@ class TestCheckScheduleChains:
         dead = await self._dead(
             mock_session,
             chain_settings,
-            {"fetch-oddsportal-epl": self.NOW + timedelta(minutes=10)},
+            {"run-candidates-epl": self.NOW + timedelta(minutes=10)},
         )
         assert dead == ["fetch-betfair-exchange-epl"]
 
@@ -359,7 +385,7 @@ class TestCheckScheduleChains:
             chain_settings,
             {
                 "fetch-betfair-exchange-epl": self.NOW - timedelta(minutes=16),
-                "fetch-oddsportal-epl": soon,
+                "run-candidates-epl": soon,
             },
         )
         assert dead == ["fetch-betfair-exchange-epl"]
@@ -369,7 +395,7 @@ class TestCheckScheduleChains:
         dead = await self._dead(
             mock_session,
             chain_settings,
-            {"fetch-oddsportal-epl": self.NOW + timedelta(minutes=10)},
+            {"run-candidates-epl": self.NOW + timedelta(minutes=10)},
             outstanding={"fetch-betfair-exchange-epl"},
         )
         assert dead == []
@@ -380,7 +406,7 @@ class TestCheckScheduleChains:
         dead = await self._dead(
             mock_session,
             chain_settings,
-            {"fetch-oddsportal-epl": self.NOW + timedelta(minutes=10)},
+            {"run-candidates-epl": self.NOW + timedelta(minutes=10)},
         )
         assert dead == []
 
@@ -394,7 +420,7 @@ class TestCheckScheduleChains:
         monitor = HealthMonitor(
             mock_session,
             chain_settings,
-            FakeSchedules({"fetch-oddsportal-epl": datetime.now(UTC) + timedelta(hours=1)}, set()),
+            FakeSchedules({"run-candidates-epl": datetime.now(UTC) + timedelta(hours=1)}, set()),
         )
         healthy = [
             patch.object(monitor, name, return_value=value)

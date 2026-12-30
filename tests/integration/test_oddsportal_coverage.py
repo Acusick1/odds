@@ -1,4 +1,4 @@
-"""The daily report of candidates' inputs served and OddsPortal's feed responses."""
+"""The daily report of candidates' inputs served and OddsPortal's responses."""
 
 from __future__ import annotations
 
@@ -75,14 +75,14 @@ class TestDailyCoverage:
                 _snapshot(2, 35, source=Source.BETFAIR),
                 _snapshot(2, 32, market=Market.TOTALS),
                 AlertHistory(
-                    alert_type="oddsportal_feeds:soccer_epl",
+                    alert_type="heartbeat:oddsportal-collector",
                     severity="info",
                     message="m",
                     context={"served": 3, "notFound": 1},
                     sent_at=KICKOFF,
                 ),
                 AlertHistory(
-                    alert_type="oddsportal_feeds:basketball_nba",
+                    alert_type="heartbeat:oddsportal-collector",
                     severity="info",
                     message="m",
                     context={"served": 2},

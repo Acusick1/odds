@@ -14,8 +14,8 @@ from zoneinfo import ZoneInfo
 import pytest
 from odds_core.models import Event, OddsSnapshot
 from odds_core.vocabulary import Market, Source, TimeBasis
-from odds_lambda import collection_calendar
-from odds_lambda.jobs import fetch_betfair_exchange, fetch_oddsportal
+from odds_lambda import collection_calendar, oddsportal_collector
+from odds_lambda.jobs import fetch_betfair_exchange
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -38,7 +38,7 @@ from tests.test_helpers import (
 def job_session(
     pglite_async_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncSession:
-    """The test session, handed to the OddsPortal and Betfair jobs as their session."""
+    """The test session, handed to the OddsPortal collector and the Betfair job as their session."""
 
     class _Maker:
         def __call__(self) -> _Maker:
@@ -50,7 +50,7 @@ def job_session(
         async def __aexit__(self, *args: object) -> bool:
             return False
 
-    for module in (fetch_oddsportal, fetch_betfair_exchange, collection_calendar):
+    for module in (oddsportal_collector, fetch_betfair_exchange, collection_calendar):
         monkeypatch.setattr(module, "async_session_maker", _Maker())
     return pglite_async_session
 

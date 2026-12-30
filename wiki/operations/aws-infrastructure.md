@@ -20,7 +20,7 @@ This page describes the Lambda stack; the VM that collects when production is un
 
 ## Function
 
-The scheduler function is named `var.project_name` (prod `odds-scheduler`, default `odds-scheduler-dev`). Its image is `Dockerfile.lambda`: `odds-core`, `odds-lambda`, `odds-analytics`, `odds-cli` wheels and their declared dependencies, XGBoost included. Memory is `lambda_memory_size` (512 MB) and timeout `lambda_timeout` (300 s) (`deployment/aws/terraform/variables.tf`). No Lambda runs `fetch-oddsportal` or `fetch-oddsportal-results`; they run on the local scheduler.
+The scheduler function is named `var.project_name` (prod `odds-scheduler`, default `odds-scheduler-dev`). Its image is `Dockerfile.lambda`: `odds-core`, `odds-lambda`, `odds-analytics`, `odds-cli` wheels and their declared dependencies, XGBoost included. Memory is `lambda_memory_size` (512 MB) and timeout `lambda_timeout` (300 s) (`deployment/aws/terraform/variables.tf`). No Lambda collects OddsPortal; the [OddsPortal collector](../collection/oddsportal-collector.md) service does, beside the local scheduler.
 
 The handler and registry are described on [scheduler-backends](../scheduling/scheduler-backends.md#lambda-handler). The log group `/aws/lambda/<function>` keeps 14 days. The IAM role grants: EventBridge rule writes (restricted to `{rule_prefix}-*`; it lacks `events:ListRules`, so listing and health checks work only from a shell with broader credentials; #443), and, if `betfair_enabled`, SSM read of the Betfair cert/key parameters ([Betfair client](../collection/betfair-exchange.md)).
 

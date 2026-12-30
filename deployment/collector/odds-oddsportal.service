@@ -1,0 +1,17 @@
+[Unit]
+Description=OddsPortal collector
+After=network-online.target docker.service
+Requires=docker.service
+# odds-collector starts it, and stopping that one stops it too.
+PartOf=odds-collector.service
+
+[Service]
+Type=simple
+User=odds
+WorkingDirectory=/opt/odds
+Environment=HOME=/home/odds
+Environment="UV_ENV_FILE=schedules/production.env schedules/aws.env"
+Environment=UV_NO_SYNC=1
+ExecStart=/usr/local/bin/uv run odds scrape collect
+Restart=always
+RestartSec=5

@@ -76,7 +76,8 @@ class CollectionSource:
     ``cadence`` is the job's own polling cadence, so the expected gap between
     rows follows the tier of the next game. ``sports`` holds what the source
     collects for each sport it covers. ``source`` is the ``source`` of the
-    snapshots its job writes, all of them ``observed``.
+    snapshots its job writes, all of them ``observed``. A source collected by a service of its own
+    (``is_service``) has no scheduled job; ``job_name`` is then the service's.
     """
 
     key: str
@@ -85,6 +86,7 @@ class CollectionSource:
     cadence: CadenceConfig
     sports: Mapping[str, SportCollection]
     skips_overnight: bool
+    is_service: bool = False
 
     def overnight_window(self, sport_key: str) -> OvernightWindow | None:
         return OVERNIGHT_WINDOWS.get(sport_key) if self.skips_overnight else None

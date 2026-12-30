@@ -119,7 +119,7 @@ class TestSourceFreshness:
             == ("oddsportal", "soccer_epl", Market.ONE_X_TWO)
         ]
         assert (entry.status, entry.last_snapshot) == (Freshness.IDLE, last)
-        assert entry.job_name == "fetch-oddsportal-epl"
+        assert entry.job_name == "oddsportal-collector"
 
 
 class TestHeartbeats:
@@ -149,7 +149,6 @@ class TestHeartbeats:
     @pytest.mark.parametrize(
         ("job_name", "heartbeat"),
         [
-            ("fetch-oddsportal-epl", "fetch-oddsportal-epl"),
             ("fetch-espn-games-epl", "fetch-espn-games"),
             ("fetch-mlb-probables-mlb", "fetch-mlb-probables"),
             ("check-health", "check-health"),

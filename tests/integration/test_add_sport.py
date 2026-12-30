@@ -16,13 +16,15 @@ from odds_core.close import close_spec
 from odds_core.config import SchedulerConfig, Settings, get_settings
 from odds_core.models import Event, EventStatus
 from odds_core.vocabulary import Market
+from odds_lambda import oddsportal_leagues
 from odds_lambda.betfair import constants as betfair_constants
 from odds_lambda.betfair.constants import EVENT_TYPE_SOCCER, BetfairMarketSpec, SportBetfairConfig
 from odds_lambda.candidate_rules.pinning import rule_sha256
 from odds_lambda.candidate_rules.registry import resolve_rule
-from odds_lambda.jobs import fetch_betfair_exchange, fetch_oddsportal
+from odds_lambda.collection_calendar import SportCollection
+from odds_lambda.jobs import fetch_betfair_exchange
 from odds_lambda.jobs.fetch_betfair_exchange import betfair_collection
-from odds_lambda.jobs.fetch_oddsportal import LeagueSpec, league_collection
+from odds_lambda.oddsportal_leagues import GAME_HORIZON, LeagueSpec
 from odds_lambda.scheduling import decision, jobs
 from odds_web.status import ChipState, load_status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,14 +34,7 @@ from tests.test_helpers import create_scheduler_tables
 SPORT = "soccer_spain_la_liga"
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 
-LEAGUE = LeagueSpec(
-    league="laliga",
-    listing_path="/football/spain/laliga/",
-    sport_key=SPORT,
-    sport_title="La Liga",
-    game_horizon=timedelta(hours=48),
-    markets=["1x2", "over_under_2_5"],
-)
+LEAGUE = LeagueSpec("/football/spain/laliga/", SPORT, "La Liga")
 BETFAIR = SportBetfairConfig(
     sport_key=SPORT,
     sport_title="La Liga",
@@ -59,8 +54,9 @@ def la_liga(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(jobs._SPORT_SUFFIX_MAP, "laliga", SPORT)
     monkeypatch.setitem(decision.OVERNIGHT_WINDOWS, SPORT, (22, 6))
     monkeypatch.setitem(betfair_constants.SPORT_CONFIG, SPORT, BETFAIR)
-    monkeypatch.setattr(fetch_oddsportal, "LEAGUE_SPECS", [*fetch_oddsportal.LEAGUE_SPECS, LEAGUE])
-    for module in (fetch_oddsportal, fetch_betfair_exchange):
+    others = [spec for spec in oddsportal_leagues.LEAGUE_SPECS if spec.sport_key != SPORT]
+    monkeypatch.setattr(oddsportal_leagues, "LEAGUE_SPECS", (*others, LEAGUE))
+    for module in (oddsportal_leagues, fetch_betfair_exchange):
         monkeypatch.setattr(module, "SOURCE", module.collection_source())
 
 
@@ -76,8 +72,9 @@ def collecting(*jobs: str) -> Settings:
 
 class TestSourcesFollowTheirConfig:
     def test_oddsportal_collects_each_league_spec(self) -> None:
-        assert fetch_oddsportal.SOURCE.sports == {
-            spec.sport_key: league_collection(spec) for spec in fetch_oddsportal.LEAGUE_SPECS
+        assert oddsportal_leagues.SOURCE.sports == {
+            spec.sport_key: SportCollection(GAME_HORIZON, (spec.market,))
+            for spec in oddsportal_leagues.LEAGUE_SPECS
         }
 
     def test_betfair_collects_each_sport_config(self) -> None:
@@ -90,7 +87,7 @@ class TestSourcesFollowTheirConfig:
 @pytest.mark.usefixtures("la_liga")
 class TestAddedSport:
     def test_each_source_collects_the_registered_sport(self) -> None:
-        assert fetch_oddsportal.SOURCE.sports[SPORT] == league_collection(LEAGUE)
+        assert oddsportal_leagues.SOURCE.sports[SPORT].markets == (Market.ONE_X_TWO,)
         assert fetch_betfair_exchange.SOURCE.sports[SPORT] == betfair_collection(BETFAIR)
 
     async def test_the_status_strip_shows_each_collected_market(
@@ -112,13 +109,12 @@ class TestAddedSport:
 
         strip = await load_status(
             pglite_async_session,
-            collecting("fetch-oddsportal", "fetch-betfair-exchange"),
+            collecting("fetch-betfair-exchange"),
             NOW,
         )
 
         assert {(s.label, s.state) for s in strip.sources} == {
             ("oddsportal laliga 1x2", ChipState.UNKNOWN),
-            ("oddsportal laliga totals", ChipState.UNKNOWN),
             ("betfair_exchange laliga 1x2", ChipState.UNKNOWN),
         }
 

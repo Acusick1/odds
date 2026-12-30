@@ -32,7 +32,6 @@ STALE_FRACTION = 0.8
 SPARK_WIDTH = 160
 SPARK_HEIGHT = 24
 FAMILY_LABELS: dict[JobFamily, str] = {
-    JobFamily.ODDSPORTAL: "OddsPortal",
     JobFamily.BETFAIR: "Betfair",
     JobFamily.POLYMARKET: "Polymarket",
     JobFamily.OTHER: "Other",
@@ -229,13 +228,13 @@ class HourlyLoad:
         return [(m, self.y_of(m)) for m in range(0, self.scale_minutes + 1, LOAD_TICK_MINUTES)]
 
     def bars(self) -> list[LoadBar]:
-        """Each hour's x and its families' stacked segments, in ``JobFamily`` order from the
+        """Each hour's x and its families' stacked segments, in ``FAMILY_LABELS`` order from the
         bottom, leaving out families with no busy time."""
         bars = []
         for hour in self.hours:
             segments: list[LoadSegment] = []
             stacked = 0.0
-            for family in JobFamily:
+            for family in FAMILY_LABELS:
                 minutes = hour.busy_minutes[family]
                 if minutes <= 0:
                     continue
@@ -265,13 +264,15 @@ def hourly_load(
     and ``OTHER`` jobs share none, so each of their runs counts."""
     end = end.astimezone(UTC)
     start = end - timedelta(days=days)
-    by_family: dict[JobFamily, list[tuple[datetime, datetime]]] = {f: [] for f in JobFamily}
+    by_family: dict[JobFamily, list[tuple[datetime, datetime]]] = {f: [] for f in FAMILY_LABELS}
     for job_name, started_at, finished_at in runs:
         clipped = (max(started_at.astimezone(UTC), start), min(finished_at.astimezone(UTC), end))
-        if clipped[0] < clipped[1]:
-            by_family[job_family(job_name)].append(clipped)
+        family = job_family(job_name)
+        # A retired job's family has no label.
+        if family in by_family and clipped[0] < clipped[1]:
+            by_family[family].append(clipped)
 
-    seconds = {f: [0.0] * 24 for f in JobFamily}
+    seconds = {f: [0.0] * 24 for f in FAMILY_LABELS}
     for family, intervals in by_family.items():
         for busy_from, busy_to in intervals if family is JobFamily.OTHER else _merged(intervals):
             cursor = busy_from
@@ -281,7 +282,8 @@ def hourly_load(
                 seconds[family][cursor.hour] += (piece_end - cursor).total_seconds()
                 cursor = piece_end
     return [
-        HourLoad(hour, {f: seconds[f][hour] / 60 / days for f in JobFamily}) for hour in range(24)
+        HourLoad(hour, {f: seconds[f][hour] / 60 / days for f in FAMILY_LABELS})
+        for hour in range(24)
     ]
 
 

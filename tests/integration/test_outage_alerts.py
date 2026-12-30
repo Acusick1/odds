@@ -11,7 +11,7 @@ from odds_core.alerts import send_outage_warning, send_recorded_alert
 from odds_core.models import AlertHistory
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=UTC)
-JOB = "fetch-oddsportal-results-epl"
+JOB = "fetch-odds-epl"
 FAILURE = f"job_failure:{JOB}"
 REBOOKED = f"job_chain_rebooked:{JOB}"
 

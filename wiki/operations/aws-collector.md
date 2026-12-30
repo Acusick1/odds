@@ -12,6 +12,7 @@ sources:
   - deployment/collector/status.sh
   - deployment/collector/cron_jobs.py
   - deployment/collector/odds-collector.service
+  - deployment/collector/odds-oddsportal.service
   - deployment/collector/odds-collector-dump.service
   - deployment/collector/odds-collector-dump.timer
   - deployment/collector/odds-collector-dump-alert.service
@@ -22,7 +23,7 @@ status: stable
 
 # AWS collector
 
-The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-scheduler.md) and the Compose Postgres while the production host is unreachable. The steps are in [Collect on AWS](howto-collect-on-aws.md), and the decision is [ADR-0030](../../docs/adr/0030-collect-on-aws-while-production-is-unreachable.md). It shares nothing with the dormant [Lambda stack](aws-infrastructure.md) but the bucket that holds Terraform state.
+The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-scheduler.md), the [OddsPortal collector](../collection/oddsportal-collector.md) and the Compose Postgres while the production host is unreachable. The steps are in [Collect on AWS](howto-collect-on-aws.md), and the decision is [ADR-0030](../../docs/adr/0030-collect-on-aws-while-production-is-unreachable.md). It shares nothing with the dormant [Lambda stack](aws-infrastructure.md) but the bucket that holds Terraform state.
 
 ## Terraform
 
@@ -45,11 +46,11 @@ CI checks the formatting and validity of both directories ([CI/CD workflows](ci-
 2. Stops the scheduler, and dumps the database if it already has a schema.
 3. Checks out the commit, installs its dependencies and migrates the database.
 4. Runs each fixed-cron job once, with retries (`deployment/collector/cron_jobs.py`). ESPN's schedules create most leagues' [events](../foundations/glossary.md#event), and without events the collectors lie [dormant](../scheduling/decision-engine.md#dormancy). A job that keeps failing is named in a warning. The runs already booked are cleared when an earlier setup lacked events or a secret has changed, so every job runs at once.
-5. Starts `odds-collector.service` through `deployment/collector/start.sh`, which fails if it does not stay up, then the timer of the hourly dump.
+5. Starts `odds-collector.service`, and with it `odds-oddsportal.service`, through `deployment/collector/start.sh`, which fails if either does not stay up, then the timer of the hourly dump.
 
 The VM records the commit it was last set up at in full, and drops the record before a migration. A failure before the migration goes back to that commit and starts it. Without a record, `start.sh` refuses and a reboot starts nothing, so a failure during or after the migration leaves the scheduler stopped, and `up` says so. A lock on the VM lets one setup or dump run at a time. A setup waits 2 minutes for it, a final dump 10 and an hourly dump 15, before failing. The detail is in `/var/log/odds-collector-setup.log` there.
 
-The service loads both [schedule profiles](../foundations/configuration.md#schedule-profiles), so the profile alone decides what runs: every collection job, and no candidates. It restarts after a crash or a reboot.
+The service loads both [schedule profiles](../foundations/configuration.md#schedule-profiles), so the profile alone decides what runs, and it restarts after a crash or a reboot. `odds-oddsportal.service`, installed by `deployment/collector/setup.sh`, is wanted by and part of `odds-collector.service`, so it starts, stops and restarts with it; it collects the leagues the profile lists.
 
 ## Dumps
 
@@ -65,7 +66,7 @@ The dumps are full copies and none is deleted, because after the VM is lost the 
 `scripts.collector.down` follows this order:
 
 1. Shows the destroy plan and asks for confirmation.
-2. Stops the scheduler and takes the final dump.
+2. Stops the scheduler, which stops the OddsPortal collector with it, and takes the final dump.
 3. Checks from the operator's side that the dump is in the bucket and not empty.
 4. Destroys the VM directory's resources, then deletes the parameters.
 

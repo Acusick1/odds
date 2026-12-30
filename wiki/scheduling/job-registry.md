@@ -13,6 +13,8 @@ sources:
   - odds_lambda.scheduling.jobs.JobContext
   - odds_lambda.scheduling.jobs.get_job_function
   - odds_lambda.scheduling.jobs.get_bootstrap_function
+  - odds_lambda.scheduling.jobs.RETIRED_JOBS
+  - odds_lambda.scheduling.jobs.list_available_jobs
   - odds_lambda.scheduling.jobs.make_compound_job_name
   - odds_lambda.scheduling.jobs.resolve_job_name
   - odds_lambda.jobs.update_status
@@ -21,7 +23,7 @@ status: stable
 
 # Job registry
 
-`odds_core.job_specs.JOB_SPECS` contains immutable `odds_core.job_specs.JobSpec` records. Each record owns the entry point, league routing (`fetch-espn-games` lists seven leagues; `fetch-oddsportal-results` lists the six football leagues, and `fetch-oddsportal` and `fetch-betfair-exchange` carry a heartbeat for each league they collect), bootstrap default and override, smoke side effects, the setting that switches it off, the shared source its runs queue on, forward cadence, static cron, heartbeat identifiers and any run timeout longer than the default. Core stores module names without importing runtime code; `odds_lambda.scheduling.jobs` resolves names and imports entry points lazily. [Where each job runs](job-deployment-matrix.md#where-each-job-runs) covers deployment.
+`odds_core.job_specs.JOB_SPECS` contains immutable `odds_core.job_specs.JobSpec` records. Each record owns the entry point, league routing (`fetch-espn-games` lists seven leagues; `fetch-betfair-exchange` carries a heartbeat for each league it collects), bootstrap default and override, smoke side effects, the setting that switches it off, the shared source its runs queue on, forward cadence, static cron, heartbeat identifiers and any run timeout longer than the default. Core stores module names without importing runtime code; `odds_lambda.scheduling.jobs` resolves names and imports entry points lazily. [Where each job runs](job-deployment-matrix.md#where-each-job-runs) covers deployment.
 
 ## Registry
 
@@ -30,11 +32,12 @@ status: stable
 - `bootstrap` controls membership in `odds_core.job_specs.default_bootstrap_jobs`. `odds_core.config.SchedulerConfig.bootstrap_jobs` remains the operator override, including an explicitly empty list.
 - `agent_bets`, `candidate_bets` and `paid_api` drive the separate smoke opt-ins `--include-agent`, `--include-candidates` and `--include-paid-api` ([CLI](local-scheduler.md#cli)).
 - `enabled` optionally names the setting that switches the job off, as a predicate on the `odds_core.config.Settings` object; unset, the job is always enabled. `fetch-betfair-exchange` reads `odds_core.config.BetfairConfig.enabled` and `fetch-polymarket-odds` reads `odds_core.config.PolymarketConfig.enabled`. `odds_lambda.scheduling.jobs.is_job_enabled` evaluates it for a base or compound name: each gated job's `main` returns before booking a run when it is false, and the [schedule chain check](../operations/health-monitor.md#schedule-chain-check) skips the job then, so the two read one definition.
-- `family` names the shared source a job's runs queue on, an `odds_core.job_specs.JobFamily`: `fetch-oddsportal` and `fetch-oddsportal-results` share OddsPortal's per-process request pacer, `fetch-betfair-exchange` is Betfair and `fetch-polymarket-odds` is Polymarket; every other job is `other`, the default. `odds_lambda.scheduling.jobs.job_family` reads it for a base or compound name, and gives `other` for a name not in the registry. The [hourly job load](../operations/odds-web.md#performance-page) on `/perf` merges the overlapping runs of OddsPortal, Betfair and Polymarket, and counts each `other` run.
+- `family` names the shared source a job's runs queue on, an `odds_core.job_specs.JobFamily`: `fetch-betfair-exchange` is Betfair and `fetch-polymarket-odds` is Polymarket; every other job is `other`, the default, and the retired OddsPortal records keep `oddsportal`. `odds_lambda.scheduling.jobs.job_family` reads it for a base or compound name, and gives `other` for a name not in the registry. The [hourly job load](../operations/odds-web.md#performance-page) on `/perf` merges the overlapping runs of Betfair and Polymarket, and counts each `other` run.
 - `cron` gives the fixed local schedule. A self-scheduling job leaves it unset; bootstrap otherwise replaces its pending run with that cron.
 - `per_sport` controls compound naming. `sports` optionally restricts configured leagues through an explicit tuple or a lazy `odds_core.job_specs.SportMap` reference to the adapter's authoritative map; `odds_lambda.scheduling.jobs.resolve_target_sports` intersects the allowlist with the operator's configured leagues. An unrestricted job runs for every configured league.
 - `cadence` holds the default forward polling intervals in hours, one per `odds_core.job_specs.Cadence` field (`closing`, `pregame`, `day_before`, `early`, `opening` and `no_game`); `sport_cadences` supplies league overrides. `odds_core.job_specs.job_cadence` selects them without runtime imports. Runtime `odds_lambda.scheduling.decision.CadenceConfig` adds `odds_lambda.scheduling.decision.CadenceConfig.interval_for`, the lookup from an `odds_lambda.fetch_tier.FetchTier`, to the core value record.
 - `heartbeats` carries exact persisted identifiers, allowed hours and leagues. `odds_core.job_specs.default_heartbeat_expectations` supplies defaults to `odds_core.config.AlertConfig.heartbeat_expectations`; that setting remains an independent operator override.
+- `odds_lambda.scheduling.jobs.RETIRED_JOBS` names `fetch-oddsportal` and `fetch-oddsportal-results`, which the [OddsPortal collector](../collection/oddsportal-collector.md) replaced. Their records stay in `odds_core.job_specs.JOB_SPECS` because editing it changes the hash of every registered candidate rule. `odds_lambda.scheduling.jobs.resolve_target_sports` gives them no league, and `odds_lambda.scheduling.jobs.get_job_function` and `odds_lambda.scheduling.jobs.list_available_jobs` leave them out, so a host whose `bootstrap_jobs` still lists them schedules nothing for them.
 
 ## Compound job names
 

@@ -1,6 +1,6 @@
 """Crowded kick-offs whose decisions the Odds API's free tier serves instead of OddsPortal (#736).
 
-OddsPortal serves about one match feed every 100 s, too few for every decision of a cluster of
+OddsPortal serves about one request every 100 s, too few for every decision of a cluster of
 games kicking off together. The fixture list alone picks which games move: never prices, and
 never how OddsPortal is doing.
 """
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -19,13 +19,14 @@ from odds_core.api_models import ApiEvent
 from odds_core.config import get_settings
 from odds_core.database import async_session_maker
 from odds_core.models import Event, EventStatus, OddsSnapshot
+from odds_core.sports import SportKey
 from odds_core.vocabulary import Market, Source
 from sqlalchemy import select
 
 from odds_lambda.collection_calendar import EPL_SPORT_KEY
 from odds_lambda.data_fetcher import TheOddsAPIClient
 from odds_lambda.ingestion import OddsIngestionService
-from odds_lambda.oddsportal_feeds import InputPoint, Window
+from odds_lambda.oddsportal_schedule import InputPoint, Window
 from odds_lambda.storage.readers import OddsReader
 
 logger = structlog.get_logger()
@@ -54,6 +55,14 @@ FIXTURE_HORIZON = timedelta(hours=48)
 KICKOFF_TOLERANCE = timedelta(minutes=5)
 # How far back a run looks for a window of a moved game that closed with no call.
 MISSED_LOOKBACK = timedelta(hours=6)
+
+# How often the plan is read again.
+PLAN_INTERVAL = timedelta(minutes=10)
+# The calls due this soon after the next reading are left to this one, which is still running.
+PLAN_OVERLAP = timedelta(minutes=1)
+
+# Longer than any pass whose calls and queries answer.
+PASS_TIMEOUT = timedelta(minutes=15)
 
 CALL_PREFIX = "odds_api_crowded_call:"
 """Prefix of the ``alert_history`` rows that record each call, by key."""
@@ -140,6 +149,10 @@ class CrowdedPlan:
     def moved(self, sport_key: str, kickoff: datetime) -> bool:
         return any(move.covers(sport_key, kickoff) for move in self.moves)
 
+    def serves(self, sport_key: str, market: Market, kickoff: datetime) -> bool:
+        """Whether the Odds API gives the candidates this market of the league's games then."""
+        return market == SERVED_MARKET and self.moved(sport_key, kickoff)
+
     def moved_games(self, sport_key: str) -> list[Fixture]:
         return [
             f
@@ -208,8 +221,6 @@ class OddsApiUse:
     units: int = 0
     snapshots_stored: int = 0
     errors: list[str] = field(default_factory=list)
-    # A window opened before the run ended whose call falls after it.
-    waiting: bool = False
     # The key reached its reserve, so the games go back to OddsPortal.
     stopped: bool = False
 
@@ -236,6 +247,52 @@ def _windows(
     games: Sequence[Fixture], points: Sequence[InputPoint]
 ) -> list[tuple[Fixture, Window]]:
     return [(game, point.window_for(game.kickoff)) for game in games for point in points]
+
+
+async def serve_crowded_kickoffs(
+    points: Mapping[SportKey, Sequence[InputPoint]],
+    take_plan: Callable[[CrowdedPlan], None],
+    *,
+    clock: Callable[[], datetime] = _utc_now,
+) -> None:
+    """Every ``PLAN_INTERVAL``, read which games of the leagues of ``points`` the Odds API serves,
+    hand that to ``take_plan`` and make the calls. Never returns.
+
+    A game is left to the Odds API only while this works: a failure, a pass that hangs or a key at
+    its reserve hands the games back to OddsPortal at once, until the next reading.
+    """
+    while True:
+        started = clock()
+        try:
+            async with asyncio.timeout(PASS_TIMEOUT.total_seconds()):
+                plan = await crowded_plan(points.keys(), started)
+                take_plan(plan)
+                ends = started + PLAN_INTERVAL + PLAN_OVERLAP
+                async with asyncio.TaskGroup() as leagues:
+                    for sport_key in sorted({m.sport_key for m in plan.moves}):
+                        leagues.create_task(
+                            _serve_league(
+                                sport_key, plan, points[sport_key], ends, take_plan, clock
+                            )
+                        )
+        except Exception:
+            logger.error("crowded_kickoffs_failed", exc_info=True)
+            take_plan(CrowdedPlan())
+        await _sleep(max((started + PLAN_INTERVAL - clock()).total_seconds(), 0))
+
+
+async def _serve_league(
+    sport_key: SportKey,
+    plan: CrowdedPlan,
+    points: Sequence[InputPoint],
+    ends: datetime,
+    take_plan: Callable[[CrowdedPlan], None],
+    clock: Callable[[], datetime],
+) -> None:
+    use = await serve_moved_games(sport_key, plan, points, ends, clock=clock)
+    if use.stopped:
+        # The football leagues spend one key, so none of them can be served now.
+        take_plan(CrowdedPlan())
 
 
 async def serve_moved_games(
@@ -311,7 +368,6 @@ async def _serve(
             return
         call_at = min(window.closes - CALL_MARGIN for _, window in pending)
         if call_at >= ends:
-            use.waiting = any(window.opens < ends for _, window in pending)
             return
         if call_at > now:
             await _sleep((call_at - now).total_seconds())

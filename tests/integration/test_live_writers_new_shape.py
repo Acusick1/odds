@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from unittest.mock import DEFAULT, AsyncMock
 
 import pytest
 from odds_core.close import close_quotes, event_close
@@ -20,21 +18,16 @@ from odds_core.models import (
     SnapshotPayload,
 )
 from odds_core.vocabulary import Market, MarketStatus, PriceOutcome, Source, TimeBasis
-from odds_lambda import live_events, oddsportal_feeds
 from odds_lambda.betfair.client import BetfairBook, BetfairRunner
 from odds_lambda.betfair.constants import SPORT_CONFIG
-from odds_lambda.jobs import fetch_betfair_exchange, fetch_oddsportal
-from odds_lambda.jobs.fetch_oddsportal import LEAGUE_SPEC_BY_NAME, LeagueScrape, ingest_league
-from odds_lambda.oddsportal_adapter import MatchOdds
-from odds_lambda.oddsportal_client import BookmakerPrices, ListingEvent, SlotWaiter
-from odds_lambda.oddsportal_feeds import FeedQueue
-from odds_lambda.storage.event_resolver import ListedGame, ResolvedEvent, event_lock_key
+from odds_lambda.jobs import fetch_betfair_exchange
+from odds_lambda.live_events import ListingWrites
+from odds_lambda.oddsportal_client import BookmakerPrices
 from odds_lambda.storage.writers import OddsWriter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.test_helpers import FakeBetfairClient
-from tests.virtual_time import VirtualTime
+from tests.test_helpers import FakeBetfairClient, listed_game, store_oddsportal
 
 EPL = "soccer_epl"
 HOME, AWAY = "Arsenal", "Chelsea"
@@ -43,66 +36,19 @@ KICKOFF = (datetime.now(UTC) + timedelta(days=2)).replace(
 )
 
 
-def _book_entry(key: str, prices: tuple[float, ...], **extra: Any) -> dict[str, Any]:
-    names = [HOME, "Draw", AWAY] if len(prices) == 3 else ["Over", "Under"]
-    market = "1x2" if len(prices) == 3 else "totals"
-    outcomes = [
-        {"name": n, "price_decimal": p, **({"point": 2.5} if market == "totals" else {})}
-        for n, p in zip(names, prices, strict=True)
-    ]
-    return {
-        "key": key,
-        "title": key,
-        "last_update": "2026-10-24T12:00:00Z",
-        "markets": [{"key": market, "outcomes": outcomes}],
-        **extra,
-    }
+def _books(*rows: tuple[str, tuple[float, ...]]) -> list[BookmakerPrices]:
+    return [BookmakerPrices(name, prices, None, None) for name, prices in rows]
 
 
-def _op_match(
-    market: str, books: list[dict[str, Any]], scraped: datetime, start: datetime = KICKOFF
-) -> MatchOdds:
-    return MatchOdds(
-        market=market,
-        home_team=HOME,
-        away_team=AWAY,
-        match_date=start,
-        match_link="https://www.oddsportal.com/football/england/premier-league/x-Kl1AOZN9/",
-        scraped_date=scraped,
-        envelope={
-            "bookmakers": books,
-            "source": "oddsportal_live",
-            "oddsportal_event_id": "Kl1AOZN9",
-        },
-        bookmaker_count=len(books),
-    )
-
-
-def _scrape(scraped: datetime, start: datetime = KICKOFF) -> LeagueScrape:
-    return LeagueScrape(
-        matches=[
-            _op_match(
-                "1x2",
-                [
-                    _book_entry(
-                        "betfair_exchange",
-                        (2.1, 3.4, 3.6),
-                        betfair_matched={"home": 5117, "draw": 16, "away": 900},
-                    ),
-                    _book_entry("bet365", (2.0, 3.3, 3.5)),
-                ],
-                scraped,
-                start,
-            ),
-            _op_match(
-                "over_under_2_5",
-                [_book_entry("bet365", (1.9, 1.95))],
-                scraped + timedelta(seconds=1),
-                start,
-            ),
-        ],
-        events_listed=1,
-        upcoming_listed=1,
+async def _collect(fetched_at: datetime, start: datetime = KICKOFF) -> ListingWrites:
+    """One game's 1x2 and totals."""
+    game = listed_game(HOME, AWAY, start, "Kl1AOZN9")
+    exchange = BookmakerPrices("Betfair Exchange", (2.1, 3.4, 3.6), (5117, 16, 900), None)
+    return await store_oddsportal(
+        EPL,
+        (game, Market.ONE_X_TWO, [exchange, *_books(("bet365", (2.0, 3.3, 3.5)))]),
+        (game, Market.TOTALS, _books(("bet365", (1.9, 1.95)))),
+        fetched_at=fetched_at,
     )
 
 
@@ -118,113 +64,16 @@ async def _external_ids(session: AsyncSession) -> set[tuple[str, str]]:
     return {(row.source.value, row.external_id) for row in await _all(session, EventExternalId)}
 
 
-def _game(home: str, away: str, scraped: datetime) -> MatchOdds:
-    match = _op_match("1x2", [_book_entry("bet365", (2.0, 3.3, 3.5))], scraped)
-    raw = {
-        **match.envelope,
-        "oddsportal_event_id": f"{home[:3]}{away[:3]}",
-        "bookmakers": [
-            {
-                **match.envelope["bookmakers"][0],
-                "markets": [
-                    {
-                        "key": "1x2",
-                        "outcomes": [
-                            {"name": home, "price_decimal": 2.0},
-                            {"name": "Draw", "price_decimal": 3.3},
-                            {"name": away, "price_decimal": 3.5},
-                        ],
-                    }
-                ],
-            }
-        ],
-    }
-    return MatchOdds(
-        market="1x2",
-        home_team=home,
-        away_team=away,
-        match_date=KICKOFF,
-        match_link="",
-        scraped_date=scraped,
-        envelope=raw,
-        bookmaker_count=1,
-    )
-
-
-GAMES = [
-    ("Arsenal", "Chelsea"),
-    ("Liverpool", "Everton"),
-    ("Brighton", "Fulham"),
-    ("Newcastle", "Wolves"),
-    ("West Ham", "Brentford"),
-    ("Bournemouth", "Burnley"),
-    ("Tottenham", "Leeds"),
-    ("Aston Villa", "Sunderland"),
-]
-
-
-class TestOddsPortalLiveRun:
-    async def test_a_mixed_team_run_takes_its_locks_in_order(
-        self, job_session: AsyncSession
-    ) -> None:
-        scraped = datetime.now(UTC)
-        keys = [event_lock_key(EPL, h, a) for h, a in GAMES]
-        assert keys != sorted(keys), "the listing order must not already be lock order"
-
-        stats = await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"],
-            scraped=LeagueScrape(
-                matches=[_game(h, a, scraped) for h, a in GAMES],
-                events_listed=len(GAMES),
-                upcoming_listed=len(GAMES),
-            ),
-        )
-
-        assert stats.errors == []
-        assert (stats.events_created, stats.snapshots_stored) == (len(GAMES), len(GAMES))
-
-    async def test_a_failing_game_rolls_back_alone(
-        self, job_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        resolve = live_events.resolve_event
-
-        async def failing(session: AsyncSession, game: ListedGame) -> ResolvedEvent:
-            resolved = await resolve(session, game)
-            if game.home_team == "Liverpool":
-                raise RuntimeError("failed after writing")
-            return resolved
-
-        monkeypatch.setattr(live_events, "resolve_event", failing)
-        scraped = datetime.now(UTC)
-
-        stats = await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"],
-            scraped=LeagueScrape(
-                matches=[_game(h, a, scraped) for h, a in GAMES[:3]],
-                events_listed=3,
-                upcoming_listed=3,
-            ),
-        )
-
-        job_session.expire_all()
-        assert len(stats.errors) == 1
-        assert {e.home_team for e in await _all(job_session, Event)} == {"Arsenal", "Brighton"}
-        assert await _count(job_session, OddsSnapshot) == 2
-        assert ("oddsportal", "LivEve") not in await _external_ids(job_session)
-
-
 class TestOddsPortalLive:
     async def test_writes_each_market_snapshot_with_its_prices_and_payload(
         self, job_session: AsyncSession
     ) -> None:
         scraped = datetime.now(UTC).replace(microsecond=0)
 
-        stats = await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(scraped)
-        )
+        stats = await _collect(scraped)
 
         assert (stats.events_created, stats.events_matched, stats.snapshots_stored) == (1, 1, 2)
-        snapshots = sorted(await _all(job_session, OddsSnapshot), key=lambda s: s.snapshot_time)
+        snapshots = sorted(await _all(job_session, OddsSnapshot), key=lambda s: s.market)
         assert [(s.source, s.market, s.time_basis) for s in snapshots] == [
             (Source.ODDSPORTAL, Market.ONE_X_TWO, TimeBasis.OBSERVED),
             (Source.ODDSPORTAL, Market.TOTALS, TimeBasis.OBSERVED),
@@ -256,9 +105,7 @@ class TestOddsPortalLive:
         )
 
     async def test_records_the_oddsportal_event_id(self, job_session: AsyncSession) -> None:
-        await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(datetime.now(UTC))
-        )
+        await _collect(datetime.now(UTC))
 
         [event] = await _all(job_session, Event)
         [external] = await _all(job_session, EventExternalId)
@@ -269,21 +116,19 @@ class TestOddsPortalLive:
         self, job_session: AsyncSession
     ) -> None:
         scraped = datetime.now(UTC)
-        spec = LEAGUE_SPEC_BY_NAME["england-premier-league"]
-        await ingest_league(spec, scraped=_scrape(scraped))
+        await _collect(scraped)
 
-        stats = await ingest_league(spec, scraped=_scrape(scraped))
+        stats = await _collect(scraped)
 
         assert stats.errors == []
         assert await _count(job_session, OddsSnapshot) == 2
         assert await _count(job_session, Price) == 8
 
     async def test_a_moved_future_start_moves_the_event(self, job_session: AsyncSession) -> None:
-        spec = LEAGUE_SPEC_BY_NAME["england-premier-league"]
-        await ingest_league(spec, scraped=_scrape(datetime.now(UTC)))
+        await _collect(datetime.now(UTC))
 
         moved = KICKOFF + timedelta(minutes=90)
-        await ingest_league(spec, scraped=_scrape(datetime.now(UTC), start=moved))
+        await _collect(datetime.now(UTC), start=moved)
 
         [event] = await _all(job_session, Event)
         assert event.commence_time == moved
@@ -291,19 +136,10 @@ class TestOddsPortalLive:
     async def test_alias_collision_keeps_the_first_book_and_logs_the_second(
         self, job_session: AsyncSession
     ) -> None:
-        scrape = LeagueScrape(
-            matches=[
-                _op_match(
-                    "1x2",
-                    [_book_entry("7bet", (2.1, 3.4, 3.6)), _book_entry("7betuk", (2.2, 3.5, 3.7))],
-                    datetime.now(UTC),
-                )
-            ],
-            events_listed=1,
-            upcoming_listed=1,
-        )
+        game = listed_game(HOME, AWAY, KICKOFF)
+        books = _books(("7bet", (2.1, 3.4, 3.6)), ("7betuk", (2.2, 3.5, 3.7)))
 
-        await ingest_league(LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=scrape)
+        await store_oddsportal(EPL, (game, Market.ONE_X_TWO, books))
 
         prices = await _all(job_session, Price)
         assert {(p.bookmaker, p.price) for p in prices if p.outcome.value == "home"} == {
@@ -389,9 +225,7 @@ class TestBetfair:
     async def test_betfair_and_oddsportal_land_on_one_event_with_both_ids(
         self, job_session: AsyncSession
     ) -> None:
-        await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(datetime.now(UTC))
-        )
+        await _collect(datetime.now(UTC))
 
         await _ingest_betfair(
             _betfair_book(KICKOFF + timedelta(minutes=30)), snapshot_time=datetime.now(UTC)
@@ -550,59 +384,3 @@ class TestBetfairTotals:
         )
 
         assert [s.market for s in await _all(job_session, OddsSnapshot)] == [Market.ONE_X_TWO]
-
-
-class TestOddsPortalStoresOnArrival:
-    async def test_a_market_that_cannot_be_written_leaves_the_others(
-        self, job_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        payloads = fetch_oddsportal.store_payload
-        monkeypatch.setattr(
-            fetch_oddsportal,
-            "store_payload",
-            AsyncMock(side_effect=[ConnectionError("gone"), *[DEFAULT] * 9], wraps=payloads),
-        )
-
-        stats = await ingest_league(
-            LEAGUE_SPEC_BY_NAME["england-premier-league"], scraped=_scrape(datetime.now(UTC))
-        )
-
-        assert (stats.snapshots_stored, len(stats.games_not_stored)) == (1, 1)
-        assert "not stored: ConnectionError: gone" in stats.errors[0]
-
-    async def test_a_cancelled_run_keeps_every_market_already_fetched(
-        self, job_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        now = datetime.now(UTC)
-        time = VirtualTime(now, io_seconds=0.2)
-        interval = timedelta(seconds=105)
-        monkeypatch.setattr(oddsportal_feeds, "_sleep", time.sleep)
-        queue = FeedQueue(interval, clock=time.now)
-        monkeypatch.setattr(fetch_oddsportal, "process_feed_queue", lambda: queue)
-        monkeypatch.setattr(fetch_oddsportal, "record_feed_responses", AsyncMock())
-        teams = [("Arsenal", "Chelsea"), ("Everton", "Fulham"), ("Liverpool", "Burnley")]
-        events = [
-            ListingEvent(f"id{i}", 1, home, away, now + timedelta(hours=5), f"https://x/#id{i}")
-            for i, (home, away) in enumerate(teams)
-        ]
-
-        async def fetch_market(
-            event: ListingEvent, market: str, context: object, wait_for_slot: SlotWaiter
-        ) -> list[BookmakerPrices]:
-            await wait_for_slot(0, 0)
-            return [BookmakerPrices("16", "bet365", (2.0, 3.3, 4.0), None, None)]
-
-        client = AsyncMock()
-        client.__aenter__.return_value = client
-        client.fetch_listing.return_value = events
-        client.fetch_market.side_effect = fetch_market
-        monkeypatch.setattr(fetch_oddsportal, "OddsPortalClient", lambda **_: client)
-
-        with pytest.raises(asyncio.CancelledError):
-            await time.run(
-                ingest_league(LEAGUE_SPEC_BY_NAME["england-premier-league"]),
-                until=now + 1.5 * interval,
-            )
-
-        assert await _count(job_session, OddsSnapshot) == 2
-        assert await _count(job_session, Price) == 6
