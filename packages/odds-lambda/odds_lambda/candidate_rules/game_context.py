@@ -231,8 +231,8 @@ async def load_game_context(
     team with none has ``None``, and one whose game has no result known then (``_known_result``)
     is pending or overdue, never replaced by an older game. Its kick-off needs no result. The
     concurrent count is the events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of
-    ``kickoff`` plus the game itself. With ``known_at``, an event stored (``created_at``) after it does not count.
-    Kick-offs are the events' stored ones; an event keeps no history of them.
+    ``kickoff`` plus the game itself. With ``known_at``, an event stored (``created_at``) after
+    it does not count. Kick-offs are the events' stored ones; an event keeps no history of them.
     """
     previous: dict[Outcome, PreviousResult | None] = {}
     pending: list[Outcome] = []
