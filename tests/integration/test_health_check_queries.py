@@ -15,7 +15,6 @@ from odds_lambda.jobs import check_health
 from odds_lambda.scheduling.jobs import JobContext
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-from structlog.testing import capture_logs
 
 
 @pytest.fixture
@@ -138,13 +137,13 @@ class TestHealthCheckQueries:
             patch.object(check_health, "get_scheduler_backend", return_value=backend),
             patch("odds_core.alerts.record_to_alert_history", new_callable=AsyncMock),
             patch("odds_core.alerts.ping_dead_mans_switch", new_callable=AsyncMock),
-            capture_logs() as logs,
+            patch.object(check_health, "logger") as logger,
         ):
             await check_health.main(JobContext())
 
-        logged = next(entry for entry in logs if entry["event"] == "health_check_results")
-        assert logged["quota_by_key"] == {1: 25}
-        assert logged["data_quality_errors_24h"] == 12
+        logged = {call.args[0]: call.kwargs for call in logger.info.call_args_list}
+        assert logged["health_check_results"]["quota_by_key"] == {1: 25}
+        assert logged["health_check_results"]["data_quality_errors_24h"] == 12
 
     @pytest.mark.asyncio
     async def test_statement_timeout_covers_every_transaction_of_the_check_only(
