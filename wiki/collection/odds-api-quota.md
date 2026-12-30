@@ -20,7 +20,6 @@ sources:
   - odds_lambda.crowded_kickoffs.has_spare_units
   - odds_lambda.crowded_kickoffs.RESERVE_UNITS
   - odds_lambda.storage.readers.OddsReader.get_fetch_logs
-  - odds_lambda.storage.readers.OddsReader.get_database_stats
   - odds_cli.commands.status._show_quota
   - odds_analytics.backfill_executor.BackfillExecutor.execute
 status: stable
@@ -39,7 +38,7 @@ Quota is a per-key monthly balance that only [the client](odds-api-client.md#cos
 | `odds_lambda.crowded_kickoffs.has_spare_units` | per key, the same reading as the health monitor; a call for [crowded kick-offs](fetch-oddsportal-job.md#crowded-kick-offs) is made only above `odds_lambda.crowded_kickoffs.RESERVE_UNITS` (100 units), and a key with no reading has spare units | no: once, until a call is recorded | yes |
 | `odds status quota` (`odds_cli.commands.status._show_quota`; exits 1 when the read fails) | per key, the newest 10 `fetch_logs` rows with a non-null remaining quota of its leagues, for each key with a reading under 31 days old, headed by the key's plan size, used plus remaining from its newest reading, and its burn projection (`odds_lambda.storage.readers.OddsReader.get_quota_burn`: the spend per day over the last 7 days since the key's latest reset, and the days the balance lasts at it, `unknown` under a day of readings); the per-fetch Used column is the next-older row's remaining minus this row's, `reset` when negative, blank for the oldest | n/a | n/a |
 
-- Quota views skip rows with a null quota, such as Betfair rows ([betfair-exchange](betfair-exchange.md)): `odds_lambda.storage.readers.OddsReader.get_fetch_logs` with `with_quota=True` and `odds_lambda.storage.readers.OddsReader.get_database_stats` both filter in the query; the latter also counts price rows, and snapshots as distinct event and snapshot-time pairs. `fetch_logs` has no source column, so Odds API rows are inferred from the nullable quota.
+- Quota views skip rows with a null quota, such as Betfair rows ([betfair-exchange](betfair-exchange.md)): `odds_lambda.storage.readers.OddsReader.get_fetch_logs` with `with_quota=True` and `odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key` both filter in the query. `fetch_logs` has no source column, so Odds API rows are inferred from the nullable quota.
 - `fetch-odds` sends no quota alert; a failed booking alerts as in its [flow](fetch-odds-job.md#flow) and a failed run as in its [failure behaviour](fetch-odds-job.md#failure-behaviour).
 - The health monitor applies the thresholds as `quota_low:key<N>` and `quota_critical:key<N>` (N is the key's index), sent once per condition and reminded every `stale_reminder_minutes` through `alert_history` ([health-monitor](../operations/health-monitor.md)), so EPL's nearly spent key alerts without NBA's fresh one hiding it, and the alert names the leagues that spend the key. A key whose leagues recorded no quota in 31 days (an off-season) has no reading and no alert.
 - Both thresholds divide a key's balance by its plan size, the used plus remaining counts of its newest reading, so each key is judged against its own plan and no setting holds the size. Rows logged before `api_quota_used` existed carry no plan size and are skipped. `odds status` lists one `API Quota` row per key with the same plan size.

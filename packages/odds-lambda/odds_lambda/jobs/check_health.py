@@ -45,6 +45,7 @@ async def main(ctx: JobContext) -> None:
             alerts_sent=len(health_status.alerts_sent),
             hours_since_last_fetch=health_status.metrics.hours_since_last_fetch,
             quota_by_key=health_status.metrics.api_quota_by_key,
+            data_quality_errors_24h=health_status.metrics.data_quality_errors_24h,
         )
 
         if not health_status.overall_healthy:

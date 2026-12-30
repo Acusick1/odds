@@ -9,20 +9,20 @@ from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
 import structlog
-from odds_core.config import APIConfig, get_settings
+from odds_core.config import APIConfig
 from odds_core.models import (
     DataQualityLog,
     Event,
     EventStatus,
     FetchLog,
     OddsSnapshot,
-    Price,
 )
 from odds_core.sports import SportKey, game_day_window
 from odds_core.time import season_start
 from odds_core.vocabulary import Source
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import SQLModel
 
 from odds_lambda.fetch_tier import FetchTier
 from odds_lambda.tier_utils import tiers_by_event
@@ -331,36 +331,25 @@ class OddsReader:
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
-    async def get_database_stats(self) -> dict:
-        """
-        Get database statistics.
-
-        Returns:
-            Dictionary with various statistics
-        """
-        # Count events by status
-        events_query = select(Event.status, func.count(Event.id)).group_by(Event.status)
-        events_result = await self.session.execute(events_query)
-        events_by_status = {row[0].value: row[1] for row in events_result}
-
-        price_rows = (await self.session.execute(select(func.count(Price.id)))).scalar_one()
-
-        # Total snapshot times per event: a time holds one snapshot per market
-        snapshots_count_query = select(func.count()).select_from(
-            select(OddsSnapshot.event_id, OddsSnapshot.snapshot_time).distinct().subquery()
+    async def count_events_by_status(self) -> dict[EventStatus, int]:
+        """The number of events in each status that has any."""
+        result = await self.session.execute(
+            select(Event.status, func.count(Event.id)).group_by(Event.status)
         )
-        snapshots_result = await self.session.execute(snapshots_count_query)
-        total_snapshots = snapshots_result.scalar_one()
+        return dict(result.tuples().all())
 
-        quota_by_key = await self.get_latest_quota_by_key(get_settings().api)
+    async def estimate_row_count(self, model: type[SQLModel]) -> int | None:
+        """The planner's estimate of the rows in ``model``'s table, without reading the table.
 
-        return {
-            "events_by_status": events_by_status,
-            "total_events": sum(events_by_status.values()),
-            "total_price_rows": price_rows,
-            "total_snapshots": total_snapshots,
-            "api_quota_by_key": quota_by_key,
-        }
+        It can lag behind the table until the next autovacuum or ``ANALYZE``. None when neither
+        has run yet, which Postgres stores as -1.
+        """
+        result = await self.session.execute(
+            text("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass(:table_name)"),
+            {"table_name": model.__tablename__},
+        )
+        estimate: int = result.scalar_one()
+        return estimate if estimate >= 0 else None
 
     async def get_snapshot_count_for_event(self, event_id: int) -> int:
         """

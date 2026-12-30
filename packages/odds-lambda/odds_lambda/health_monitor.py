@@ -44,8 +44,10 @@ from odds_core.models import (
 )
 from odds_core.vocabulary import HealthCheck, Market, Source
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import Connection, delete, func, select, text
+from sqlalchemy import event as sa_event
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session, SessionTransaction
 
 from odds_lambda import candidate_registry_checks
 from odds_lambda.health_readers import (
@@ -92,6 +94,8 @@ GAME_PK_GRACE = timedelta(hours=24)
 GAME_PK_ALERT_INTERVAL = timedelta(hours=24)
 # How long job runs are kept before the health check purges them.
 JOB_RUN_RETENTION = timedelta(days=30)
+# A health query slower than this has outgrown its table: it fails the check, which alerts.
+STATEMENT_TIMEOUT = timedelta(seconds=60)
 # The sports whose three-way market closes at the live Betfair price.
 BETFAIR_CLOSE_SPORTS: tuple[str, ...] = tuple(
     sport
@@ -198,9 +202,6 @@ class HealthMetrics(BaseModel):
     hours_since_last_fetch: float | None
     api_quota_by_key: dict[int, int]
     data_quality_errors_24h: int
-    events_scheduled: int
-    events_live: int
-    events_final: int
 
 
 class HealthStatus(BaseModel):
@@ -704,33 +705,6 @@ class HealthMonitor:
             )
         return issues
 
-    async def collect_metrics(self) -> HealthMetrics:
-        """
-        Collect all health metrics.
-
-        Returns:
-            HealthMetrics with current system state
-        """
-        from odds_lambda.storage.readers import OddsReader
-
-        reader = OddsReader(self.session)
-        stats = await reader.get_database_stats()
-
-        # Calculate hours since last data arrived (any source)
-        hours_since_last_fetch = await self._get_hours_since_latest_snapshot()
-
-        # Get data quality errors
-        _, data_quality_errors = await self.check_data_quality()
-
-        return HealthMetrics(
-            hours_since_last_fetch=hours_since_last_fetch,
-            api_quota_by_key={i: q.remaining for i, q in stats["api_quota_by_key"].items()},
-            data_quality_errors_24h=data_quality_errors,
-            events_scheduled=stats.get("events_by_status", {}).get("scheduled", 0),
-            events_live=stats.get("events_by_status", {}).get("live", 0),
-            events_final=stats.get("events_by_status", {}).get("final", 0),
-        )
-
     async def check_job_heartbeats(self) -> list[str]:
         """Check that active jobs have reported heartbeats recently.
 
@@ -839,8 +813,7 @@ class HealthMonitor:
         alerts_sent = []
 
         try:
-            # Collect metrics
-            metrics = await self.collect_metrics()
+            hours_since_last_fetch = await self._get_hours_since_latest_snapshot()
 
             # Check 1: Stale data, per source
             for stale in await self.check_stale_sources(moment):
@@ -872,7 +845,8 @@ class HealthMonitor:
                     alerts_sent.append(BETFAIR_CLOSE_ALERT_TYPE)
 
             # Check 2: API quota, per key
-            for reading in await self.check_api_quota():
+            quota_readings = await self.check_api_quota()
+            for reading in quota_readings:
                 percentage_remaining = round(reading.fraction * 100, 1)
                 detail = (
                     f"key {reading.key_index} ({', '.join(reading.sports)}): "
@@ -991,7 +965,11 @@ class HealthMonitor:
             return HealthStatus(
                 timestamp=datetime.now(UTC),
                 overall_healthy=overall_healthy,
-                metrics=metrics,
+                metrics=HealthMetrics(
+                    hours_since_last_fetch=hours_since_last_fetch,
+                    api_quota_by_key={r.key_index: r.remaining for r in quota_readings},
+                    data_quality_errors_24h=error_count,
+                ),
                 alerts_sent=alerts_sent,
                 issues_detected=issues_detected,
             )
@@ -1001,6 +979,12 @@ class HealthMonitor:
 
             # Send critical alert about health check failure
             if self.settings.alerts.alert_enabled:
+                # A failed statement aborts the transaction, which the alert's dedup read needs.
+                try:
+                    await self.session.rollback()
+                except Exception:
+                    # A dead connection raises here; the session opens a new one for the alert.
+                    logger.error("health_check_rollback_failed", exc_info=True)
                 try:
                     await self._send_alert(
                         alert_type="health_check_failure",
@@ -1021,13 +1005,19 @@ class HealthMonitor:
                     hours_since_last_fetch=None,
                     api_quota_by_key={},
                     data_quality_errors_24h=0,
-                    events_scheduled=0,
-                    events_live=0,
-                    events_final=0,
                 ),
                 alerts_sent=[],
                 issues_detected=[f"Health check failed: {str(e)}"],
             )
+
+
+def _limit_statements(
+    _session: Session, _transaction: SessionTransaction, connection: Connection
+) -> None:
+    # Per transaction: the check commits part-way, and a setting on the connection would follow
+    # it back to the pool.
+    milliseconds = STATEMENT_TIMEOUT // timedelta(milliseconds=1)
+    connection.execute(text(f"SET LOCAL statement_timeout = {milliseconds}"))
 
 
 async def check_system_health() -> HealthStatus:
@@ -1047,5 +1037,6 @@ async def check_system_health() -> HealthStatus:
         schedules = LocalSchedulerBackend()
 
     async with async_session_maker() as session:
+        sa_event.listen(session.sync_session, "after_begin", _limit_statements)
         monitor = HealthMonitor(session, settings, schedules)
         return await monitor.check_system_health()

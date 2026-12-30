@@ -10,7 +10,7 @@ sources:
   - odds_lambda.storage.shaped_snapshots.store_payload
   - odds_lambda.storage.writers.OddsWriter.store_envelope
   - odds_lambda.storage.writers.OddsWriter.log_fetch
-  - odds_lambda.storage.readers.OddsReader.get_database_stats
+  - odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key
   - odds_core.models.FetchLog
   - odds_cli.commands.fetch._fetch_current
   - odds_cli.commands.discover.upcoming
@@ -50,7 +50,7 @@ status: stable
 
 **Readers.**
 - `odds status show` takes the latest row; `odds status quota` the latest 10 ([odds status](../operations/health-monitor.md#odds-status)).
-- `odds_lambda.storage.readers.OddsReader.get_database_stats`: the newest `api_quota_remaining` and `api_quota_used` (both non-null) of each Odds API key, ignoring rows over 31 days old (`api_quota_by_key`), beside its event, price-row and snapshot counts.
+- `odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key`: the newest `api_quota_remaining` and `api_quota_used` (both non-null) of each Odds API key, ignoring rows over 31 days old.
 - `odds_lambda.health_monitor.HealthMonitor.check_api_quota` reads the quota ([health-monitor](../operations/health-monitor.md)).
 
 ## Manual event discovery
