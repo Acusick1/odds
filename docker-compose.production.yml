@@ -6,7 +6,7 @@ services:
     build: ./deployment/postgres
     # The tag is a digest of deployment/postgres, so deploy.sh sees a changed image as a changed
     # definition: (cd deployment/postgres && sha256sum Dockerfile pgbackrest.conf | sha256sum | cut -c1-12)
-    image: odds-postgres:0020ec0dea32
+    image: odds-postgres:90985f8fe245
     # Replaces the whole command in docker-compose.yml, so it repeats those settings first.
     command:
       - postgres
