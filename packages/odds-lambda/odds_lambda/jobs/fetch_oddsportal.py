@@ -276,7 +276,7 @@ class FeedUse:
     decisions_waiting: bool = False
     # Feeds of games moved to the Odds API that the run left to it.
     moved: int = 0
-    # When the first of the league's own feeds is due again; past for one the run never got.
+    # When the first of the league's own feeds is due again; the run's end for one it never got.
     next_due: datetime | None = None
 
 
@@ -631,18 +631,25 @@ async def scrape_league(
         ]
         scrape.feeds.in_horizon = len(in_horizon)
         moved_until = {pair: quiet_until(*pair) for pair in in_horizon if pair in handed}
-        # Inside a moved game's input window its feed is left to the Odds API.
-        fetchable = [pair for pair in in_horizon if moved_until.get(pair) != started]
+
+        def due_by(pair: tuple[ListingEvent, str], limit: datetime) -> bool:
+            """Whether the feed is due before ``limit`` and, for a moved game, before its next
+            input window opens, inside which the Odds API serves it."""
+            until = moved_until.get(pair)
+            return routine_due_at(queue, *pair) < min(limit, until or limit)
 
         def next_due() -> datetime | None:
-            playable = [(e, f) for e, f in fetchable if e.start_time > queue.now()]
+            playable = [
+                (e, f)
+                for e, f in in_horizon
+                if e.start_time > queue.now() and due_by((e, f), e.start_time)
+            ]
             return min((routine_due_at(queue, e, f) for e, f in playable), default=None)
 
         routine = [
             (*pair, moved_until.get(pair))
-            for pair in fetchable
-            if pair not in deciding
-            and routine_due_at(queue, *pair) < min(ends, moved_until.get(pair) or ends)
+            for pair in in_horizon
+            if pair not in deciding and due_by(pair, ends)
         ]
         scrape.feeds.moved = len(handed)
         scrape.feeds.planned = len(deciding) + len(routine)
@@ -1003,7 +1010,7 @@ async def main(ctx: JobContext) -> None:
             logger.info(
                 "oddsportal_empty_run_check_skipped",
                 sport=spec.sport_key,
-                reason="every feed due is moved to the Odds API",
+                reason="no feed was due and some were left to the Odds API",
                 feeds_moved=stats.feeds.moved,
                 odds_api_snapshots_stored=use.snapshots_stored,
             )
