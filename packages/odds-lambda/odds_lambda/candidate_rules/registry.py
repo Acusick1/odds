@@ -10,15 +10,21 @@ from odds_core.sports import SportKey
 from odds_core.vocabulary import Market
 from pydantic import ValidationError
 
+from odds_lambda.candidate_rules.capped_gap import CAPPED_GAP
 from odds_lambda.candidate_rules.crowded_gap import CROWDED_GAP
+from odds_lambda.candidate_rules.exchange_reversal import EXCHANGE_REVERSAL
 from odds_lambda.candidate_rules.exchange_steam import EXCHANGE_STEAM
 from odds_lambda.candidate_rules.favourite_price import FAVOURITE_PRICE
 from odds_lambda.candidate_rules.gap import EXCHANGE_GAP, POLYMARKET_GAP
 from odds_lambda.candidate_rules.inputs import SharpInput
 from odds_lambda.candidate_rules.last_result_overreaction import LAST_RESULT_OVERREACTION
+from odds_lambda.candidate_rules.persistent_gap import PERSISTENT_GAP
+from odds_lambda.candidate_rules.polymarket_lead_gap import POLYMARKET_LEAD_GAP
+from odds_lambda.candidate_rules.retail_drift import RETAIL_DRIFT
 from odds_lambda.candidate_rules.retail_ev_model import RETAIL_EV_MODEL
 from odds_lambda.candidate_rules.retail_quorum_lag import RETAIL_QUORUM_LAG
 from odds_lambda.candidate_rules.rules import EstimateBasis, ModelRuleSpec, RuleParams, RuleSpec
+from odds_lambda.candidate_rules.sibling_lag import SIBLING_LAG
 from odds_lambda.candidate_rules.single_book_outlier import SINGLE_BOOK_OUTLIER
 from odds_lambda.candidate_rules.subsidised_outcome import SUBSIDISED_OUTCOME
 
@@ -59,6 +65,12 @@ RULES: dict[str, RuleSpec | ModelRuleSpec] = {
     "favourite_price": FAVOURITE_PRICE,
     "crowded_gap": CROWDED_GAP,
     "last_result_overreaction": LAST_RESULT_OVERREACTION,
+    "capped_gap": CAPPED_GAP,
+    "polymarket_lead_gap": POLYMARKET_LEAD_GAP,
+    "persistent_gap": PERSISTENT_GAP,
+    "exchange_reversal": EXCHANGE_REVERSAL,
+    "retail_drift": RETAIL_DRIFT,
+    "sibling_lag": SIBLING_LAG,
 }
 
 
