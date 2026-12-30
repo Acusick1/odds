@@ -15,7 +15,7 @@ from odds_lambda.betfair.constants import SPORT_CONFIG
 from odds_lambda.betfair.kickoff import next_betfair_kickoff
 from odds_lambda.collection_calendar import decide_collection_run, next_game_kickoff
 from odds_lambda.jobs import fetch_betfair_exchange
-from odds_lambda.jobs.fetch_oddsportal import CADENCE
+from odds_lambda.jobs.fetch_betfair_exchange import CADENCE
 from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS
 
 from tests.test_helpers import make_tagged_snapshot, store_tagged
@@ -249,7 +249,7 @@ class TestBetfairKickoff:
     async def _decide(sport_key: str, now: datetime, *, betfair: bool = True) -> datetime | None:
         decision = await decide_collection_run(
             [sport_key],
-            fetch_betfair_exchange.CADENCE,
+            CADENCE,
             overnight=None,
             now=now,
             stored_kickoff=next_betfair_kickoff if betfair else None,

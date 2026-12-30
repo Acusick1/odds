@@ -13,7 +13,7 @@ status: stable
 
 # Set up the odds-web host
 
-Do this once on the production host, after the PR that adds [odds-web](odds-web.md) has merged and before the first `./deploy.sh`. Until it is done, `deploy.sh` exits at its preflight with nothing changed, because the `odds-web` unit and its sudo rules are missing ([Redeploy](../scheduling/howto-run-scheduler-service.md#redeploy)).
+Do this once on the production host, after the PR that adds [odds-web](odds-web.md) has merged and before the first `./deploy.sh`. Until it is done, `deploy.sh` exits at its preflight with nothing changed, because the `odds-web` unit and its sudo rules, or the `odds-oddsportal` unit, are missing ([Redeploy](../scheduling/howto-run-scheduler-service.md#redeploy)).
 
 1. **Run the wizard** from the repo root of the production host, in a terminal: `./scripts/setup-odds-web-host.sh`. It asks before each change, and `Ctrl-C` stops it between stages. Its stages, in order:
    1. **Back up the database** with `./scripts/backup-prod-db.sh odds-web-role`, because the next stage writes to production ([Back up and restore](../foundations/howto-back-up-production-database.md)).

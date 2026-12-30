@@ -17,7 +17,7 @@ An LLM agent per league (EPL, MLB) runs as a `claude` subprocess over the odds-m
 - [Briefs](briefs.md) — The briefs table, the sharp-price stamp, and the save, get and slate MCP tools.
 - [MCP odds and retail-edge tools](mcp-market-tools.md) — get_upcoming_games, get_current_odds, get_odds_history and find_retail_edges, with inputs, anchor-relative price resolution, ranking and dispersion statistics, and the limits of their prices.
 - [MCP sport context tools](mcp-sport-context-tools.md) — EPL get_team_context (form, games, standings from ESPN games) and MLB get_probable_pitchers (live read-through with cached fallback), and their data dependencies.
-- [odds-mcp server](mcp-server.md) — How the FastMCP server is launched and mounted, the 16-tool catalogue and owning pages, sport sub-servers, shared vocabulary, and the scrape and scheduling tools (refresh_scrape, get_scrape_status, get_scheduled_jobs, schedule_next_wakeup).
+- [odds-mcp server](mcp-server.md) — How the FastMCP server is launched and mounted, the 14-tool catalogue and owning pages, sport sub-servers, shared vocabulary, and the scheduling tools (get_scheduled_jobs, schedule_next_wakeup).
 
 ### Explanation
 

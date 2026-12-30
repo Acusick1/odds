@@ -112,17 +112,17 @@ class TestSmokeCommand:
     """Behaviour of ``odds scheduler smoke`` job selection and exit codes."""
 
     def test_default_run_skips_agent_run(self) -> None:
-        settings = _settings(["fetch-oddsportal", "agent-run"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "agent-run"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke([], settings, recorder)
 
         assert result.exit_code == 0
-        assert "fetch-oddsportal" in recorder.ran_bases
+        assert "fetch-betfair-exchange" in recorder.ran_bases
         assert "agent-run" not in recorder.ran_bases
         assert "SKIP" in result.output
 
     def test_include_agent_runs_agent(self) -> None:
-        settings = _settings(["fetch-oddsportal", "agent-run"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "agent-run"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke(["--include-agent"], settings, recorder)
 
@@ -130,7 +130,7 @@ class TestSmokeCommand:
         assert "agent-run" in recorder.ran_bases
 
     def test_run_candidates_needs_its_own_flag(self) -> None:
-        settings = _settings(["fetch-oddsportal", "run-candidates"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "run-candidates"], ["soccer_epl"])
 
         with_agent = _JobRecorder()
         _invoke_smoke(["--include-agent"], settings, with_agent)
@@ -141,53 +141,61 @@ class TestSmokeCommand:
         assert "run-candidates" in with_candidates.ran_bases
 
     def test_default_run_skips_jobs_that_spend_api_quota(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-odds", "fetch-scores"], ["soccer_epl"])
+        settings = _settings(
+            ["fetch-betfair-exchange", "fetch-odds", "fetch-scores"], ["soccer_epl"]
+        )
         recorder = _JobRecorder()
         result = _invoke_smoke([], settings, recorder)
 
         assert result.exit_code == 0
-        assert recorder.ran_bases == {"fetch-oddsportal"}
+        assert recorder.ran_bases == {"fetch-betfair-exchange"}
         assert "--include-paid-api" in result.output
 
     def test_include_paid_api_runs_quota_spending_jobs(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-odds", "fetch-scores"], ["soccer_epl"])
+        settings = _settings(
+            ["fetch-betfair-exchange", "fetch-odds", "fetch-scores"], ["soccer_epl"]
+        )
         recorder = _JobRecorder()
         result = _invoke_smoke(["--include-paid-api"], settings, recorder)
 
         assert result.exit_code == 0
-        assert recorder.ran_bases == {"fetch-oddsportal", "fetch-odds", "fetch-scores"}
+        assert recorder.ran_bases == {"fetch-betfair-exchange", "fetch-odds", "fetch-scores"}
 
     def test_only_by_base_name_matches_all_compounds(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-scores"], ["soccer_epl", "baseball_mlb"])
+        settings = _settings(
+            ["fetch-betfair-exchange", "fetch-scores"], ["soccer_epl", "baseball_mlb"]
+        )
         recorder = _JobRecorder()
-        result = _invoke_smoke(["--only", "fetch-oddsportal"], settings, recorder)
+        result = _invoke_smoke(["--only", "fetch-betfair-exchange"], settings, recorder)
 
         assert result.exit_code == 0
         # Jobs run in sorted compound-name order: -epl before -mlb.
         assert recorder.ran == [
-            ("fetch-oddsportal", "soccer_epl"),
-            ("fetch-oddsportal", "baseball_mlb"),
+            ("fetch-betfair-exchange", "soccer_epl"),
+            ("fetch-betfair-exchange", "baseball_mlb"),
         ]
 
     def test_only_by_compound_name_matches_single(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-scores"], ["soccer_epl", "baseball_mlb"])
+        settings = _settings(
+            ["fetch-betfair-exchange", "fetch-scores"], ["soccer_epl", "baseball_mlb"]
+        )
         recorder = _JobRecorder()
-        result = _invoke_smoke(["--only", "fetch-oddsportal-epl"], settings, recorder)
+        result = _invoke_smoke(["--only", "fetch-betfair-exchange-epl"], settings, recorder)
 
         assert result.exit_code == 0
-        assert recorder.ran == [("fetch-oddsportal", "soccer_epl")]
+        assert recorder.ran == [("fetch-betfair-exchange", "soccer_epl")]
 
     def test_exclude_removes_job(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-scores"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "fetch-scores"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke(["--exclude", "fetch-scores"], settings, recorder)
 
         assert result.exit_code == 0
-        assert "fetch-oddsportal" in recorder.ran_bases
+        assert "fetch-betfair-exchange" in recorder.ran_bases
         assert "fetch-scores" not in recorder.ran_bases
 
     def test_unknown_only_token_errors(self) -> None:
-        settings = _settings(["fetch-oddsportal"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke(["--only", "no-such-job"], settings, recorder)
 
@@ -196,7 +204,7 @@ class TestSmokeCommand:
         assert recorder.ran == []
 
     def test_unknown_exclude_token_errors(self) -> None:
-        settings = _settings(["fetch-oddsportal"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke(["--exclude", "no-such-job"], settings, recorder)
 
@@ -205,7 +213,7 @@ class TestSmokeCommand:
         assert recorder.ran == []
 
     def test_failing_job_yields_nonzero_exit(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-espn-games"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "fetch-espn-games"], ["soccer_epl"])
         recorder = _JobRecorder(fail_bases={"fetch-espn-games"})
         result = _invoke_smoke([], settings, recorder)
 
@@ -213,20 +221,20 @@ class TestSmokeCommand:
         assert "FAIL" in result.output
 
     def test_exit_code_counts_failures(self) -> None:
-        settings = _settings(["fetch-oddsportal"], ["soccer_epl", "baseball_mlb"])
-        recorder = _JobRecorder(fail_bases={"fetch-oddsportal"})
+        settings = _settings(["fetch-betfair-exchange"], ["soccer_epl", "baseball_mlb"])
+        recorder = _JobRecorder(fail_bases={"fetch-betfair-exchange"})
         result = _invoke_smoke([], settings, recorder)
 
         # Both per-sport expansions fail -> exit code equals the failure count.
         assert result.exit_code == 2
 
     def test_clean_run_exits_zero(self) -> None:
-        settings = _settings(["fetch-oddsportal", "fetch-espn-games"], ["soccer_epl"])
+        settings = _settings(["fetch-betfair-exchange", "fetch-espn-games"], ["soccer_epl"])
         recorder = _JobRecorder()
         result = _invoke_smoke([], settings, recorder)
 
         assert result.exit_code == 0
-        assert recorder.ran_bases == {"fetch-oddsportal", "fetch-espn-games"}
+        assert recorder.ran_bases == {"fetch-betfair-exchange", "fetch-espn-games"}
 
     def test_reports_the_duration_of_each_job_that_ran(self) -> None:
         settings = _settings(["agent-run", "fetch-espn-games", "check-health"], ["soccer_epl"])
@@ -326,7 +334,7 @@ class TestInvalidCandidateRegistry:
 
     def test_smoke_fails_without_running_a_job(self) -> None:
         recorder = _JobRecorder()
-        result = _invoke_smoke([], _settings(["fetch-oddsportal"], ["soccer_epl"]), recorder)
+        result = _invoke_smoke([], _settings(["fetch-betfair-exchange"], ["soccer_epl"]), recorder)
 
         assert result.exit_code == 1
         assert "invalid candidate registry" in result.output

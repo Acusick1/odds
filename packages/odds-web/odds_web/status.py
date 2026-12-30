@@ -15,11 +15,13 @@ from odds_lambda.health_readers import (
     Freshness,
     SourceFreshness,
     dead_chains,
+    heartbeat_expectations,
     heartbeat_late,
     job_heartbeat_name,
     last_heartbeats,
     source_freshness,
 )
+from odds_lambda.oddsportal_leagues import COLLECTOR
 from odds_lambda.scheduling.jobs import (
     expected_compound_job_names,
     resolve_job_name,
@@ -232,13 +234,15 @@ async def load_status(session: AsyncSession, settings: Settings, now: datetime) 
         )
     }
     stored = {s.job_name for s in schedules}
-    names = {name: job_heartbeat_name(name) for name in stored | dead}
+    names = {name: job_heartbeat_name(name) for name in stored | dead} | {COLLECTOR: COLLECTOR}
     beats = await last_heartbeats(session, set(names.values()))
-    expectations = settings.alerts.heartbeat_expectations
+    expectations = heartbeat_expectations(settings)
     jobs: list[JobChip] = []
     for name, next_run, running in [
         *((s.job_name, s.next_fire_time, s.running > 0) for s in schedules),
         *((name, None, False) for name in sorted(dead - stored)),
+        # A service books no runs.
+        (COLLECTOR, None, False),
     ]:
         last = beats.get(names[name])
         max_hours = expectations.get(names[name])

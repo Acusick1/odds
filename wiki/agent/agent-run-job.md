@@ -17,7 +17,6 @@ sources:
   - odds_core.brief_models.Brief
   - odds_cli.commands.agent.run
   - odds_mcp.server.schedule_next_wakeup
-  - odds_mcp.server.refresh_scrape
   - .mcp.json
   - .gitignore
   - .claude/skills/agent/SKILL.md
@@ -30,7 +29,7 @@ The runtime of the [betting agent](betting-agent.md) lives in `odds_lambda.jobs.
 
 ## Runtime
 
-`odds_lambda.jobs.agent_run.run_claude_agent` spawns `claude -p "/agent {sport}"` with `--model` set to `odds_core.config.AgentConfig.model` (env `AGENT_MODEL`; [Configuration](../foundations/configuration.md#sections)), `--output-format stream-json --verbose` and `--dangerously-skip-permissions`, working directory the repo root, a 15-minute timeout (`odds_lambda.jobs.agent_run.AGENT_TIMEOUT_SECONDS`). A scrape queued by `odds_mcp.server.refresh_scrape` runs in the scheduler, so it outlives the subprocess. A cancelled run (the scheduler's own 20-minute limit, or shutdown) kills the subprocess before the cancellation propagates. `/agent` is the project skill `.claude/skills/agent/SKILL.md`, the only `.claude/` path that `.gitignore` does not exclude. The function passes the full sport key; the skill maps `soccer_epl` (or `epl`) to `packages/odds-mcp/agents/epl/` and `baseball_mlb` (or `mlb`) to `packages/odds-mcp/agents/mlb/`, has the agent read that directory's `base.md` after `packages/odds-mcp/agents/common.md`, and stops for any other sport key; with no sport it runs EPL. A further `review` argument summarises recent briefs and bets without research or bets. The subprocess:
+`odds_lambda.jobs.agent_run.run_claude_agent` spawns `claude -p "/agent {sport}"` with `--model` set to `odds_core.config.AgentConfig.model` (env `AGENT_MODEL`; [Configuration](../foundations/configuration.md#sections)), `--output-format stream-json --verbose` and `--dangerously-skip-permissions`, working directory the repo root, a 15-minute timeout (`odds_lambda.jobs.agent_run.AGENT_TIMEOUT_SECONDS`). A cancelled run (the scheduler's own 20-minute limit, or shutdown) kills the subprocess before the cancellation propagates. `/agent` is the project skill `.claude/skills/agent/SKILL.md`, the only `.claude/` path that `.gitignore` does not exclude. The function passes the full sport key; the skill maps `soccer_epl` (or `epl`) to `packages/odds-mcp/agents/epl/` and `baseball_mlb` (or `mlb`) to `packages/odds-mcp/agents/mlb/`, has the agent read that directory's `base.md` after `packages/odds-mcp/agents/common.md`, and stops for any other sport key; with no sport it runs EPL. A further `review` argument summarises recent briefs and bets without research or bets. The subprocess:
 
 - reaches the pipeline through the `odds` MCP server registered in `.mcp.json` (`uv run fastmcp run odds_mcp.server`), see [odds-mcp server](mcp-server.md);
 - researches with web search and Playwright;
@@ -57,7 +56,7 @@ The wake-up interval is the `agent-run` row of the [cadence table](../scheduling
 
 ## Wake-up requests
 
-`odds_core.agent_wakeup_models.AgentWakeup` has one row per sport (`uq_agent_wakeup_sport_key`). The MCP tool `odds_mcp.server.schedule_next_wakeup` upserts it, clamps the delay to 0.5-168 hours and resets `consumed_at` ([scheduling tools](mcp-server.md#scrape-and-scheduling-tools)). The job reads rows where `consumed_at IS NULL`. Any future requested time overrides the proximity schedule, later as well as sooner.
+`odds_core.agent_wakeup_models.AgentWakeup` has one row per sport (`uq_agent_wakeup_sport_key`). The MCP tool `odds_mcp.server.schedule_next_wakeup` upserts it, clamps the delay to 0.5-168 hours and resets `consumed_at` ([scheduling tools](mcp-server.md#scheduling-tools)). The job reads rows where `consumed_at IS NULL`. Any future requested time overrides the proximity schedule, later as well as sooner.
 
 ### `odds agent run`
 

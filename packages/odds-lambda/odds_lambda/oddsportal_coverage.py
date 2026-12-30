@@ -1,5 +1,5 @@
-"""How many candidate decisions had their inputs from OddsPortal or the Odds API, how OddsPortal's
-feeds answered, and what the Odds API calls for crowded kick-offs spent."""
+"""How many candidate decisions had their inputs from OddsPortal or the Odds API, how OddsPortal
+answered, and what the Odds API calls for crowded kick-offs spent."""
 
 from __future__ import annotations
 
@@ -15,15 +15,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from odds_lambda.crowded_kickoffs import CALL_PREFIX
-from odds_lambda.jobs.fetch_oddsportal import FEED_RESPONSES_PREFIX, LEAGUE_SPECS
-from odds_lambda.oddsportal_feeds import Decision, decisions_of
+from odds_lambda.health_readers import HEARTBEAT_PREFIX
+from odds_lambda.oddsportal_leagues import COLLECTOR, LEAGUE_SPECS
+from odds_lambda.oddsportal_schedule import Decision, decisions_of
 
 COVERED_SOURCES: tuple[Source, ...] = (Source.ODDSPORTAL, Source.ODDS_API)
 
 
 @dataclass(slots=True)
 class DayCoverage:
-    """One UTC day: the decisions that fell due in it, the feed responses recorded in it and the
+    """One UTC day: the decisions that fell due in it, the responses recorded in it and the
     Odds API units its crowded kick-off calls spent."""
 
     day: date
@@ -111,7 +112,7 @@ async def daily_coverage(
 
     rows = await session.execute(
         select(AlertHistory.sent_at, AlertHistory.context).where(
-            AlertHistory.alert_type.startswith(FEED_RESPONSES_PREFIX),
+            AlertHistory.alert_type == f"{HEARTBEAT_PREFIX}{COLLECTOR}",
             AlertHistory.sent_at > since,
             AlertHistory.sent_at <= until,
         )

@@ -49,11 +49,20 @@ done
 
 SERVICE=odds-scheduler
 WEB_SERVICE=odds-web
+# Starts, stops and restarts with the scheduler through its unit (PartOf= and Wants=).
+ODDSPORTAL_SERVICE=odds-oddsportal
 SYSTEMCTL="$(command -v systemctl)"
 
 # The web unit is installed by hand (docs: wiki/operations/howto-set-up-odds-web-host.md).
 if ! "$SYSTEMCTL" cat "$WEB_SERVICE.service" >/dev/null 2>&1; then
     echo "deploy.sh: $WEB_SERVICE.service is not installed; $unchanged" >&2
+    exit 1
+fi
+
+# Nothing collects OddsPortal unless the scheduler's unit starts its collector.
+if ! "$SYSTEMCTL" cat "$ODDSPORTAL_SERVICE.service" >/dev/null 2>&1 \
+    || [[ " $("$SYSTEMCTL" show "$SERVICE" -p Wants --value) " != *" $ODDSPORTAL_SERVICE.service "* ]]; then
+    echo "deploy.sh: $ODDSPORTAL_SERVICE.service is not installed, or $SERVICE.service does not want it; $unchanged" >&2
     exit 1
 fi
 
@@ -225,6 +234,7 @@ uv run python -m odds_web.role_check
 # Only reached when migrate, smoke, the grants and the role check all succeed (set -e aborts otherwise).
 service_states() {
     echo "  $SERVICE: $(systemctl is-active "$SERVICE" 2>/dev/null || true)" >&2
+    echo "  $ODDSPORTAL_SERVICE: $(systemctl is-active "$ODDSPORTAL_SERVICE" 2>/dev/null || true)" >&2
     echo "  $WEB_SERVICE: $(systemctl is-active "$WEB_SERVICE" 2>/dev/null || true)" >&2
 }
 fail() {
@@ -235,14 +245,15 @@ fail() {
     exit 1
 }
 
-# restart_and_verify <service>: restart, then check it is active, started after this deploy
-# began, and not crash-looping.
-restart_and_verify() {
-    local service="$1" restarts_before restarts_after active_since
-    echo "==> restarting $service"
-    sudo "$SYSTEMCTL" restart "$service" || fail "systemctl restart $service failed" "$service"
-    if [[ "$service" == "$SERVICE" ]]; then scheduler_down=0; else web_down=0; fi
+restart() {
+    echo "==> restarting $1"
+    sudo "$SYSTEMCTL" restart "$1" || fail "systemctl restart $1 failed" "$1"
+    if [[ "$1" == "$SERVICE" ]]; then scheduler_down=0; else web_down=0; fi
+}
 
+# verify <service>: check it is active, started after this deploy began, and not crash-looping.
+verify() {
+    local service="$1" restarts_before restarts_after active_since
     echo "==> verifying $service restart"
     restarts_before="$(systemctl show "$service" -p NRestarts --value)"
     sleep 15
@@ -258,11 +269,15 @@ restart_and_verify() {
     systemctl status "$service" --no-pager || true
 }
 
-restart_and_verify "$SERVICE"
+restart "$SERVICE"
+verify "$SERVICE"
+# The restart brought it with it.
+verify "$ODDSPORTAL_SERVICE"
 
 # The scheduler is serving the new code; a web failure from here on fails the deploy but
 # leaves the scheduler alone.
-restart_and_verify "$WEB_SERVICE"
+restart "$WEB_SERVICE"
+verify "$WEB_SERVICE"
 
 echo "==> scheduled jobs"
 uv run odds scheduler list-jobs

@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from tests.test_helpers import as_odds_web_login, client_of
 
-JOB = "fetch-oddsportal-epl"
+JOB = "fetch-betfair-exchange-epl"
 NOW = datetime.now(UTC).replace(microsecond=0)
 
 
@@ -118,7 +118,7 @@ class TestRecordingARun:
         ):
             await _run(job)
 
-        get_job_timeout.assert_called_once_with("fetch-oddsportal")
+        get_job_timeout.assert_called_once_with("fetch-betfair-exchange")
 
         [run] = await _runs(run_session)
         assert run.outcome is JobOutcome.SUCCEEDED
@@ -326,12 +326,12 @@ class TestHourlyLoadSection:
     async def test_shows_each_hours_busy_minutes_by_family(
         self, odds_web_session: AsyncSession, tmp_path: Path
     ) -> None:
-        # Two overlapping OddsPortal runs yesterday at 10:00 busy 35 minutes; a Betfair run 7.
+        # Two overlapping Betfair runs yesterday at 10:00 busy 35 minutes; a Polymarket run 7.
         day = NOW.replace(hour=0, minute=0, second=0) - timedelta(days=1)
         for job, start, minutes in (
-            ("fetch-oddsportal-epl", 0, 20),
-            ("fetch-oddsportal-nba", 15, 20),
-            ("fetch-betfair-exchange-epl", 0, 7),
+            ("fetch-betfair-exchange-epl", 0, 20),
+            ("fetch-betfair-exchange-nba", 15, 20),
+            ("fetch-polymarket-odds-epl", 0, 7),
         ):
             started = day + timedelta(hours=10, minutes=start)
             odds_web_session.add(
@@ -355,7 +355,7 @@ class TestHourlyLoadSection:
         assert "Hourly job load" in page and 'id="job-load"' in page
         assert 'class="unavailable"' not in fragment
         hour = next(g for g in fragment.split('<g class="hour">') if "10:00 UTC" in g)
-        assert "OddsPortal: 5.0" in hour and "Betfair: 1.0" in hour and "All: 6.0" in hour
-        assert 'class="family-oddsportal"' in hour and 'class="family-betfair"' in hour
-        assert 'class="family-polymarket"' not in hour
+        assert "Betfair: 5.0" in hour and "Polymarket: 1.0" in hour and "All: 6.0" in hour
+        assert 'class="family-betfair"' in hour and 'class="family-polymarket"' in hour
+        assert 'class="family-other"' not in hour
         assert "<html" not in fragment

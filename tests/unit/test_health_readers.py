@@ -24,14 +24,11 @@ def settings() -> Settings:
 
 class TestDeadChains:
     def test_a_booked_run_is_alive(self, settings: Settings) -> None:
-        assert (
-            dead_chains(["fetch-oddsportal-epl"], {"fetch-oddsportal-epl": SOON}, (), settings, NOW)
-            == []
-        )
+        assert dead_chains(["fetch-odds-epl"], {"fetch-odds-epl": SOON}, (), settings, NOW) == []
 
     def test_a_job_with_no_schedule_or_a_null_next_run_is_dead(self, settings: Settings) -> None:
         dead = dead_chains(
-            ["run-candidates-epl", "fetch-oddsportal-epl"],
+            ["run-candidates-epl", "fetch-odds-epl"],
             {"run-candidates-epl": None},
             (),
             settings,
@@ -39,12 +36,12 @@ class TestDeadChains:
         )
 
         assert dead == [
-            DeadChain("fetch-oddsportal-epl", None),
+            DeadChain("fetch-odds-epl", None),
             DeadChain("run-candidates-epl", None),
         ]
 
     def test_a_next_run_is_overdue_past_the_grace(self, settings: Settings) -> None:
-        job = "fetch-oddsportal-epl"
+        job = "fetch-odds-epl"
         inside = NOW - SCHEDULE_OVERDUE_GRACE + timedelta(minutes=1)
         outside = NOW - SCHEDULE_OVERDUE_GRACE - timedelta(minutes=1)
 

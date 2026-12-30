@@ -24,8 +24,12 @@ def _event(
     return event
 
 
-async def _check(session, now: datetime = NOW) -> tuple[list[str], AsyncMock]:
-    monitor = HealthMonitor(session, get_settings())
+async def _check(
+    session, now: datetime = NOW, sports: tuple[str, ...] = ("soccer_epl", "baseball_mlb")
+) -> tuple[list[str], AsyncMock]:
+    settings = get_settings().model_copy(deep=True)
+    settings.data_collection.sports = list(sports)
+    monitor = HealthMonitor(session, settings)
     with patch.object(monitor, "_send_alert", new=AsyncMock(return_value=True)) as send:
         return await monitor.check_unsettled_events(now), send
 
@@ -159,7 +163,7 @@ class TestUnsettledEvents:
         )
         await session.flush()
 
-        issues, send = await _check(session)
+        issues, send = await _check(session, sports=("soccer_spain_la_liga", "soccer_efl_champ"))
 
         assert len(issues) == 2
         assert sorted(call.kwargs["alert_type"] for call in send.await_args_list) == [
@@ -174,6 +178,7 @@ class TestCheckedSports:
     ) -> None:
         from odds_core.close import BACKFILL_FOOTBALL_LEAGUES
         from odds_lambda.health_monitor import BETFAIR_CLOSE_SPORTS, SETTLING_JOBS
+        from odds_lambda.oddsportal_leagues import LEAGUE_SPECS
 
         football = {
             "soccer_epl",
@@ -184,4 +189,6 @@ class TestCheckedSports:
             "soccer_france_ligue_one",
         }
         assert set(BETFAIR_CLOSE_SPORTS) == football | set(BACKFILL_FOOTBALL_LEAGUES)
-        assert set(SETTLING_JOBS) == football | {"baseball_mlb", "basketball_nba"}
+        settled_by_the_collector = {spec.sport_key for spec in LEAGUE_SPECS if spec.settled_here}
+        assert settled_by_the_collector == football
+        assert set(SETTLING_JOBS) == {"baseball_mlb", "basketball_nba"}

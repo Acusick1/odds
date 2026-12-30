@@ -36,7 +36,7 @@ from odds_lambda.candidate_rules.market_state import PolymarketPrice
 from odds_lambda.candidate_rules.pinning import RULE_ROOTS, rule_sha256, validate_candidate_rules
 from odds_lambda.candidate_rules.registry import RULES, resolve_rule
 from odds_lambda.candidate_rules.retail_ev_model import RetailEvModelParams, retail_ev_model
-from odds_lambda.oddsportal_feeds import InputPoint, input_points
+from odds_lambda.oddsportal_schedule import InputPoint, input_points
 from pydantic import ValidationError
 
 from tests.test_helpers import (

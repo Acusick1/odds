@@ -1,16 +1,15 @@
 """CLI commands for fetching odds data."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import structlog
 import typer
 from odds_core.config import get_settings
 from odds_lambda.data_fetcher import OddsResponse, TheOddsAPIClient
 from odds_lambda.ingestion import OddsIngestionCallbacks, OddsIngestionService
-from odds_lambda.jobs import fetch_mlb_results, fetch_oddsportal_results
+from odds_lambda.jobs import fetch_mlb_results
 from odds_lambda.jobs.fetch_scores import update_scores
-from odds_lambda.mlb_game_resolver import MLB_SPORT_KEY
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -89,21 +88,13 @@ async def _fetch_current(sport: str) -> None:
 
 @app.command("results")
 def fetch_results(
-    sport: str = typer.Option("soccer_epl", "--sport", "-s", help="Sport to settle"),
     lookback_days: int | None = typer.Option(
         None, "--lookback-days", help="Only events this recent; omit for every pending event"
     ),
 ) -> None:
-    """Settle past events: MLB from the MLB Stats API by gamePk, other sports from OddsPortal."""
+    """Settle past MLB events from the MLB Stats API, by gamePk."""
     lookback = timedelta(days=lookback_days) if lookback_days is not None else None
-    if sport == MLB_SPORT_KEY:
-        stats = asyncio.run(fetch_mlb_results.process_results(lookback=lookback))
-    else:
-        stats = asyncio.run(
-            fetch_oddsportal_results.process_results(
-                sport=sport, since=datetime.now(UTC) - lookback if lookback is not None else None
-            )
-        )
+    stats = asyncio.run(fetch_mlb_results.process_results(lookback=lookback))
     console.print(
         f"fetched={stats.matches_fetched} updated={stats.events_updated} "
         f"cancelled={stats.events_cancelled} postponed={stats.events_postponed} "

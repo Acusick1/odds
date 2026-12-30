@@ -19,7 +19,7 @@ _JOB_FUNCTION_PATCH = "odds_lambda.scheduling.jobs.get_job_function"
 _FAILURE_ALERT_PATCH = "odds_lambda.scheduling.runner.send_job_failure"
 _WARNING_PATCH = "odds_lambda.scheduling.runner.send_outage_warning"
 
-EPL_JOB = "fetch-oddsportal-epl"
+EPL_JOB = "fetch-betfair-exchange-epl"
 JobFunc = Callable[[JobContext], Awaitable[None]]
 
 
@@ -122,7 +122,7 @@ class TestHungRun:
         ):
             async with LocalSchedulerBackend() as backend:
                 await backend.schedule_next_execution(EPL_JOB, _soon())
-                await backend.schedule_next_execution("fetch-oddsportal-mlb", _soon())
+                await backend.schedule_next_execution("fetch-betfair-exchange-mlb", _soon())
 
                 await asyncio.wait_for(probe.other_chain_ran.wait(), timeout=3.0)
 

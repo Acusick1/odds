@@ -62,7 +62,7 @@ status: stable
 
 | Writer | `time_basis` | Payload |
 |---|---|---|
-| OddsPortal live (`odds_lambda.jobs.fetch_oddsportal.ingest_league`) | `observed` | a list holding one envelope, one payload per event and market (a game moved to the Odds API gets no input-point feed) |
+| OddsPortal live (`odds_lambda.oddsportal_collector.store_odds`) | `observed` | a list holding one envelope, one payload per event and market (none in the input windows of a [game served by the Odds API](../collection/oddsportal-collector.md#crowded-kick-offs)) |
 | Betfair (`odds_lambda.jobs.fetch_betfair_exchange.ingest_sport`) | `observed` | a list of the run's envelopes (one per event, all its markets, written when the event's match odds book is usable), one payload per league run (EPL, MLB and NBA) |
 | Polymarket live (`odds_lambda.jobs.fetch_polymarket_odds.ingest_sport`, EPL `1x2` and NBA `h2h`) | `observed` | a list of the run's envelopes |
 | Odds API ingestion (`odds_lambda.ingestion.OddsIngestionService.ingest_sport`) | `observed` | the response's list of event envelopes, one payload per run, written with the first event that stores a snapshot (none when every game is dropped or rejected by `keep`), beside its `fetch_logs` row |
@@ -100,7 +100,7 @@ A writer builds one envelope per event ([envelope format](odds-tables.md#envelop
 
 | Source | Rows |
 |---|---|
-| OddsPortal, the Odds API, FDUK | a `back` row per book and outcome. `changed_at` is the book's `last_update` for the Odds API (the market's when given) and OddsPortal, and NULL for FDUK, whose stamp is ours. FDUK's `market_max` and `market_avg` (`odds_lambda.price_rows.FDUK_AGGREGATE_BOOKMAKERS`) are not written. OddsPortal live's per-outcome `betfair_matched` volume goes in `matched` on the rows of the entry carrying it (the Betfair Exchange entry), or of the market element carrying it (a ladder line's). The rows of a market element carrying `pulled: true` (`odds_lambda.price_rows.PULLED_KEY`) are pulled ([Quarantined prices](#quarantined-prices)). |
+| OddsPortal, the Odds API, FDUK | a `back` row per book and outcome. `changed_at` is the book's `last_update` for the Odds API (the market's when given) and OddsPortal, and NULL for FDUK, whose stamp is ours. FDUK's `market_max` and `market_avg` (`odds_lambda.price_rows.FDUK_AGGREGATE_BOOKMAKERS`) are not written. OddsPortal live's per-outcome `betfair_matched` volume goes in `matched` on the rows of the entry carrying it (the Betfair Exchange entry). The rows of a market element carrying `pulled: true` (`odds_lambda.price_rows.PULLED_KEY`) are pulled ([Quarantined prices](#quarantined-prices)). |
 | The Odds API `h2h_lay` | `lay` rows of the 1x2 snapshot, Draw included, or of the h2h snapshot when it quotes no Draw (`odds_lambda.price_rows.stored_market`) |
 | The Odds API `alternate_totals`, `alternate_totals_lay` | `back` and `lay` rows of the totals snapshot, each outcome's `point` as its line (`odds_lambda.price_rows.ODDS_API_EXCHANGE_TOTALS`); the exchange quotes them only on the event-odds endpoint ([exchange totals](../collection/odds-api-backfill.md#exchange-totals)) |
 | Betfair | from `betfair_meta.runners`: `back` (best back, with the back size), `lay` (best lay, with the lay size) and `traded` (last price traded); the runner name is matched after its pitcher annotation is stripped, `The Draw` is the draw, and on `totals` an over/under runner ("Over 2.5 Goals") gives the outcome and the line (`odds_lambda.betfair.adapter.totals_runner`). `inplay`, `market_status` (lower-cased into `odds_core.vocabulary.MarketStatus`; an unknown status is logged and left NULL), `total_matched` and `market_start_time` go on the snapshot. |
@@ -116,7 +116,7 @@ A writer builds one envelope per event ([envelope format](odds-tables.md#envelop
 
 Every writer stores through `odds_lambda.storage.snapshot_store.store_snapshot`, which stores a new snapshot's quarantined prices in `quarantined_prices` with their reason.
 
-**Pulled** (`pulled`): a price OddsPortal live quotes struck through, a line the book has pulled and that cannot be bet ([feed client](../collection/oddsportal-scraper.md#feed-client)). `odds_lambda.storage.shaped_snapshots.store_shaped_snapshot` hands each pulled price of a market snapshot to `odds_lambda.storage.snapshot_store.store_snapshot` already quarantined. A market whose every book is pulled is stored as a snapshot with no rows in `prices`. No other source marks a price pulled. Pulled prices are recorded from migration `e1c5a8f3b6d2` on, which adds the reason; an OddsPortal snapshot stored earlier has none, because its pulled prices were dropped.
+**Pulled** (`pulled`): a price OddsPortal live quotes struck through, a line the book has pulled and that cannot be bet ([reading an answer](../collection/oddsportal-scraper.md#reading-an-answer)). `odds_lambda.storage.shaped_snapshots.store_shaped_snapshot` hands each pulled price of a market snapshot to `odds_lambda.storage.snapshot_store.store_snapshot` already quarantined. A market whose every book is pulled is stored as a snapshot with no rows in `prices`. No other source marks a price pulled. Pulled prices are recorded from migration `e1c5a8f3b6d2` on, which adds the reason; an OddsPortal snapshot stored earlier has none, because its pulled prices were dropped.
 
 **Long retail outlier** (`long_retail_outlier`): a price that `odds_lambda.storage.retail_outliers.long_retail_outliers` finds among the snapshot's prices that are not pulled, with a `price_quarantined` warning logged for it, so every collector is guarded. A price is found when, in a `1x2`, `h2h` or `totals` snapshot (`odds_lambda.storage.retail_outliers.GUARDED_MARKETS`):
 
@@ -130,7 +130,7 @@ No reader of `prices` sees a quarantined price, so neither the decision-time quo
 
 ### Spreads line sign
 
-A spread's `line` is stored signed on each outcome: the home outcome carries the home team's handicap and the away outcome its negative, so a home favourite at -5.5 is a `home` row at -5.5 and an `away` row at +5.5. A totals line is the same on `over` and `under`. A reader that pairs the two sides of a spread therefore negates one line (home line = -away line), and a reader of one team's price at a line filters on that outcome's own line. A book can quote several lines of one market in one snapshot (each is its own price rows, unique by line): OddsPortal's NBA totals and spreads store the main line and its neighbours ([ladder markets](../collection/oddsportal-scraper.md#ladder-markets)), and `odds_lambda.oddsportal_adapter.convert_market` writes the signs.
+A spread's `line` is stored signed on each outcome: the home outcome carries the home team's handicap and the away outcome its negative, so a home favourite at -5.5 is a `home` row at -5.5 and an `away` row at +5.5. A totals line is the same on `over` and `under`. A reader that pairs the two sides of a spread therefore negates one line (home line = -away line), and a reader of one team's price at a line filters on that outcome's own line. A book can quote several lines of one market in one snapshot (each is its own price rows, unique by line).
 
 ## Reading prices
 

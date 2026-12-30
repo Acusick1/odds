@@ -228,19 +228,84 @@ class TestProcessResults:
 class TestMain:
     @pytest.mark.asyncio
     async def test_books_tomorrow_under_its_own_name_without_a_sport(self) -> None:
-        from odds_lambda import results_run
-
         with (
             patch.object(
                 fetch_mlb_results,
                 "process_results",
-                AsyncMock(return_value=results_run.ResultsStats()),
+                AsyncMock(return_value=fetch_mlb_results.ResultsStats()),
             ),
-            patch.object(results_run, "record_run_outcome", AsyncMock()) as record,
-            patch.object(results_run, "self_schedule", AsyncMock()) as book,
+            patch.object(fetch_mlb_results, "record_run_outcome", AsyncMock()),
+            patch.object(fetch_mlb_results, "self_schedule", AsyncMock()) as book,
         ):
             await fetch_mlb_results.main(JobContext())
 
-        assert record.await_args.args[:2] == ("fetch-mlb-results", "baseball_mlb")
         assert book.await_args.kwargs["job_name"] == "fetch-mlb-results"
         assert book.await_args.kwargs["sport"] is None
+
+
+class TestRecordRunOutcome:
+    NOW = datetime(2026, 10, 20, 8, 0, tzinfo=UTC)
+
+    @staticmethod
+    async def _run(
+        stats: fetch_mlb_results.ResultsStats, last_settled: datetime | None
+    ) -> tuple[AsyncMock, AsyncMock]:
+        record = AsyncMock()
+        warn = AsyncMock(return_value=True)
+        with (
+            patch.object(fetch_mlb_results, "record_to_alert_history", record),
+            patch.object(fetch_mlb_results, "send_job_warning", warn),
+            patch.object(
+                fetch_mlb_results,
+                "_last_settled_at",
+                AsyncMock(return_value=last_settled),
+            ),
+        ):
+            await fetch_mlb_results.record_run_outcome(stats, TestRecordRunOutcome.NOW)
+        return record, warn
+
+    @pytest.mark.asyncio
+    async def test_a_settling_run_records_the_marker_and_does_not_warn(self) -> None:
+        stats = fetch_mlb_results.ResultsStats(
+            events_updated=2, unresolved_kickoffs=[self.NOW - timedelta(days=3)]
+        )
+
+        record, warn = await self._run(stats, None)
+
+        assert record.await_args.args[0] == "results_settled:baseball_mlb"
+        warn.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_warns_when_nothing_settles_and_events_kicked_off_after_the_last_settle(
+        self,
+    ) -> None:
+        stats = fetch_mlb_results.ResultsStats(unresolved_kickoffs=[self.NOW - timedelta(days=2)])
+
+        record, warn = await self._run(stats, self.NOW - timedelta(days=5))
+
+        record.assert_not_awaited()
+        assert warn.await_args.args[0] == "results_stalled:baseball_mlb"
+
+    @pytest.mark.asyncio
+    async def test_quiet_when_no_settling_run_is_on_record(self) -> None:
+        stats = fetch_mlb_results.ResultsStats(unresolved_kickoffs=[self.NOW - timedelta(days=2)])
+
+        _, warn = await self._run(stats, None)
+
+        warn.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_quiet_for_unmatched_events_older_than_the_last_settle(self) -> None:
+        stats = fetch_mlb_results.ResultsStats(unresolved_kickoffs=[self.NOW - timedelta(days=10)])
+
+        _, warn = await self._run(stats, self.NOW - timedelta(days=1))
+
+        warn.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_quiet_for_events_under_a_day_old(self) -> None:
+        stats = fetch_mlb_results.ResultsStats(unresolved_kickoffs=[self.NOW - timedelta(hours=5)])
+
+        _, warn = await self._run(stats, self.NOW - timedelta(days=5))
+
+        warn.assert_not_awaited()

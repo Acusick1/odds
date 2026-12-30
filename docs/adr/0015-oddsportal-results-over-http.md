@@ -4,6 +4,8 @@ status: accepted
 
 # Read OddsPortal results over HTTP and stop storing its closing snapshots
 
+Amended by [ADR-0031](0031-one-collector-per-rate-limited-site.md): the OddsPortal collector reads the pages, not a job.
+
 The results job reads finished matches from OddsPortal's HTTP results feed, through the client of [ADR-0009](0009-oddsportal-feed-client.md), instead of driving a browser. It no longer stores an OddsPortal closing snapshot.
 
 ## Context
@@ -12,7 +14,7 @@ ADR-0009 moved the live odds job to the feed and left the results job on OddsHar
 
 ## Decision
 
-- `fetch-oddsportal-results` settles events from the archive feed through `odds_lambda.oddsportal_client.OddsPortalClient.fetch_results`. Lookback, matching rule and failure guard are on [results-jobs](../../wiki/collection/results-jobs.md#fetch-oddsportal-results).
+- `fetch-oddsportal-results` settles events from the archive feed through `odds_lambda.oddsportal_client.OddsPortalClient.fetch_results`. Lookback, matching rule and failure guard are on [results-jobs](../../wiki/collection/results-jobs.md#oddsportal-results).
 - The job stores no closing odds. Neither database holds an `oddsportal_closing` snapshot, and the retail-EV close ([ADR-0012](0012-retail-ev-against-betfair-exchange-close.md)) comes from Betfair and FDUK.
 
 ## Consequences

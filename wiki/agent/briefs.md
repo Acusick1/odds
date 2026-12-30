@@ -21,7 +21,7 @@ The [betting agent](betting-agent.md) writes [briefs](../foundations/glossary.md
 
 ## The briefs table
 
-`briefs` (`odds_core.brief_models.Brief`) is the agent's cross-session memory: one row per researched event per [wake-up](../foundations/glossary.md#wake-up), never updated afterwards. Each wake-up ([steps](agent-prompts.md)) appends a new brief; the agent reads the latest per event for triage and the full history only for events it researches (Triage and Existing Briefs in `packages/odds-mcp/agents/common.md`).
+`briefs` (`odds_core.brief_models.Brief`) is the agent's cross-session memory: one row per researched event per [wake-up](../foundations/glossary.md#wake-up), never updated afterwards. Each wake-up ([steps](agent-prompts.md)) appends a new brief; the agent reads the latest per event for triage and the full history only for events it researches (the Triage step and Existing Briefs in `packages/odds-mcp/agents/common.md`).
 
 | Column | Notes |
 |---|---|

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from odds_core.models import Event, OddsSnapshot, Price
 from odds_lambda.fetch_tier import FetchTier
-from odds_lambda.results_run import awaiting_result
+from odds_lambda.pending_results import awaiting_result
 from odds_lambda.tier_utils import tier_hours_before, tiers_by_event
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select
@@ -289,7 +289,7 @@ class QualityMetrics:
         sport_key: str | None = None,
     ) -> list[GameMissingScoresResult]:
         """
-        Get games awaiting a result (``odds_lambda.results_run.awaiting_result``) in the range.
+        Get games awaiting a result (``odds_lambda.pending_results.awaiting_result``) in the range.
 
         Args:
             start_date: Start of date range (inclusive)

@@ -121,7 +121,7 @@ Concurrent where possible (see Parallelism):
 
 - Call `find_retail_edges` and inspect the `retail_edges` array. An empty array means no retail book is pricing any outcome longer than sharp — move on. A rank-1 entry with `z_score ≤ −1.5` against a tight `dispersion_stddev` is the signal to investigate — the pack agrees the price is out, and the outlier is materially out, not rounding noise. A negative divergence is necessary but not sufficient: size the edge against the retail odds and confirm EV flips at the offered price, not just at the implied probability.
 - **Verify the outlier book is live before betting it.** OddsPortal displays pulled / struck-through lines identically to live prices in the current scrape (known bug, 2026-04-20). Before acting on any rank-1 entry: first check the entry's `book_age_seconds` — a price materially older than the rest of the pack is a freshness flag on its own. Then confirm the outlier book's price has moved at least once across the last ≥3 snapshots via `get_odds_history` (or brief-to-brief comparison). A book whose decimal price is byte-identical across recent snapshots while the pack has drifted is frozen — either pulled or stale-cached. Skip it; it is not tradeable regardless of how strong the divergence looks. This check applies to every OddsPortal-sourced sport.
-- Refresh scrape if odds data is stale (`refresh_scrape`).
+- Check how old the odds are (`snapshot_time`). OddsPortal prices are collected continuously at a slow pace, so a game's can be a few hours old; they cannot be refreshed on demand. Do not bet on a price too old to still be offered.
 - Web search for team news, injuries, lineups, tactical context.
 - Compare current sharp price against any previous brief's sharp price and against your pre-market read.
 
@@ -158,9 +158,6 @@ Before triaging or researching any game, call `get_slate_briefs` to see the late
 Maximise parallel tool calls. Once games are selected for deep research, research them concurrently — do not work through games sequentially.
 
 For web research, dispatch the `web-research` subagent (via the `Agent` tool with `subagent_type: web-research`). That subagent has `WebSearch` and `WebFetch` available; the default `general-purpose` subagent does not, so dispatching it for web research will fail. Dispatch multiple `web-research` subagents in a single turn — one per game or topic — to parallelise. Keep MCP odds tool calls in the main context.
-
-### Scrape Freshness
-`refresh_scrape` submits a background job to the scheduler that takes up to 5 minutes. After kicking off a scrape, use `get_scrape_status` to check whether the job is still pending. Continue with other work while waiting. Do not pull spread data for decision-making until the job has completed.
 
 ### Scheduling
 After completing your workflow, decide when you should next wake up and call `schedule_next_wakeup` with an appropriate delay and reason. The default game-proximity scheduler tightens the wake-up cadence as the next game approaches, which is wasteful when there is nothing new to evaluate — so prefer to set the delay explicitly.

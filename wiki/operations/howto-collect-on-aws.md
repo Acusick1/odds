@@ -31,12 +31,12 @@ Run every step from the repo root on a development machine with `terraform`, `gi
 
 ## Check it
 
-`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the [OddsPortal coverage](../collection/fetch-oddsportal-job.md#coverage-report) of recent days, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
+`uv run python scripts/collector.py status` prints the VM's state, the commit, the scheduled jobs, the OddsPortal collector's state and its [coverage](../collection/oddsportal-collector.md#coverage-report) of the last 3 days, the latest [snapshot](../foundations/glossary.md#snapshot) of each [source](../foundations/glossary.md#source) and [league](../foundations/glossary.md#league), the age of the latest good dump, and the newest dump in S3.
 
-- A league with no game in the next 28 days has no snapshots, because its collectors are [dormant](../scheduling/decision-engine.md#dormancy).
+- A league with no game in the next 28 days has no snapshots: its jobs are [dormant](../scheduling/decision-engine.md#dormancy) and OddsPortal lists no game to price.
 - Alerts from the AWS webhook are the collector's. Besides [production's alerts](alerts.md), it sends one when an hourly dump fails. With one Odds API key, expect failure alerts from `fetch-odds-nba`, several on a day with NBA games.
 - healthchecks.io alerts when the VM or its scheduler has stopped ([dead-man's switch](health-monitor.md#dead-mans-switch)). Pause its check after `down`.
-- For a shell, install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then run `aws ssm start-session --region eu-west-2 --target <instance id>`. The scheduler's log is `journalctl -u odds-collector`, and the dumps' is `journalctl -u odds-collector-dump`.
+- For a shell, install the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), then run `aws ssm start-session --region eu-west-2 --target <instance id>`. The scheduler's log is `journalctl -u odds-collector`, the OddsPortal collector's `journalctl -u odds-oddsportal`, and the dumps' is `journalctl -u odds-collector-dump`.
 
 If a source refuses the VM's address, leave it refused. Do not change address or use a proxy to get round it.
 

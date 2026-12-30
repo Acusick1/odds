@@ -49,8 +49,10 @@ sudo)
     # sudo <systemctl> <action> <service>
     action="$2"; service="$3"
     if [[ "$action" == "restart" && "$service" == "${FAIL_RESTART:-}" ]]; then exit 1; fi
-    if [[ "$action" == "stop" ]]; then echo inactive >"$SHIM_DIR/state.$service"; fi
-    if [[ "$action" == "restart" ]]; then echo active >"$SHIM_DIR/state.$service"; fi
+    state=active; [[ "$action" == "stop" ]] && state=inactive
+    echo "$state" >"$SHIM_DIR/state.$service"
+    # Its unit is PartOf= the scheduler's.
+    if [[ "$service" == odds-scheduler ]]; then echo "$state" >"$SHIM_DIR/state.odds-oddsportal"; fi
     exit 0 ;;
 sleep)
     exit 0 ;;
@@ -65,7 +67,10 @@ docker)
     exit 0 ;;
 systemctl)
     case "$1" in
-    cat) [[ "$2" == "odds-web.service" && -n "${WEB_UNIT_MISSING:-}" ]] && exit 1; exit 0 ;;
+    cat)
+        [[ "$2" == "odds-web.service" && -n "${WEB_UNIT_MISSING:-}" ]] && exit 1
+        [[ "$2" == "odds-oddsportal.service" && -n "${ODDSPORTAL_UNIT_MISSING:-}" ]] && exit 1
+        exit 0 ;;
     is-active)
         if [[ "$2" == "--quiet" ]]; then [[ "$(state "$3")" == active ]]; exit $?; fi
         state "$2"; [[ "$(state "$2")" == active ]]; exit $? ;;
@@ -73,6 +78,8 @@ systemctl)
         service="$2"
         if [[ "$*" == *"-p Environment "* ]]; then
             [[ "$service" == odds-scheduler ]] && echo "${UNIT_ENVIRONMENT:-}"
+        elif [[ "$*" == *"-p Wants "* ]]; then
+            echo "${SCHEDULER_WANTS-network-online.target odds-oddsportal.service}"
         elif [[ "$*" == *NRestarts* ]]; then
             n=0; [[ "$service" == "${CRASH_LOOP:-}" ]] && n="$(cat "$SHIM_DIR/nrestarts" 2>/dev/null || echo 0)"
             if [[ "$service" == "${CRASH_LOOP:-}" ]]; then echo $((n + 1)) >"$SHIM_DIR/nrestarts"; fi
@@ -103,7 +110,7 @@ def host(tmp_path: Path) -> Path:
         shim = bin_dir / name
         shim.write_text(SHIM)
         shim.chmod(0o755)
-    for service in ("odds-scheduler", "odds-web"):
+    for service in ("odds-scheduler", "odds-oddsportal", "odds-web"):
         (tmp_path / f"state.{service}").write_text("active")
     return tmp_path
 
@@ -225,6 +232,19 @@ class TestPreflight:
 
         assert result.returncode == 0, result.stderr
 
+    @pytest.mark.parametrize(
+        "broken",
+        [{"ODDSPORTAL_UNIT_MISSING": "1"}, {"SCHEDULER_WANTS": "network-online.target"}],
+    )
+    def test_a_scheduler_that_would_not_start_the_oddsportal_collector_exits_with_nothing_changed(
+        self, host: Path, broken: dict[str, str]
+    ) -> None:
+        result = deploy(host, **broken)
+
+        assert result.returncode == 1
+        assert "odds-oddsportal.service is not installed" in result.stderr
+        assert mutating(host) == []
+
     def test_with_a_terminal_the_sudo_rules_are_not_checked(self, host: Path) -> None:
         result = deploy(host, terminal=True, SUDO_RULES="")
 
@@ -323,6 +343,13 @@ class TestDeploy:
 
         assert result.returncode == 1
         assert "odds-web restarted 1 time(s)" in result.stderr
+        assert "odds-scheduler: active" in result.stderr
+
+    def test_a_crash_looping_oddsportal_collector_fails_the_deploy(self, host: Path) -> None:
+        result = deploy(host, CRASH_LOOP="odds-oddsportal")
+
+        assert result.returncode == 1
+        assert "odds-oddsportal restarted 1 time(s)" in result.stderr
         assert "odds-scheduler: active" in result.stderr
 
     def test_a_web_failure_after_a_migration_says_the_web_service_is_stopped(

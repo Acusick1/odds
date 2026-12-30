@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from odds_core.job_specs import JobFamily
 from odds_lambda.scheduling.jobs import job_family
-from odds_web.perf import hourly_load
+from odds_web.perf import FAMILY_LABELS, hourly_load
 
 END = datetime(2026, 12, 2, tzinfo=UTC)
 DAY = END - timedelta(days=1)
@@ -22,7 +22,6 @@ class TestJobFamily:
         ("job", "family"),
         [
             ("fetch-oddsportal-epl", JobFamily.ODDSPORTAL),
-            ("fetch-oddsportal-results-laliga", JobFamily.ODDSPORTAL),
             ("fetch-betfair-exchange-nba", JobFamily.BETFAIR),
             ("fetch-polymarket-odds-epl", JobFamily.POLYMARKET),
             ("check-health", JobFamily.OTHER),
@@ -40,14 +39,14 @@ class TestHourlyLoad:
     def test_overlapping_runs_of_one_family_count_once(self) -> None:
         load = hourly_load(
             [
-                ("fetch-oddsportal-epl", at(10), at(10, 20)),
-                ("fetch-oddsportal-nba", at(10, 10), at(10, 30)),
+                ("fetch-betfair-exchange-epl", at(10), at(10, 20)),
+                ("fetch-betfair-exchange-nba", at(10, 10), at(10, 30)),
             ],
             END,
             days=1,
         )
 
-        assert load[10].busy_minutes[JobFamily.ODDSPORTAL] == pytest.approx(30)
+        assert load[10].busy_minutes[JobFamily.BETFAIR] == pytest.approx(30)
         assert load[10].total_minutes == pytest.approx(30)
 
     def test_overlapping_runs_of_other_jobs_each_count(self) -> None:
@@ -76,14 +75,14 @@ class TestHourlyLoad:
     def test_overlapping_runs_of_different_families_each_count(self) -> None:
         load = hourly_load(
             [
-                ("fetch-oddsportal-epl", at(10), at(10, 20)),
+                ("fetch-polymarket-odds-epl", at(10), at(10, 20)),
                 ("fetch-betfair-exchange-epl", at(10), at(10, 20)),
             ],
             END,
             days=1,
         )
 
-        assert load[10].busy_minutes[JobFamily.ODDSPORTAL] == pytest.approx(20)
+        assert load[10].busy_minutes[JobFamily.POLYMARKET] == pytest.approx(20)
         assert load[10].busy_minutes[JobFamily.BETFAIR] == pytest.approx(20)
         assert load[10].total_minutes == pytest.approx(40)
 
@@ -107,7 +106,13 @@ class TestHourlyLoad:
         start = END - timedelta(days=1)
 
         load = hourly_load(
-            [("fetch-oddsportal-epl", start - timedelta(minutes=30), start + timedelta(minutes=5))],
+            [
+                (
+                    "fetch-betfair-exchange-epl",
+                    start - timedelta(minutes=30),
+                    start + timedelta(minutes=5),
+                )
+            ],
             END,
             days=1,
         )
@@ -118,5 +123,10 @@ class TestHourlyLoad:
         load = hourly_load([], END, days=7)
 
         assert [h.hour for h in load] == list(range(24))
-        assert all(set(h.busy_minutes) == set(JobFamily) for h in load)
+        assert all(set(h.busy_minutes) == set(FAMILY_LABELS) for h in load)
         assert all(h.total_minutes == 0 for h in load)
+
+    def test_a_retired_jobs_family_is_left_out(self) -> None:
+        load = hourly_load([("fetch-oddsportal-epl", at(10), at(10, 20))], END, days=1)
+
+        assert sum(h.total_minutes for h in load) == 0

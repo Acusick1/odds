@@ -64,7 +64,7 @@ class TestCollectionLifecycle:
         ):
             try:
                 await run_collection(
-                    job_name="fetch-oddsportal-epl",
+                    job_name="fetch-betfair-exchange-epl",
                     sport="soccer_epl",
                     dry_run=True,
                     decide=decide,
@@ -137,7 +137,7 @@ class TestCollectionLifecycle:
             pytest.raises(asyncio.CancelledError),
         ):
             await run_collection(
-                job_name="fetch-oddsportal-epl",
+                job_name="fetch-betfair-exchange-epl",
                 sport="soccer_epl",
                 dry_run=True,
                 decide=AsyncMock(return_value=decision),

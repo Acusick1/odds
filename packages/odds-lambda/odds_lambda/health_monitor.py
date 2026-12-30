@@ -54,11 +54,13 @@ from odds_lambda.health_readers import (
     DeadChain,
     Freshness,
     dead_chains,
+    heartbeat_expectations,
     heartbeat_late,
     last_heartbeats,
     source_freshness,
 )
 from odds_lambda.mlb_game_resolver import MLB_SPORT_KEY
+from odds_lambda.oddsportal_leagues import LEAGUE_SPECS
 from odds_lambda.price_rows import RowIssueType
 from odds_lambda.scheduling.backends.base import ScheduledJob
 from odds_lambda.scheduling.jobs import (
@@ -79,11 +81,9 @@ LEAGUE_SPORTS: tuple[str, ...] = (
     "soccer_germany_bundesliga",
     "soccer_france_ligue_one",
 )
-# The jobs that give each league's events their final result. A league whose jobs this host does not
-# run is not checked for unsettled events.
+# The jobs that give a league's events their final result, for the leagues the OddsPortal collector
+# does not settle. A league whose jobs this host does not run is not checked for unsettled events.
 SETTLING_JOBS: Mapping[str, tuple[str, ...]] = {
-    **dict.fromkeys((*LEAGUE_SPORTS, "soccer_efl_champ"), ("fetch-oddsportal-results",)),
-    "soccer_epl": ("fetch-scores", "fetch-oddsportal-results"),
     "baseball_mlb": ("fetch-mlb-results",),
     "basketball_nba": ("fetch-espn-games",),
 }
@@ -676,7 +676,8 @@ class HealthMonitor:
         """
         Check that no league event stays pending long after kick-off.
 
-        Alerts per sport with a bootstrapped job in ``SETTLING_JOBS``, at most once a day, naming the
+        Alerts per configured sport the OddsPortal collector settles, and per sport with a
+        bootstrapped job in ``SETTLING_JOBS``, at most once a day, naming the
         events of the current season still SCHEDULED or LIVE more than
         ``UNSETTLED_AGE`` after kick-off.
 
@@ -685,9 +686,13 @@ class HealthMonitor:
         """
         issues: list[str] = []
         bootstrapped = set(self.settings.scheduler.bootstrap_jobs)
-        for sport, settling_jobs in SETTLING_JOBS.items():
-            if bootstrapped.isdisjoint(settling_jobs):
-                continue
+        configured = self.settings.data_collection.sports
+        settled: list[str] = [
+            spec.sport_key
+            for spec in LEAGUE_SPECS
+            if spec.settled_here and spec.sport_key in configured
+        ] + [sport for sport, jobs in SETTLING_JOBS.items() if not bootstrapped.isdisjoint(jobs)]
+        for sport in settled:
             events = await find_unsettled_events(self.session, sport, UNSETTLED_AGE, now)
             if not events:
                 continue
@@ -708,12 +713,12 @@ class HealthMonitor:
     async def check_job_heartbeats(self) -> list[str]:
         """Check that active jobs have reported heartbeats recently.
 
-        Expectations are read from ``settings.alerts.heartbeat_expectations``.
+        Expectations come from ``odds_lambda.health_readers.heartbeat_expectations``.
 
         Returns:
             List of issue descriptions for jobs that missed their window.
         """
-        expectations = self.settings.alerts.heartbeat_expectations
+        expectations = heartbeat_expectations(self.settings)
         issues: list[str] = []
         now = datetime.now(UTC)
 

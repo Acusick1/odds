@@ -1,7 +1,7 @@
 [Unit]
 Description=Odds collector (the local scheduler with the AWS schedule profile)
 After=network-online.target docker.service
-Wants=network-online.target
+Wants=network-online.target odds-oddsportal.service
 Requires=docker.service
 
 [Service]

@@ -47,7 +47,7 @@ PLAYED = NOW - timedelta(days=1)
 UPCOMING = NOW + timedelta(hours=3)
 PARAMS = {"threshold": 0.01, "minutes_before_kickoff": [60, 30], "max_input_age_minutes": 10}
 SPORTS = ["soccer_epl", "basketball_nba", "baseball_mlb"]
-JOBS = ["check-health", "fetch-oddsportal", "fetch-betfair-exchange", "run-candidates"]
+JOBS = ["check-health", "fetch-betfair-exchange", "run-candidates"]
 
 
 def rule_candidate(name: str, sport: str, market: str, rule: str) -> RuleCandidate:
@@ -217,7 +217,7 @@ async def populated(odds_web_session: AsyncSession) -> AsyncSession:
         )
         for hours, remaining in ((30, 450), (2, 420), (1, 416))
     )
-    for job in ("check-health", "fetch-oddsportal-soccer_epl", "run-candidates-soccer_epl"):
+    for job in ("check-health", "run-candidates-soccer_epl"):
         session.add(
             AlertHistory(
                 alert_type=f"heartbeat:{job}",

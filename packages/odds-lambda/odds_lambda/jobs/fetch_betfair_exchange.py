@@ -4,7 +4,7 @@ Polls the Betfair Exchange API for upcoming events in a sport, fetches the
 best back/lay of each market the sport collects (Match Odds, and Over/Under
 2.5 Goals for EPL), converts them to one canonical envelope per
 event, and writes it via ``OddsWriter.store_envelope``, one snapshot per
-market. Self-schedules with proximity-based intervals matching ``fetch_oddsportal``.
+market. Self-schedules with proximity-based intervals.
 
 Replaces the previous BFE-via-OddsPortal data path that broke 2026-04-21
 when OP moved exchanges into a separate (encrypted) AJAX endpoint.
@@ -72,7 +72,7 @@ from odds_lambda.storage.shaped_snapshots import SnapshotShape, store_payload
 logger = structlog.get_logger()
 
 # Proximity-based polling cadence (hours): cheap delayed API — poll more
-# aggressively than browser-driven fetch-oddsportal. 12h+ to kickoff all poll
+# aggressively than a slow source. 12h+ to kickoff all poll
 # at 2h, matching the previous "far" band.
 CADENCE = CadenceConfig(**asdict(job_cadence("fetch-betfair-exchange")))
 # A run this long before every kickoff: the latest decision time and inside the

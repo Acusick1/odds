@@ -20,13 +20,13 @@ Each external source has a fetcher, a job (or manual script) that runs it, and a
 - [Odds API historical backfill](odds-api-backfill.md) — Acquisition manifests, the causal call planner, the executor that runs its calls, odds discover and odds backfill.
 - [Odds API ingestion service](odds-ingestion-service.md) — OddsIngestionService steps and callbacks, the fetch_logs table, and odds fetch current / odds discover upcoming.
 - [Odds API vendor facts](odds-api-facts.md) — What The Odds API bills, when its historical snapshots fall, how it rate-limits, which books and events its historical responses carry per league, and how long a backfill call takes, each with its source.
-- [OddsPortal scraper](oddsportal-scraper.md) — The OddsPortal HTTP feed client, the adapter that converts its prices, the shared oddsportal_common helpers, the results page archive reader, and odds scrape upcoming.
+- [OddsPortal client](oddsportal-scraper.md) — The OddsPortal HTTP client, one request per call, the adapter that converts its prices, the results archive reader and the shared oddsportal_common helpers.
 - [Polymarket event prices as odds snapshots](polymarket-odds-snapshots.md) — The Polymarket client and settings, how Polymarket's event markets (EPL three-way, NBA two-way) become polymarket odds snapshots, the history grid and its drop rules, attaching games to events, the backfill command and the fetch-polymarket-odds job.
-- [Results and status jobs](results-jobs.md) — update-status, fetch-scores, fetch-oddsportal-results, fetch-mlb-results and odds fetch scores: cadence, flow, heartbeats, failure handling.
+- [Results and status jobs](results-jobs.md) — update-status, fetch-scores, fetch-mlb-results, odds fetch scores and the football results the OddsPortal collector reads: cadence, flow, heartbeats, failure handling.
 - [Sport, market and book keys](sport-and-market-keys.md) — SportKey, job-name suffixes, the market-key dialects per writer, book key maps, and DataCollectionConfig defaults.
 - [The fetch-odds job](fetch-odds-job.md) — Event sync, gate, pre/post-schedule and log events of odds_lambda.jobs.fetch_odds.
-- [The fetch-oddsportal job](fetch-oddsportal-job.md) — LEAGUE_SPECS, which match feeds a run asks for and in what order they are served, the crowded kick-offs it serves from the Odds API instead, flow, cadence, alerts, heartbeats and the coverage report of odds_lambda.jobs.fetch_oddsportal.
 - [The Odds API client and per-league keys](odds-api-client.md) — TheOddsAPIClient methods, retry, the key each league spends, and unit cost per endpoint.
+- [The OddsPortal collector](oddsportal-collector.md) — The service that sends every OddsPortal request of a host, how it chooses the next one, its pace, what it stores, the crowded kick-offs it leaves to the Odds API, its heartbeat and the coverage report.
 
 ### Explanation
 

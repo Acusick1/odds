@@ -125,7 +125,7 @@ checkout "$commit"
 # The commit may define Postgres differently.
 as_odds docker compose up -d --wait postgres
 install -m 644 "$here"/odds-collector{.service,-dump.service,-dump.timer,-dump-alert.service} \
-    /etc/systemd/system/
+    "$here/odds-oddsportal.service" /etc/systemd/system/
 systemctl daemon-reload
 # The unit is the one place that names the schedule profiles.
 UV_ENV_FILE="$(systemctl show odds-collector -p Environment --value | sed -nE 's/.*"UV_ENV_FILE=([^"]*)".*/\1/p')"
