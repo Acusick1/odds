@@ -1,6 +1,7 @@
 """What the stored events say about the other games around a game at a decision time: each team's
-previous result and the kick-offs near the game's own. Read-only input to a rule, loaded by
-the one query pair the runner, the replay backtest and the parity check share."""
+previous result and previous kick-off, and the kick-offs near the game's own. Read-only input
+to a rule, loaded by the one query pair the runner, the replay backtest and the parity check
+share."""
 
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ class GameInput(StrEnum):
     """A game input a rule reads."""
 
     PREVIOUS_RESULT = "previous_result"
+    PREVIOUS_KICKOFF = "previous_kickoff"
     CONCURRENT_KICKOFFS = "concurrent_kickoffs"
 
 
@@ -74,12 +76,17 @@ class GameContext:
     game that season. A team whose previous game exists but has no result known at the
     decision time is in ``pending_results`` when the game kicked off less than
     ``RESULT_STORE_LAG`` before it, and in ``overdue_results`` otherwise; a decision with
-    either has no inputs. ``concurrent_kickoffs`` counts the game itself and every other
-    kick-off within ``CONCURRENT_WINDOW`` of its own. ``event_ids`` are the events read, the
-    game's own excluded, in id order.
+    either has no inputs. ``previous_kickoff`` holds, per side, the kick-off of that same
+    previous game whether or not its result is known, or ``None`` for a team with none.
+    ``concurrent_kickoffs`` counts the game itself and every other kick-off within
+    ``CONCURRENT_WINDOW`` of its own. ``event_ids`` are the events read, the game's own
+    excluded, in id order.
     """
 
     previous: Mapping[Outcome, PreviousResult | None] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    previous_kickoff: Mapping[Outcome, datetime | None] = field(
         default_factory=lambda: MappingProxyType({})
     )
     pending_results: tuple[Outcome, ...] = ()
@@ -106,6 +113,11 @@ class GameContext:
                 }
                 for side, previous in self.previous.items()
             }
+        if self.previous_kickoff:
+            record["previous_kickoff"] = {
+                side.value: None if kickoff is None else kickoff.isoformat()
+                for side, kickoff in self.previous_kickoff.items()
+            }
         if self.concurrent_kickoffs is not None:
             record["concurrent_kickoffs"] = self.concurrent_kickoffs
         return record or None
@@ -128,8 +140,13 @@ class GameContext:
                     values["goals_against"],
                 )
             )
+        previous_kickoff = {
+            Outcome(side): None if kickoff is None else datetime.fromisoformat(kickoff)
+            for side, kickoff in record.get("previous_kickoff", {}).items()
+        }
         return cls(
             previous=MappingProxyType(previous),
+            previous_kickoff=MappingProxyType(previous_kickoff),
             concurrent_kickoffs=record.get("concurrent_kickoffs"),
             event_ids=tuple(sorted(event_ids)),
         )
@@ -176,6 +193,27 @@ def _known_result(
     )
 
 
+async def _previous_game(
+    session: AsyncSession, event: Event, team: str, kickoff: datetime, known_at: datetime | None
+) -> Event | None:
+    """``team``'s latest game of ``event``'s league before ``kickoff`` in its season."""
+    return (
+        await session.execute(
+            select(Event)
+            .where(
+                col(Event.sport_key) == event.sport_key,
+                col(Event.id) != event.id,
+                or_(col(Event.home_team) == team, col(Event.away_team) == team),
+                col(Event.commence_time) >= season_start(kickoff, event.sport_key),
+                col(Event.commence_time) < kickoff,
+                *_stored(known_at),
+            )
+            .order_by(col(Event.commence_time).desc(), col(Event.id).desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
 async def load_game_context(
     session: AsyncSession,
     event: Event,
@@ -191,37 +229,31 @@ async def load_game_context(
     The previous game of a team is its latest earlier game of ``event``'s league in the
     season of ``kickoff``, whatever its status but a game not played (``NOT_A_GAME``); a
     team with none has ``None``, and one whose game has no result known then (``_known_result``)
-    is pending or overdue, never replaced by an older game. The concurrent count is the
-    events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of ``kickoff`` plus the game
-    itself. With ``known_at``, an event stored (``created_at``) after it does not count.
-    Kick-offs are the events' stored ones; an event keeps no history of them.
+    is pending or overdue, never replaced by an older game. Its kick-off needs no result. The
+    concurrent count is the events of ``leagues`` kicking off within ``CONCURRENT_WINDOW`` of
+    ``kickoff`` plus the game itself. With ``known_at``, an event stored (``created_at``) after
+    it does not count. Kick-offs are the events' stored ones; an event keeps no history of them.
     """
     previous: dict[Outcome, PreviousResult | None] = {}
     pending: list[Outcome] = []
     overdue: list[Outcome] = []
     ids: set[int] = set()
-    if GameInput.PREVIOUS_RESULT in inputs:
+    previous_kickoff: dict[Outcome, datetime | None] = {}
+    wants_result = GameInput.PREVIOUS_RESULT in inputs
+    wants_kickoff = GameInput.PREVIOUS_KICKOFF in inputs
+    if wants_result or wants_kickoff:
         for side, team in ((Outcome.HOME, event.home_team), (Outcome.AWAY, event.away_team)):
-            found = (
-                await session.execute(
-                    select(Event)
-                    .where(
-                        col(Event.sport_key) == event.sport_key,
-                        col(Event.id) != event.id,
-                        or_(col(Event.home_team) == team, col(Event.away_team) == team),
-                        col(Event.commence_time) >= season_start(kickoff, event.sport_key),
-                        col(Event.commence_time) < kickoff,
-                        *_stored(known_at),
-                    )
-                    .order_by(col(Event.commence_time).desc(), col(Event.id).desc())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
+            found = await _previous_game(session, event, team, kickoff, known_at)
+            if found is not None:
+                assert found.id is not None  # noqa: S101
+                ids.add(found.id)
+            if wants_kickoff:
+                previous_kickoff[side] = None if found is None else found.commence_time
+            if not wants_result:
+                continue
             if found is None:
                 previous[side] = None
                 continue
-            assert found.id is not None  # noqa: S101
-            ids.add(found.id)
             result = _known_result(found, team, decision_time, known_at)
             previous[side] = result
             if result is None:
@@ -248,6 +280,7 @@ async def load_game_context(
         concurrent = len(near) + 1
     return GameContext(
         previous=MappingProxyType(previous),
+        previous_kickoff=MappingProxyType(previous_kickoff),
         pending_results=tuple(pending),
         overdue_results=tuple(overdue),
         concurrent_kickoffs=concurrent,

@@ -53,6 +53,7 @@ pytestmark = pytest.mark.integration
 BOTH = frozenset({GameInput.PREVIOUS_RESULT, GameInput.CONCURRENT_KICKOFFS})
 PREVIOUS = frozenset({GameInput.PREVIOUS_RESULT})
 CONCURRENT = frozenset({GameInput.CONCURRENT_KICKOFFS})
+PREVIOUS_KICKOFF = frozenset({GameInput.PREVIOUS_KICKOFF})
 EPL = ("soccer_epl",)
 SIX_DAYS_BEFORE = KICKOFF - timedelta(days=6)
 FIVE_DAYS_BEFORE = KICKOFF - timedelta(days=5)
@@ -128,6 +129,67 @@ class TestPreviousResult:
         previous = (await load(pglite_async_session, PREVIOUS)).previous[Outcome.HOME]
 
         assert previous is not None and previous.event_id == 2
+
+
+class TestPreviousKickoff:
+    async def test_each_team_gets_its_previous_kickoff_without_waiting_for_its_result(
+        self, add_game: AddGame, decided_game: Event, pglite_async_session: AsyncSession
+    ) -> None:
+        last_night = T - timedelta(hours=10)
+        await add_game(2, last_night, "Arsenal", "Everton")
+        await add_game(3, FIVE_DAYS_BEFORE, "Brentford", "Chelsea", score=(2, 1))
+
+        game = await load(pglite_async_session, PREVIOUS_KICKOFF)
+
+        assert dict(game.previous_kickoff) == {
+            Outcome.HOME: last_night,
+            Outcome.AWAY: FIVE_DAYS_BEFORE,
+        }
+        assert dict(game.previous) == {} and game.unknown_results == ()
+        assert game.event_ids == (2, 3)
+
+    async def test_a_game_not_played_is_skipped(
+        self, add_game: AddGame, decided_game: Event, pglite_async_session: AsyncSession
+    ) -> None:
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton", score=(3, 0))
+        await add_game(3, FIVE_DAYS_BEFORE, "Arsenal", "Spurs", status="cancelled")
+        await add_game(4, FIVE_DAYS_BEFORE, "Arsenal", "Villa", status="postponed")
+        await add_game(5, FIVE_DAYS_BEFORE, "Arsenal", "Leeds", status="unmatched")
+
+        game = await load(pglite_async_session, PREVIOUS_KICKOFF)
+
+        assert game.previous_kickoff[Outcome.HOME] == SIX_DAYS_BEFORE
+
+    async def test_a_team_with_no_earlier_game_that_season_has_none(
+        self, add_game: AddGame, decided_game: Event, pglite_async_session: AsyncSession
+    ) -> None:
+        await add_game(2, datetime(2025, 5, 25, 15, 0, tzinfo=UTC), "Brentford", "Chelsea")
+
+        game = await load(pglite_async_session, PREVIOUS_KICKOFF)
+
+        assert dict(game.previous_kickoff) == {Outcome.HOME: None, Outcome.AWAY: None}
+        assert game.event_ids == ()
+
+    async def test_an_event_stored_after_the_run_does_not_count(
+        self, add_game: AddGame, decided_game: Event, pglite_async_session: AsyncSession
+    ) -> None:
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton")
+        await add_game(3, FIVE_DAYS_BEFORE, "Arsenal", "Spurs", stored_at=T + timedelta(minutes=5))
+
+        game = await load(pglite_async_session, PREVIOUS_KICKOFF, known_at=T + timedelta(minutes=1))
+
+        assert game.previous_kickoff[Outcome.HOME] == SIX_DAYS_BEFORE and game.event_ids == (2,)
+
+    async def test_with_the_previous_result_both_read_the_same_game(
+        self, add_game: AddGame, decided_game: Event, pglite_async_session: AsyncSession
+    ) -> None:
+        last_night = T - timedelta(hours=10)
+        await add_game(2, last_night, "Arsenal", "Everton")
+
+        game = await load(pglite_async_session, PREVIOUS | PREVIOUS_KICKOFF)
+
+        assert game.previous_kickoff[Outcome.HOME] == last_night
+        assert game.pending_results == (Outcome.HOME,) and game.event_ids == (2,)
 
 
 class TestFirstMatchOfTheSeason:
@@ -579,6 +641,34 @@ class TestDecidingRule:
         assert not decision.missed and decision.bets_placed == 1
 
 
+class TestDecidingOnPreviousKickoff:
+    async def test_a_pending_previous_game_is_decided_and_recorded(
+        self,
+        pglite_async_session: AsyncSession,
+        add_game: AddGame,
+        registry: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setitem(
+            RULES, "exchange_gap", replace(RULES["exchange_gap"], game_inputs=PREVIOUS_KICKOFF)
+        )
+        # The declaration is in the rule hash, so the candidate records the new one.
+        (registry / "gap.yaml").write_text(yaml.safe_dump(candidate().model_dump(mode="json")))
+        last_night = T - timedelta(hours=10)
+        await seed(pglite_async_session, 1, (2.2, 3.0, 3.0))
+        await add_game(2, last_night, "Arsenal", "Everton")
+        await pglite_async_session.commit()
+
+        await decide(pglite_async_session)
+
+        [decision] = await decisions_of_event_one(pglite_async_session)
+        assert not decision.missed and decision.bets_placed == 1
+        assert decision.input_event_ids == [2]
+        assert decision.input_fixture == {
+            "previous_kickoff": {"home": last_night.isoformat(), "away": None}
+        }
+
+
 class TestReplayAndParity:
     async def _replay_event_one(
         self, session: AsyncSession, add_game: AddGame, *, arsenal_result: bool
@@ -783,6 +873,67 @@ class TestParityReplaysRecordedValues:
         assert d.status is ParityStatus.MISMATCH and d.replayed == ()
 
 
+@pytest.fixture
+def home_rested_six_days(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rule that bets ``exchange_gap``'s bets only when the home team's previous kick-off was
+    six days before the game's own."""
+    from odds_lambda.candidate_rules.gap import GapParams, exchange_gap
+
+    def rule(state: Any, params: GapParams) -> Any:
+        previous = state.game.previous_kickoff[Outcome.HOME]
+        if previous is None or state.kickoff - previous != timedelta(days=6):
+            return []
+        return exchange_gap(state, params)
+
+    monkeypatch.setitem(
+        RULES,
+        "exchange_gap",
+        replace(RULES["exchange_gap"], function=rule, game_inputs=PREVIOUS_KICKOFF),
+    )
+    # The rule lives in this module, which the code hash cannot follow.
+    monkeypatch.setattr("tests.integration.test_candidate_backtest.rule_sha256", lambda _: "a" * 64)
+
+
+RECORDED_KICKOFFS = {"previous_kickoff": {"home": SIX_DAYS_BEFORE.isoformat(), "away": None}}
+
+
+class TestParityReplaysRecordedKickoffs:
+    async def _decision(
+        self, session: AsyncSession, add_game: AddGame, record: dict[str, Any]
+    ) -> None:
+        from tests.integration.test_candidate_parity import add_event
+
+        ids = await add_event(session)
+        await add_game(2, SIX_DAYS_BEFORE, "Arsenal", "Everton")
+        await add_decision(session, ids, [("home", "bet365", 2.2)], event_ids=[2], game=record)
+        await session.commit()
+
+    async def _parity(self, session: AsyncSession) -> Any:
+        [d] = (await check_parity(session, candidate())).decisions
+        return d
+
+    async def test_a_rescheduled_previous_game_leaves_the_replay_unchanged(
+        self, pglite_async_session: AsyncSession, add_game: AddGame, home_rested_six_days: None
+    ) -> None:
+        await self._decision(pglite_async_session, add_game, RECORDED_KICKOFFS)
+        previous = await pglite_async_session.get(Event, 2)
+        assert previous is not None
+        previous.commence_time += timedelta(days=1)
+        await pglite_async_session.commit()
+
+        assert (await self._parity(pglite_async_session)).status is ParityStatus.MATCH
+
+    async def test_a_different_record_replays_different_bets(
+        self, pglite_async_session: AsyncSession, add_game: AddGame, home_rested_six_days: None
+    ) -> None:
+        record = {"previous_kickoff": {"home": FIVE_DAYS_BEFORE.isoformat(), "away": None}}
+        await self._decision(pglite_async_session, add_game, record)
+
+        d = await self._parity(pglite_async_session)
+
+        assert d.status is ParityStatus.MISMATCH and d.replayed == ()
+
+
 class TestRecordRoundTrip:
     async def test_a_context_survives_its_record(self) -> None:
         record = GameContext.from_record(RECORDED_GAME, [4, 2])
@@ -790,6 +941,11 @@ class TestRecordRoundTrip:
         assert previous == PreviousResult(2, SIX_DAYS_BEFORE, 3, 0)
         assert record.previous[Outcome.AWAY] is None and record.concurrent_kickoffs == 2
         assert record.event_ids == (2, 4) and record.to_record() == RECORDED_GAME
+
+    async def test_previous_kickoffs_survive_their_record(self) -> None:
+        record = GameContext.from_record(RECORDED_KICKOFFS, [2])
+        assert dict(record.previous_kickoff) == {Outcome.HOME: SIX_DAYS_BEFORE, Outcome.AWAY: None}
+        assert dict(record.previous) == {} and record.to_record() == RECORDED_KICKOFFS
 
     async def test_nothing_declared_records_nothing(self) -> None:
         assert GameContext().to_record() is None
