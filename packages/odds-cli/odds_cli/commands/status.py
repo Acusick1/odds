@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import typer
 from odds_core.config import get_settings
 from odds_core.database import async_session_maker
+from odds_core.models import EventStatus, OddsSnapshot, Price
 from odds_core.time import CALENDAR_YEAR_SPORTS
 from odds_core.vocabulary import Source
 from odds_lambda.fetch_tier import FetchTier
@@ -34,8 +35,10 @@ async def _show_status(verbose: bool) -> None:
         async with async_session_maker() as session:
             reader = OddsReader(session)
 
-            # Get database stats
-            stats = await reader.get_database_stats()
+            events_by_status = await reader.count_events_by_status()
+            price_rows = await reader.estimate_row_count(Price)
+            snapshot_rows = await reader.estimate_row_count(OddsSnapshot)
+            quota_by_key = await reader.get_latest_quota_by_key(get_settings().api)
 
             # Get latest fetch log
             fetch_logs = await reader.get_fetch_logs(limit=1)
@@ -61,15 +64,16 @@ async def _show_status(verbose: bool) -> None:
                 table.add_row("Last Fetch", "[yellow]No fetches yet[/yellow]")
 
             # Events
-            events_by_status = stats.get("events_by_status", {})
-            table.add_row("Events (Scheduled)", f"{events_by_status.get('scheduled', 0):,}")
-            table.add_row("Events (Total)", f"{stats.get('total_events', 0):,}")
+            table.add_row(
+                "Events (Scheduled)", f"{events_by_status.get(EventStatus.SCHEDULED, 0):,}"
+            )
+            table.add_row("Events (Total)", f"{sum(events_by_status.values()):,}")
 
-            table.add_row("Price Rows", f"{stats.get('total_price_rows', 0):,}")
-            table.add_row("Snapshots", f"{stats.get('total_snapshots', 0):,}")
+            table.add_row("Price Rows", _estimate_text(price_rows))
+            table.add_row("Snapshot Rows", _estimate_text(snapshot_rows))
 
             # API quota, one row per key
-            for index, key_quota in stats["api_quota_by_key"].items():
+            for index, key_quota in quota_by_key.items():
                 quota_remaining = key_quota.remaining
                 quota_percent = key_quota.fraction * 100
                 quota_color = (
@@ -91,7 +95,7 @@ async def _show_status(verbose: bool) -> None:
                 status_table.add_column("Count", justify="right")
 
                 for status, count in events_by_status.items():
-                    status_table.add_row(status.title(), f"{count:,}")
+                    status_table.add_row(status.value.title(), f"{count:,}")
 
                 console.print(status_table)
 
@@ -133,6 +137,10 @@ async def _show_status(verbose: bool) -> None:
     except Exception as e:
         console.print(f"\n[bold red]✗ Failed to get status: {str(e)}[/bold red]")
         raise typer.Exit(code=1) from e
+
+
+def _estimate_text(rows: int | None) -> str:
+    return "unknown" if rows is None else f"≈ {rows:,}"
 
 
 def _projection_text(projection: BurnProjection | None) -> str:

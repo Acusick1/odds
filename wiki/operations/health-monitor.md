@@ -44,6 +44,7 @@ sources:
   - odds_lambda.scheduling.backends.local.LocalSchedulerBackend.get_outstanding_job_names
   - odds_lambda.health_monitor.check_system_health
   - odds_lambda.health_monitor.HealthMetrics
+  - odds_lambda.health_monitor.STATEMENT_TIMEOUT
   - odds_lambda.health_monitor.HealthStatus
   - odds_lambda.jobs.check_health.main
   - odds_core.alerts.ping_dead_mans_switch
@@ -57,7 +58,9 @@ sources:
   - odds_cli.commands.status._show_quota
   - odds_cli.commands.status.coverage_table
   - odds_cli.commands.scheduler.health
-  - odds_lambda.storage.readers.OddsReader.get_database_stats
+  - odds_lambda.storage.readers.OddsReader.count_events_by_status
+  - odds_lambda.storage.readers.OddsReader.estimate_row_count
+  - odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key
   - odds_lambda.storage.readers.OddsReader.get_fetch_logs
   - odds_lambda.storage.readers.OddsReader.get_quota_burn
   - odds_lambda.storage.readers.burn_projection
@@ -71,7 +74,7 @@ status: stable
 
 # Health monitor, check-health job and odds status
 
-`odds_lambda.jobs.check_health.main` runs `odds_lambda.health_monitor.check_system_health` inside `job_alert_context("check-health")`, pings the external [dead-man's switch](#dead-mans-switch), and then books itself 60 minutes ahead through a raw backend call (no pre-schedule; a failed booking sends a `scheduling_failure:check-health` critical; see [self-scheduling](../scheduling/self-scheduling.md)). It is global and in the default production `odds_core.config.SchedulerConfig.bootstrap_jobs` (the same list that holds the per-league jobs), so it runs on the production host against the production database, where every job's heartbeat lands ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)). `odds_lambda.health_monitor.check_system_health` collects `odds_lambda.health_monitor.HealthMetrics`, then runs, in order:
+`odds_lambda.jobs.check_health.main` runs `odds_lambda.health_monitor.check_system_health` inside `job_alert_context("check-health")`, pings the external [dead-man's switch](#dead-mans-switch), and then books itself 60 minutes ahead through a raw backend call (no pre-schedule; a failed booking sends a `scheduling_failure:check-health` critical; see [self-scheduling](../scheduling/self-scheduling.md)). It is global and in the default production `odds_core.config.SchedulerConfig.bootstrap_jobs` (the same list that holds the per-league jobs), so it runs on the production host against the production database, where every job's heartbeat lands ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)). `odds_lambda.health_monitor.check_system_health` runs, in order:
 
 1. `odds_lambda.health_monitor.HealthMonitor.check_stale_sources`: per collection source, league and market, active hours without a new snapshot of that market versus a threshold derived from the source's cadence, only while the database has events the source should price. Each stale market sends its own critical `stale_data:<source>:<sport>:<market>` ([Stale-data check](#stale-data-check)). It is followed by the MLB schedule check and by `odds_lambda.health_monitor.HealthMonitor.check_missing_betfair_closes`, one critical `missing_betfair_close` listing football events whose Betfair [close](../foundations/glossary.md#close) was not collected ([Betfair close check](#betfair-close-check)).
 2. `odds_lambda.health_monitor.HealthMonitor.check_api_quota`: for each Odds API key, `api_quota_remaining` of the latest `fetch_logs` row of the leagues that spend it (`odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key`; rows over 31 days old or without `api_quota_used` are ignored, so an off-season key raises nothing), as a fraction of the key's plan, `api_quota_used` plus `api_quota_remaining` of that row; below 0.1 alert `quota_critical:key<N>`, below 0.2 `quota_low:key<N>`, N the key's index ([keys](../collection/odds-api-client.md#retry-and-keys)). It is the only quota alert; it fires when the condition starts and reminds every `stale_reminder_minutes` ([odds-api-quota](../collection/odds-api-quota.md)).
@@ -183,7 +186,8 @@ A job inside [`odds_core.alerts.job_alert_context`](alerts.md#delivery) inserts 
 ## Failure handling
 
 - If any step raises, the monitor sends `health_check_failure` (critical) and returns an unhealthy `odds_lambda.health_monitor.HealthStatus` instead of raising. `check_health` therefore writes a heartbeat after a failed run, and it schedules after the work, so an exception that did escape would end the chain (#438).
-- `odds_lambda.health_monitor.HealthMetrics` is returned in `odds_lambda.health_monitor.HealthStatus` and logged but never sent to Discord; only issue strings are alerted (#384).
+- Each statement of the check is cancelled after `odds_lambda.health_monitor.STATEMENT_TIMEOUT` (60 s), which raises as above and alerts once per reminder interval, so a query that has outgrown its table alerts and the checks after it are skipped until the next run. Under `SCHEDULER_DRY_RUN` no alert is sent and the job still passes the deploy smoke, so only the log shows it. The limit is set in every transaction of the check's own session and applies to no other job.
+- `odds_lambda.health_monitor.HealthMetrics` holds the hours since the newest snapshot, and the quota per key and 24 h error count that the quota and data-quality checks read. It is returned in `odds_lambda.health_monitor.HealthStatus` and logged but never sent to Discord; only issue strings are alerted (#384).
 
 ## Alert path
 
@@ -193,7 +197,7 @@ A job inside [`odds_core.alerts.job_alert_context`](alerts.md#delivery) inserts 
 
 `odds_cli.commands.status` is the on-demand view of the same tables. It prints Rich tables only; there is no machine-readable output.
 
-- `odds status show [--verbose]`: latest fetch (minutes ago, tick or cross), event counts by status, price-row and snapshot totals (snapshots counted as distinct event and snapshot-time pairs), one quota row per key from `odds_lambda.storage.readers.OddsReader.get_database_stats`; `--verbose` adds data-quality rows from the last 24 h (limit 10).
+- `odds status show [--verbose]`: latest fetch (minutes ago, tick or cross), event counts by status (`odds_lambda.storage.readers.OddsReader.count_events_by_status`), estimated price and snapshot rows (`≈`, one snapshot row per market; `unknown` for a table never analyzed; `odds_lambda.storage.readers.OddsReader.estimate_row_count`), one quota row per key from `odds_lambda.storage.readers.OddsReader.get_latest_quota_by_key`; `--verbose` adds data-quality rows from the last 24 h (limit 10).
 - `odds status quota`: latest quota and plan size per key, its burn projection, and, for each key, the last 10 `odds_core.models.FetchLog` rows of its leagues that have a quota (`odds_cli.commands.status._show_quota`). The projection (`odds_lambda.storage.readers.OddsReader.get_quota_burn`) is the spend per day and the days the balance lasts, from the key's readings of the last 7 days after its latest reset (a reading above the one before it); with under a day of such readings it prints `unknown` (`odds_lambda.storage.readers.burn_projection`). The web UI's status strip shows the same projection. Rows with a null quota are skipped ([odds-api-quota](../collection/odds-api-quota.md#where-quota-is-recorded-alerted-and-checked)); when none has a quota it prints `No fetch log records an API quota`. A failure to read prints the error and exits 1.
 - `odds status coverage [--sport KEY]` (default `soccer_epl`): one row per season and price source, giving the season's event count and, per tier from opening to in-play, the distinct events the source has a snapshot of in that tier, with a total per source over all seasons and `-` for an empty cell (`odds_cli.commands.status.coverage_table`). Every season lists each source the sport has any snapshot from, so a source a season lacks has `-` in every tier cell; a sport with no snapshots at all gives each season one row with `-` for source and tiers. `odds_lambda.storage.readers.OddsReader.get_snapshot_coverage` returns the counts as an `odds_lambda.storage.readers.SnapshotCoverage`: it tiers every snapshot of the sport by `odds_lambda.tier_utils.snapshot_tiers` over its event's snapshots (`odds_lambda.tier_utils.tiers_by_event`), so an FDUK opening, stamped at its collection deadline, falls in whichever tier that deadline does ([historical ingest](../collection/historical-ingest-scripts.md)), and keys seasons by the year `odds_core.time.season_start` gives (seasons from 1 August, labelled like `2024-25`, or the calendar year for MLB, labelled by the year). It reads every snapshot row of the sport: on the production database in November 2026 (about 680,000 EPL snapshots) `odds status coverage` took 20 s.
 - `odds scheduler health` (not part of `odds status`): prints a green or red overall status, the backend name, the passed and failed checks and any details from `odds_lambda.scheduling.backends.base.SchedulerBackend.health_check`, and exits 1 when unhealthy or on error.

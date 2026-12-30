@@ -228,6 +228,24 @@ class TestSmokeCommand:
         assert result.exit_code == 0
         assert recorder.ran_bases == {"fetch-oddsportal", "fetch-espn-games"}
 
+    def test_reports_the_duration_of_each_job_that_ran(self) -> None:
+        settings = _settings(["agent-run", "fetch-espn-games", "check-health"], ["soccer_epl"])
+        recorder = _JobRecorder(fail_bases={"fetch-espn-games"})
+        # Each run reads the clock at its start and end: check-health first, then the failure.
+        with patch(
+            "odds_cli.commands.scheduler.perf_counter", side_effect=[10.0, 11.5, 20.0, 82.0]
+        ):
+            result = _invoke_smoke([], settings, recorder)
+
+        rows = {
+            cells[0]: cells[1:3]
+            for line in result.output.splitlines()
+            if len(cells := [cell.strip() for cell in line.strip("│").split("│")]) == 4
+        }
+        assert rows["check-health"] == ["PASS", "1.5s"]
+        assert rows["fetch-espn-games-epl"] == ["FAIL", "62.0s"]
+        assert rows["agent-run-epl"] == ["SKIP", ""]
+
 
 class TestRunOnceCommand:
     """``odds scheduler run-once`` requires a sport for per-sport jobs."""

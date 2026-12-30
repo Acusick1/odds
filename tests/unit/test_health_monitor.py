@@ -9,7 +9,6 @@ import pytest
 from odds_core.config import AlertConfig, APIConfig, SchedulerConfig, Settings
 from odds_core.vocabulary import Market
 from odds_lambda.health_monitor import (
-    HealthMetrics,
     HealthMonitor,
     HealthStatus,
     QuotaReading,
@@ -132,51 +131,12 @@ class TestHealthMonitor:
         assert readings[0].fraction < mock_settings.alerts.quota_critical_threshold
 
     @pytest.mark.asyncio
-    async def test_collect_metrics_returns_full_metrics(self, mock_session, mock_settings):
-        """Should collect all health metrics."""
-        monitor = HealthMonitor(mock_session, mock_settings)
-
-        with patch("odds_lambda.storage.readers.OddsReader") as mock_reader_class:
-            mock_reader = AsyncMock()
-            mock_reader.get_database_stats.return_value = {
-                "api_quota_by_key": {0: KeyQuota(("soccer_epl",), 15000, 5000)},
-                "events_by_status": {
-                    "scheduled": 10,
-                    "live": 2,
-                    "final": 100,
-                },
-            }
-            mock_reader_class.return_value = mock_reader
-
-            # Mock shared snapshot query and check methods
-            with patch.object(monitor, "_get_hours_since_latest_snapshot", return_value=0.5):
-                with patch.object(monitor, "check_data_quality", return_value=(True, 2)):
-                    metrics = await monitor.collect_metrics()
-
-            assert isinstance(metrics, HealthMetrics)
-            assert metrics.api_quota_by_key == {0: 15000}
-            assert metrics.hours_since_last_fetch is not None
-            assert metrics.data_quality_errors_24h == 2
-            assert metrics.events_scheduled == 10
-            assert metrics.events_live == 2
-            assert metrics.events_final == 100
-
-    @pytest.mark.asyncio
     async def test_check_system_health_all_healthy(self, mock_session, mock_settings):
         """Should return overall healthy when all checks pass."""
         monitor = HealthMonitor(mock_session, mock_settings)
 
         # Mock all checks to return healthy
-        with patch.object(monitor, "collect_metrics") as mock_collect:
-            mock_collect.return_value = HealthMetrics(
-                hours_since_last_fetch=0.5,
-                api_quota_by_key={0: 15000},
-                data_quality_errors_24h=2,
-                events_scheduled=5,
-                events_live=0,
-                events_final=50,
-            )
-
+        with patch.object(monitor, "_get_hours_since_latest_snapshot", return_value=0.5):
             with (
                 patch.object(monitor, "check_stale_sources", return_value=[]),
                 patch.object(monitor, "check_missing_betfair_closes", return_value=[]),
@@ -208,17 +168,7 @@ class TestHealthMonitor:
         """Should send alerts when issues detected."""
         monitor = HealthMonitor(mock_session, mock_settings)
 
-        # Mock metrics
-        with patch.object(monitor, "collect_metrics") as mock_collect:
-            mock_collect.return_value = HealthMetrics(
-                hours_since_last_fetch=3.0,
-                api_quota_by_key={0: 1000},
-                data_quality_errors_24h=15,
-                events_scheduled=0,
-                events_live=0,
-                events_final=50,
-            )
-
+        with patch.object(monitor, "_get_hours_since_latest_snapshot", return_value=3.0):
             # Mock checks to return unhealthy
             with (
                 patch.object(monitor, "check_missing_betfair_closes", return_value=[]),
@@ -266,9 +216,11 @@ class TestHealthMonitor:
         """Should handle errors gracefully and return unhealthy status."""
         monitor = HealthMonitor(mock_session, mock_settings)
 
-        # Mock collect_metrics to raise exception
+        # The first query raises
         with patch.object(
-            monitor, "collect_metrics", side_effect=Exception("Database connection error")
+            monitor,
+            "_get_hours_since_latest_snapshot",
+            side_effect=Exception("Database connection error"),
         ):
             # Mock _send_alert to not raise
             with patch.object(monitor, "_send_alert", return_value=False):
@@ -277,6 +229,24 @@ class TestHealthMonitor:
         assert status.overall_healthy is False
         assert len(status.issues_detected) == 1
         assert "Database connection error" in status.issues_detected[0]
+
+    @pytest.mark.asyncio
+    async def test_failure_alert_is_sent_when_the_rollback_fails_too(
+        self, mock_session: AsyncMock, mock_settings: Settings
+    ) -> None:
+        """A connection that died unnoticed raises again when the session rolls back."""
+        mock_session.execute.side_effect = ConnectionError("connection is closed")
+        mock_session.rollback.side_effect = [ConnectionError("connection is closed"), None]
+        monitor = HealthMonitor(mock_session, mock_settings)
+
+        with (
+            patch("odds_core.alerts.alert_manager.enabled", True),
+            patch("odds_core.alerts.alert_manager.alert", new_callable=AsyncMock) as send,
+        ):
+            await monitor.check_system_health()
+
+        send.assert_awaited_once()
+        assert send.await_args.args[0].startswith("🚨 Health check failed")
 
     @pytest.mark.asyncio
     async def test_check_job_heartbeats_healthy(self, mock_session, mock_settings):
@@ -440,17 +410,7 @@ class TestCheckScheduleChains:
                 ("check_persistent_unmatched_outcomes", []),
                 ("purge_old_heartbeats", 0),
                 ("purge_old_job_runs", 0),
-                (
-                    "collect_metrics",
-                    HealthMetrics(
-                        hours_since_last_fetch=0.1,
-                        api_quota_by_key={},
-                        data_quality_errors_24h=0,
-                        events_scheduled=1,
-                        events_live=0,
-                        events_final=0,
-                    ),
-                ),
+                ("_get_hours_since_latest_snapshot", 0.1),
             )
         ]
         for p in healthy:
@@ -490,17 +450,7 @@ class TestQuotaAlerts:
                 ("check_persistent_unmatched_outcomes", []),
                 ("purge_old_heartbeats", 0),
                 ("purge_old_job_runs", 0),
-                (
-                    "collect_metrics",
-                    HealthMetrics(
-                        hours_since_last_fetch=0.1,
-                        api_quota_by_key={0: 30, 1: 450},
-                        data_quality_errors_24h=0,
-                        events_scheduled=1,
-                        events_live=0,
-                        events_final=0,
-                    ),
-                ),
+                ("_get_hours_since_latest_snapshot", 0.1),
             )
         ]
         with ExitStack() as stack:

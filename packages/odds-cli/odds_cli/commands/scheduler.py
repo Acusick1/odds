@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from time import perf_counter
+from typing import TYPE_CHECKING, NamedTuple
 
 import structlog
 import typer
@@ -18,6 +19,13 @@ if TYPE_CHECKING:
 app = typer.Typer()
 console = Console()
 logger = structlog.get_logger()
+
+
+class _SmokeResult(NamedTuple):
+    job: str
+    passed: bool
+    seconds: float
+    error: str
 
 
 def _print_scheduled_jobs(con: Console, jobs: list[ScheduledJob]) -> None:
@@ -353,7 +361,7 @@ def smoke(
     Derives the job set from ``scheduler.bootstrap_jobs`` (the same single
     source of truth ``start`` uses), expands per-sport jobs into one run per
     target sport (``resolve_target_sports``), runs each once, and prints a
-    per-job pass/fail table.
+    per-job table of pass/fail and duration.
     Exits non-zero (exit code = number of failed jobs) if any job fails.
 
     ``agent-run`` is skipped by default (never place bets during a deploy
@@ -463,19 +471,20 @@ def smoke(
         f"dry_run: {app_settings.scheduler.dry_run}[/dim]\n"
     )
 
-    async def _run_all() -> list[tuple[str, bool, str]]:
-        results: list[tuple[str, bool, str]] = []
+    async def _run_all() -> list[_SmokeResult]:
+        results: list[_SmokeResult] = []
         for name in to_run:
             base_name, sport = resolve_job_name(name)
             ctx = JobContext(sport=sport) if sport else JobContext()
+            started = perf_counter()
             try:
                 job_func = get_job_function(base_name)
                 await job_func(ctx)
-                results.append((name, True, ""))
+                results.append(_SmokeResult(name, True, perf_counter() - started, ""))
                 console.print(f"[green]  ✓ {name}[/green]")
             except Exception as e:  # noqa: BLE001 — one failure must not abort the rest
                 logger.error("smoke_job_failed", job=name, error=str(e), exc_info=True)
-                results.append((name, False, str(e)))
+                results.append(_SmokeResult(name, False, perf_counter() - started, str(e)))
                 console.print(f"[red]  ✗ {name}: {e}[/red]")
         return results
 
@@ -486,15 +495,16 @@ def smoke(
     table = Table(show_header=True, header_style="bold cyan")
     table.add_column("Job", style="white")
     table.add_column("Result", style="white")
+    table.add_column("Duration", justify="right")
     table.add_column("Detail", style="dim")
-    for name, ok, detail in results:
-        result_cell = "[green]PASS[/green]" if ok else "[red]FAIL[/red]"
-        table.add_row(name, result_cell, detail)
+    for result in results:
+        result_cell = "[green]PASS[/green]" if result.passed else "[red]FAIL[/red]"
+        table.add_row(result.job, result_cell, f"{result.seconds:.1f}s", result.error)
     for name, reason in skipped:
-        table.add_row(name, "[yellow]SKIP[/yellow]", reason)
+        table.add_row(name, "[yellow]SKIP[/yellow]", "", reason)
     console.print(table)
 
-    failed = [name for name, ok, _ in results if not ok]
+    failed = [result.job for result in results if not result.passed]
     passed = len(results) - len(failed)
     console.print(f"\n[bold]{passed} passed, {len(failed)} failed, {len(skipped)} skipped[/bold]")
 
