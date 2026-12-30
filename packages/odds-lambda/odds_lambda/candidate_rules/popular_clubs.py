@@ -17,8 +17,8 @@ from typing import NamedTuple
 
 
 class SourceClub(NamedTuple):
-    name: str
-    average: int
+    source_name: str
+    home_attendance: int
 
 
 HOME_ATTENDANCE_2018_19: Mapping[str, SourceClub] = MappingProxyType(
