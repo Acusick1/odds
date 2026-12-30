@@ -455,6 +455,19 @@ class TestGamesMovedToTheOddsApi:
         assert site.served() == [("stays", "1x2")]
         assert scrape.feeds.moved == 1
 
+    async def test_a_moved_game_inside_its_window_is_not_due(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        moved_at = NOW + timedelta(minutes=65)
+        site.listings[CHAMPIONSHIP.listing_path] = [_event("moved", moved_at)]
+
+        scrape = await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == []
+        assert (scrape.feeds.planned, scrape.feeds.next_due) == (0, None)
+
     async def test_a_routine_feed_of_a_moved_game_never_lands_in_its_windows(
         self, time: VirtualTime, site: FakeSite
     ) -> None:
