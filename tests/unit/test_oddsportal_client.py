@@ -9,7 +9,7 @@ import math
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -22,14 +22,19 @@ from odds_lambda.oddsportal_client import (
     FEED_MARKETS,
     FEED_SERVED,
     MAX_FEED_AGE_SECONDS,
+    MAX_HOLD,
     BookmakerContext,
     BookmakerPrices,
     ListingEvent,
     OddsPortalClient,
     OddsPortalError,
+    OddsPortalHeld,
+    OddsPortalThrottled,
     RequestPacer,
+    SiteHold,
     _age_seconds,
     _Response,
+    _retry_after,
     decrypt_payload,
     extract_market,
     parse_archive_path,
@@ -38,6 +43,8 @@ from odds_lambda.oddsportal_client import (
     select_main_line_window,
 )
 from structlog.testing import capture_logs
+
+from tests.virtual_time import VirtualTime
 
 Encrypt = Callable[..., str]
 
@@ -287,11 +294,18 @@ class FakeClient(OddsPortalClient):
     responses."""
 
     def __init__(
-        self, responses: list[Any], request_delay: float = 0.0, pacer: RequestPacer | None = None
+        self,
+        responses: list[Any],
+        request_delay: float = 0.0,
+        pacer: RequestPacer | None = None,
+        hold: SiteHold | None = None,
     ) -> None:
         self.answers: list[str] = []
         super().__init__(
-            request_delay=request_delay, pacer=pacer, on_feed_response=self.answers.append
+            request_delay=request_delay,
+            pacer=pacer,
+            on_feed_response=self.answers.append,
+            hold=hold or SiteHold(),
         )
         self.responses = list(responses)
         self.requests: list[tuple[str, dict[str, str]]] = []
@@ -313,8 +327,9 @@ class FakeClient(OddsPortalClient):
         response = self.responses.pop(0)
         if isinstance(response, BaseException):
             raise response
-        status, text, *age = response
-        return _Response(status, text, age[0] if age else None)
+        status, text, *rest = response
+        age, retry_after = (*rest, None, None)[:2]
+        return _Response(status, text, age, retry_after)
 
 
 PROXY_503 = "URL:/ajax-sport-country-tournament-archive_/1/SY30SsKF/X0X1/1/0/page/1/ Status: 503"
@@ -449,12 +464,68 @@ class TestClientRequests:
 
         assert len(client.requests) == 3
 
-    async def test_429_is_retried(self, sleeps: list[float]) -> None:
-        client = FakeClient([(429, ""), (200, EMPTY_LISTING)])
+    async def test_a_throttled_page_is_not_asked_for_again_at_once(
+        self, sleeps: list[float]
+    ) -> None:
+        client = FakeClient([(429, "")])
 
-        await client.fetch_listing("/x/")
+        with pytest.raises(OddsPortalThrottled, match="HTTP 429"):
+            await client.fetch_listing("/x/")
 
-        assert len(client.requests) == 2
+        assert len(client.requests) == 1
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            (None, None),
+            ("120", timedelta(minutes=2)),
+            ("Mon, 28 Dec 2026 12:05:00 GMT", timedelta(minutes=5)),
+            ("Mon, 28 Dec 2026 11:00:00 GMT", None),
+            ("0", None),
+            ("-5", None),
+            ("soon", None),
+            ("99999999999999999999", MAX_HOLD),
+            ("Fri, 31 Dec 9999 23:59:59 GMT", MAX_HOLD),
+        ],
+    )
+    def test_the_wait_the_site_asks_for(self, raw: str | None, expected: timedelta | None) -> None:
+        assert _retry_after(raw, datetime(2026, 12, 28, 12, 0, tzinfo=UTC)) == expected
+
+    @pytest.mark.parametrize("throttled", [(429, ""), (200, "URL:/x/ Status: 429")])
+    async def test_no_client_sends_a_request_while_the_site_asks_for_none(
+        self, sleeps: list[float], throttled: tuple[int, str]
+    ) -> None:
+        hold = SiteHold()
+        first = FakeClient([(*throttled, None, timedelta(hours=3))], hold=hold)
+        second = FakeClient([], hold=hold)
+
+        with pytest.raises(OddsPortalThrottled):
+            await first.fetch_listing("/x/")
+        for request in (
+            second.fetch_listing("/x/"),
+            second.fetch_bookmaker_context(),
+            second.fetch_results("/x/results/", datetime(2026, 10, 1, tzinfo=UTC)),
+        ):
+            with pytest.raises(OddsPortalHeld):
+                await request
+        with pytest.raises(NoSlotLeft):
+            await second.market(EVENT, "1x2", CONTEXT, slots=1)
+
+        assert second.requests == []
+
+    async def test_holds_with_nothing_served_between_them_count_as_one(self) -> None:
+        time = VirtualTime(datetime(2026, 12, 28, 12, 0, tzinfo=UTC))
+        hold = SiteHold(time.now)
+        for _ in range(2):
+            hold.ask(timedelta(minutes=40))
+            time.moment += timedelta(minutes=30)
+
+        assert hold.length == timedelta(minutes=70)
+
+        hold.answered()
+        time.moment += timedelta(minutes=30)
+        hold.ask(timedelta(minutes=5))
+        assert hold.length == timedelta(minutes=5)
 
     async def test_404_raises_without_retry(self, sleeps: list[float]) -> None:
         client = FakeClient([(404, "")])
@@ -714,6 +785,19 @@ class TestRequestPacing:
 
 
 class TestFetchResults:
+    async def test_a_throttled_page_is_asked_for_again_after_a_wait(
+        self, encrypt_payload: Encrypt, sleeps: list[float]
+    ) -> None:
+        feed = _archive_feed([_row("A", "B", 10)], total=1)
+        client = FakeClient(
+            [(429, ""), (200, RESULTS_HTML), (429, ""), (429, ""), (200, encrypt_payload(feed))]
+        )
+
+        results = await client.fetch_results("/x/results/", datetime(2026, 10, 1, tzinfo=UTC))
+
+        assert len(results.matches) == 1
+        assert [wait for wait in sleeps if wait >= 60] == [60.0, 60.0, 180.0]
+
     async def test_pages_until_the_page_holding_since(
         self, encrypt_payload: Encrypt, sleeps: list[float]
     ) -> None:

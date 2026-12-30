@@ -7,25 +7,35 @@ OddsPortal answers ``notFound`` to a client that asks for match feeds faster tha
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Sequence
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import IntEnum
 from functools import lru_cache
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
+import structlog
 from odds_core.candidates import Candidate, CandidateStatus, RuleCandidate
 from odds_core.vocabulary import Market
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from odds_lambda.candidate_rules.registry import live_refusal, resolve_rule
+from odds_lambda.oddsportal_client import PROCESS_HOLD, OddsPortalUnavailable, SiteHold
+
+logger = structlog.get_logger()
 
 FETCHED_AT_RETENTION = timedelta(days=2)
 # When every feed has failed for this long, over this many requests, OddsPortal has stopped
 # serving them; a shorter run of failures is an ordinary refusal.
 OUTAGE_AGE = timedelta(hours=1)
 OUTAGE_FAILURES = 10
+
+# A throttled queue spaces its slots two intervals apart, then four, until a feed is served again.
+MAX_BACKOFF = 4
+# A refused page is not asked for again this soon while an older copy serves.
+COPY_RETRY = timedelta(minutes=10)
 
 type FeedKey = tuple[str, str]
 """An OddsPortal event id and a ``FEED_MARKETS`` key."""
@@ -85,18 +95,71 @@ class _Waiter:
     window: Window
 
 
+@dataclass(slots=True)
+class _Copy:
+    value: object
+    fetched_at: datetime
+    refused_at: datetime | None = None
+
+
+class SiteCopies:
+    """The last good copy of each page the runs share, so that a run asks the site again only for
+    an old one and outlives a refusal."""
+
+    def __init__(self, clock: Callable[[], datetime]) -> None:
+        self._now = clock
+        self._copies: dict[str, _Copy] = {}
+        self._fetching: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+
+    async def get[T](
+        self, key: str, fetch: Callable[[], Awaitable[T]], *, fresh: timedelta, usable: timedelta
+    ) -> T:
+        """The copy of ``key`` if fetched within ``fresh``, else a new one. When the site
+        gives none (``OddsPortalUnavailable``), a copy fetched within ``usable`` serves instead.
+        Every other failure propagates, a page that cannot be read among them."""
+        # Runs that start together share one request.
+        async with self._fetching[key]:
+            now = self._now()
+            held = self._copies.get(key)
+            if held is not None:
+                age = now - held.fetched_at
+                resting = held.refused_at is not None and now - held.refused_at < COPY_RETRY
+                if age < fresh or (resting and age < usable):
+                    return cast("T", held.value)
+            try:
+                value = await fetch()
+            except OddsPortalUnavailable as e:
+                if held is None or now - held.fetched_at >= usable:
+                    raise
+                held.refused_at = now
+                logger.warning("oddsportal_page_copy_reused", page=key, error=str(e))
+                return cast("T", held.value)
+            self._copies[key] = _Copy(value, self._now())
+            return value
+
+
 class FeedQueue:
     """Grants one feed request every ``interval`` to the lowest-ranked open request."""
 
-    def __init__(self, interval: timedelta, clock: Callable[[], datetime] = _utc_now) -> None:
+    def __init__(
+        self,
+        interval: timedelta,
+        clock: Callable[[], datetime] = _utc_now,
+        hold: SiteHold | None = None,
+    ) -> None:
         self.interval = interval
         self.now = clock
+        self._hold = hold if hold is not None else SiteHold(clock)
         self.fetched_at: dict[FeedKey, datetime] = {}
+        self.postponed: dict[FeedKey, datetime] = {}
+        self.copies = SiteCopies(clock)
         self._next_slot = datetime.min.replace(tzinfo=UTC)
+        self._granted_at = self._slowed_at = self._next_slot
         self._waiters: list[_Waiter] = []
         self._dispatcher: asyncio.Task[None] | None = None
         self._failures = 0
         self._failing_since: datetime | None = None
+        self._backoff = 1
 
     async def slot(self, rank: Rank, window: Window) -> None:
         """Wait for a slot inside ``window``.
@@ -128,14 +191,16 @@ class FeedQueue:
             if not self._waiters:
                 return
             ready = [w for w in self._waiters if w.window.opens <= now]
-            if ready and now >= self._next_slot:
+            next_slot = max(self._next_slot, self._hold.until)
+            if ready and now >= next_slot:
                 chosen = min(ready, key=lambda w: (w.rank[0], w.window.is_early(now), w.rank[1:]))
                 self._waiters.remove(chosen)
-                self._next_slot = now + self.interval
+                self._granted_at = now
+                self._next_slot = now + self._backoff * self.interval
                 chosen.granted.set_result(None)
                 continue
             wake = min(
-                max(self._next_slot, min(w.window.opens for w in self._waiters)),
+                max(next_slot, min(w.window.opens for w in self._waiters)),
                 min(w.window.closes for w in self._waiters),
             )
             await _sleep(max((wake - now).total_seconds(), 0))
@@ -148,16 +213,43 @@ class FeedQueue:
             k: at for k, at in self.fetched_at.items() if now - at < FETCHED_AT_RETENTION
         } | {key: at or now}
 
-    def record_response(self, *, served: bool) -> None:
-        """Count one feed response towards the process's outage check (``outage``)."""
+    def record_response(self, *, served: bool, throttled: bool = False) -> None:
+        """Count one feed response towards the outage check (``outage``), and set the pace by it."""
+        if throttled:
+            self.slow_down()
         if served:
             self._failures, self._failing_since = 0, None
+            # An answer to a request made before the slowdown says nothing of the site since.
+            if self._granted_at >= self._slowed_at:
+                self._backoff = 1
+                self._next_slot = min(self._next_slot, self._granted_at + self.interval)
         else:
             self._failures += 1
             self._failing_since = self._failing_since or self.now()
 
+    @property
+    def throttled(self) -> bool:
+        return self._backoff > 1
+
+    def slow_down(self) -> None:
+        """Space the slots further apart until a feed is served: the site gets too many requests.
+
+        The next slot counts from the last one granted, so refused pages can thin the feeds out
+        but never hold them off for good."""
+        self._backoff = min(self._backoff * 2, MAX_BACKOFF)
+        self._slowed_at = self.now()
+        self._next_slot = max(self._next_slot, self._granted_at + self._backoff * self.interval)
+
+    def postpone(self, key: FeedKey, by: timedelta) -> None:
+        """Leave a feed that keeps failing alone for a while."""
+        now = self.now()
+        self.postponed = {k: at for k, at in self.postponed.items() if at > now} | {key: now + by}
+
     def outage(self) -> str | None:
-        """What is wrong when no feed has been served for ``OUTAGE_AGE``, else ``None``."""
+        """What is wrong when no feed has been served for ``OUTAGE_AGE``, or none may be asked for
+        that long, else ``None``."""
+        if self._hold.length >= OUTAGE_AGE:
+            return f"it asks for no requests until {self._hold.until}"
         if self._failing_since is None or self._failures < OUTAGE_FAILURES:
             return None
         if self.now() - self._failing_since < OUTAGE_AGE:
@@ -168,7 +260,7 @@ class FeedQueue:
 @lru_cache(maxsize=1)
 def process_feed_queue() -> FeedQueue:
     """The process's one queue: OddsPortal sees every league's requests as one client's."""
-    return FeedQueue(timedelta(seconds=FeedPaceSettings().feed_interval_seconds))
+    return FeedQueue(timedelta(seconds=FeedPaceSettings().feed_interval_seconds), hold=PROCESS_HOLD)
 
 
 class Decision(NamedTuple):

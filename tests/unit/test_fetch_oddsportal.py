@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,6 +18,7 @@ from odds_lambda.jobs import fetch_oddsportal
 from odds_lambda.jobs.fetch_oddsportal import (
     FEED_ATTEMPTS,
     LEAGUE_SPECS,
+    POSTPONEMENT,
     RUN_BUDGET,
     SMOKE_BUDGET,
     FeedUse,
@@ -34,6 +37,7 @@ from odds_lambda.oddsportal_client import (
     BookmakerPrices,
     ListingEvent,
     OddsPortalError,
+    OddsPortalThrottled,
     SlotWaiter,
 )
 from odds_lambda.oddsportal_feeds import OUTAGE_AGE, OUTAGE_FAILURES, FeedQueue, InputPoint
@@ -75,6 +79,7 @@ class FakeSite:
         self.time = time
         self.listings: dict[str, list[ListingEvent]] = {}
         self.context_fetches = 0
+        self.pages_refused = False
         # Every feed request: when, the event and its market.
         self.requests: list[tuple[datetime, str, str]] = []
         self.answer: Callable[[str, str], str] = lambda event_id, market: FEED_SERVED
@@ -99,6 +104,8 @@ class FakeClient:
         return None
 
     async def fetch_listing(self, path: str) -> list[ListingEvent]:
+        if self.site.pages_refused:
+            raise OddsPortalThrottled("HTTP 429")
         return self.site.listings[path]
 
     async def fetch_bookmaker_context(self) -> BookmakerContext:
@@ -248,12 +255,30 @@ class TestScrapeLeague:
         assert [m.home_team for m in scrape.matches] == ["Home b"]
         assert len(scrape.errors) == 1 and "Home a vs Away a (1x2): boom" in scrape.errors[0]
 
-    async def test_every_market_faulty_raises(self, time: VirtualTime, site: FakeSite) -> None:
-        site.listings[EPL.listing_path] = [_event("a", NOW + timedelta(hours=5))]
+    @pytest.mark.parametrize(("games", "fails"), [(1, False), (2, True)])
+    async def test_only_several_unreadable_games_fail_the_run(
+        self, time: VirtualTime, site: FakeSite, games: int, fails: bool
+    ) -> None:
+        site.listings[EPL.listing_path] = [
+            _event(f"game-{i}", NOW + timedelta(hours=5)) for i in range(games)
+        ]
         site.answer = lambda event_id, market: FEED_FAULT
 
-        with pytest.raises(OddsPortalError, match="no feed could be read"):
+        expected = pytest.raises(OddsPortalError, match="no feed could be read")
+        with expected if fails else contextlib.nullcontext():
             await time.run(scrape_league(EPL))
+
+    @pytest.mark.parametrize("answer", ["notFound", FEED_FAULT])
+    async def test_a_feed_that_keeps_failing_is_left_alone_for_an_hour(
+        self, time: VirtualTime, site: FakeSite, answer: str
+    ) -> None:
+        site.listings[EPL.listing_path] = [_event("a", NOW + timedelta(hours=20))]
+        site.answer = lambda event_id, market: answer
+
+        scrape = await time.run(scrape_league(EPL))
+
+        assert scrape.feeds.next_due is not None
+        assert scrape.feeds.next_due == site.requests[-1][0] + POSTPONEMENT
 
     async def test_a_run_refused_every_feed_ends_without_failing(
         self, time: VirtualTime, site: FakeSite
@@ -295,6 +320,22 @@ class TestScrapeLeague:
             f"Home {name}" for name in names
         ]
 
+    async def test_runs_share_one_listing_and_book_context(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        site.listings[EPL.listing_path] = [_event("a", NOW + timedelta(hours=20))]
+
+        async def two_runs() -> None:
+            await scrape_league(EPL)
+            await time.sleep(5 * 3600)
+            site.pages_refused = True
+            await scrape_league(EPL)
+
+        await time.run(two_runs())
+
+        assert site.served() == [("a", "1x2"), ("a", "1x2")]
+        assert site.context_fetches == 1
+
 
 class TestSharedPace:
     async def test_every_league_and_every_retry_shares_one_pace(
@@ -318,7 +359,7 @@ class TestSharedPace:
         }
         assert times[-1] - NOW < RUN_BUDGET
 
-    async def test_decisions_go_before_the_nba_and_the_nba_before_routine_feeds(
+    async def test_decisions_go_first_then_nba_moneylines_then_the_rest(
         self, time: VirtualTime, site: FakeSite
     ) -> None:
         site.listings[SERIE_A.listing_path] = [_event("routine", NOW + timedelta(hours=9))]
@@ -334,25 +375,67 @@ class TestSharedPace:
         await time.run(runs())
 
         order = [event_id for _, event_id, _ in site.requests]
-        assert order == ["nba", "nba", "nba", "decides", "nba", "nba", "routine"]
+        assert order[0] == "nba"
+        assert order.index("decides") == 3
+        assert sorted(order[1:3] + order[4:]) == ["nba"] * 4 + ["routine"]
         assert site.requests[3][0] == NOW + 3 * INTERVAL
 
-    async def test_the_routine_feed_fetched_longest_ago_goes_first(
+    async def test_the_next_run_asks_only_for_the_feeds_the_first_never_got(
         self, time: VirtualTime, site: FakeSite
     ) -> None:
         site.listings[EPL.listing_path] = [
-            _event(f"game-{i:02}", NOW + timedelta(hours=5 + i)) for i in range(20)
+            _event(f"game-{i:02}", NOW + timedelta(hours=13 + i)) for i in range(20)
         ]
 
-        async def two_runs() -> None:
-            await scrape_league(EPL)
-            await scrape_league(EPL)
+        async def two_runs() -> tuple[LeagueScrape, LeagueScrape]:
+            return await scrape_league(EPL), await scrape_league(EPL)
 
-        await time.run(two_runs())
+        first, second = await time.run(two_runs())
 
-        fetched = [event_id for _, event_id, _ in site.requests]
-        # The second run starts where the first ran out of time.
-        assert fetched[:18] == [f"game-{i:02}" for i in range(18)]
+        assert [event_id for _, event_id, _ in site.requests] == [f"game-{i:02}" for i in range(18)]
+        assert first.feeds.next_due == NOW + RUN_BUDGET
+        assert second.feeds.planned == 11
+
+    async def test_a_feed_is_not_asked_for_again_before_it_is_due(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        site.listings[EPL.listing_path] = [_event("a", NOW + timedelta(hours=20))]
+
+        async def two_runs() -> tuple[LeagueScrape, LeagueScrape]:
+            return await scrape_league(EPL), await scrape_league(EPL)
+
+        first, second = await time.run(two_runs())
+
+        assert len(site.requests) == 1
+        assert first.feeds.next_due == NOW + timedelta(hours=4)
+        assert (second.feeds.planned, second.feeds.in_horizon) == (0, 1)
+
+    async def test_football_gets_its_feeds_beside_a_full_nba_slate(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        site.listings[NBA.listing_path] = [
+            _event(f"nba-{i}", NOW + timedelta(hours=14 + 24 * (i // 8))) for i in range(16)
+        ]
+        site.listings[EPL.listing_path] = [
+            _event(f"epl-{i}", NOW + timedelta(hours=30)) for i in range(10)
+        ]
+        ends = NOW + timedelta(hours=8)
+
+        async def chain(spec: LeagueSpec) -> None:
+            while time.now() < ends:
+                scrape = await scrape_league(spec)
+                due = scrape.feeds.next_due
+                assert due is not None
+                await time.sleep(max((due - time.now()).total_seconds(), 60))
+
+        async def chains() -> None:
+            await asyncio.gather(chain(NBA), chain(EPL))
+
+        await time.run(chains())
+
+        epl = Counter(event_id for _, event_id, _ in site.requests if event_id.startswith("epl"))
+        assert len(epl) == 10
+        assert min(epl.values()) >= 2
 
 
 class TestGamesMovedToTheOddsApi:
@@ -371,6 +454,33 @@ class TestGamesMovedToTheOddsApi:
 
         assert site.served() == [("stays", "1x2")]
         assert scrape.feeds.moved == 1
+
+    async def test_a_moved_game_inside_its_window_is_not_due(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        moved_at = NOW + timedelta(minutes=65)
+        site.listings[CHAMPIONSHIP.listing_path] = [_event("moved", moved_at)]
+
+        scrape = await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == []
+        assert (scrape.feeds.planned, scrape.feeds.next_due) == (0, None)
+
+    async def test_a_moved_game_due_again_only_inside_its_window_is_not_due(
+        self, time: VirtualTime, site: FakeSite
+    ) -> None:
+        # Its 60-minute window opens ten minutes from now, before its next routine fetch.
+        moved_at = NOW + timedelta(minutes=80)
+        site.listings[CHAMPIONSHIP.listing_path] = [_event("moved", moved_at)]
+
+        scrape = await time.run(
+            scrape_league(CHAMPIONSHIP, [_point(60)], moved=lambda kickoff: kickoff == moved_at)
+        )
+
+        assert site.served() == [("moved", "1x2")]
+        assert scrape.feeds.next_due is None
 
     async def test_a_routine_feed_of_a_moved_game_never_lands_in_its_windows(
         self, time: VirtualTime, site: FakeSite
@@ -501,10 +611,7 @@ class TestDecisionFeeds:
 
         await time.run(two_runs())
 
-        decision_fetches = [at for at, _, _ in site.requests]
-        assert len(decision_fetches) >= fetches
-        # Settled, the second run has only a routine fetch to make, after the first's.
-        assert sink.await_count == 2
+        assert sink.await_count == len(site.requests) == fetches
 
     async def test_a_ladders_scopes_are_fetched_one_after_the_other(
         self, time: VirtualTime, site: FakeSite
@@ -535,7 +642,9 @@ class TestDecisionFeeds:
 
         async def league(spec: LeagueSpec, points: Sequence[InputPoint]) -> None:
             while time.now() < last_input:
-                await scrape_league(spec, points)
+                scrape = await scrape_league(spec, points)
+                if not scrape.feeds.planned:
+                    await time.sleep(60)
 
         async def runs() -> None:
             await asyncio.gather(league(EPL, points), league(SERIE_A, points), league(NBA, []))

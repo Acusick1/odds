@@ -19,7 +19,7 @@ from odds_lambda.jobs.fetch_oddsportal import (
     candidate_scrape_leads,
     main,
 )
-from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS, Lead
+from odds_lambda.scheduling.decision import DORMANCY_HORIZON_DAYS, OVERNIGHT_WINDOWS, Lead
 from odds_lambda.scheduling.jobs import JobContext
 
 
@@ -126,17 +126,28 @@ class TestProximityScheduling:
         yield
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("decisions_waiting", [False, True])
-    async def test_a_run_books_again_after_it_and_at_once_with_a_decision_waiting(
-        self, decisions_waiting: bool
+    @pytest.mark.parametrize(
+        ("decisions_waiting", "due_in", "expected"),
+        [
+            (False, None, timedelta(hours=2)),
+            (True, None, timedelta(0)),
+            (False, timedelta(minutes=40), timedelta(minutes=40)),
+            # A feed the run never got is due already.
+            (False, -timedelta(minutes=5), timedelta(minutes=1)),
+            (False, timedelta(hours=9), timedelta(hours=2)),
+        ],
+    )
+    async def test_the_run_after_starts_when_something_is_left_or_due(
+        self, decisions_waiting: bool, due_in: timedelta | None, expected: timedelta
     ) -> None:
+        due = datetime.now(UTC) + due_in if due_in is not None else None
         mock_backend = AsyncMock()
         mock_backend.get_backend_name = Mock(return_value="test")
         stats = IngestionStats(
             league="test",
             matches_scraped=5,
             snapshots_stored=3,
-            feeds=FeedUse(decisions_waiting=decisions_waiting),
+            feeds=FeedUse(decisions_waiting=decisions_waiting, next_due=due),
         )
 
         with (
@@ -146,6 +157,8 @@ class TestProximityScheduling:
                 return_value=mock_backend,
             ),
             patch("odds_core.config.get_settings") as mock_settings,
+            # Whatever the hour the test runs at.
+            patch.dict(OVERNIGHT_WINDOWS, {"soccer_epl": (0, 0)}),
             patch(
                 "odds_lambda.jobs.fetch_oddsportal.require_rows_for_games", new_callable=AsyncMock
             ),
@@ -162,12 +175,8 @@ class TestProximityScheduling:
             mock_settings.return_value.scheduler.dry_run = False
             await main(JobContext(sport="soccer_epl"))
 
-        before, after = (
-            call.kwargs["next_time"] - datetime.now(UTC)
-            for call in mock_backend.schedule_next_execution.call_args_list
-        )
-        assert before > timedelta(minutes=30)
-        assert (after < timedelta(0)) is decisions_waiting
+        after = mock_backend.schedule_next_execution.call_args_list[-1].kwargs["next_time"]
+        assert abs(after - datetime.now(UTC) - expected) < timedelta(seconds=30)
 
     @pytest.mark.asyncio
     async def test_db_failure_falls_back_to_1h(self) -> None:

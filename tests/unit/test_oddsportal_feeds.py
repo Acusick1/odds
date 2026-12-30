@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from odds_core.vocabulary import Market
 from odds_lambda import oddsportal_feeds
+from odds_lambda.oddsportal_client import OddsPortalError, OddsPortalUnavailable, SiteHold
 from odds_lambda.oddsportal_feeds import (
+    COPY_RETRY,
     OUTAGE_AGE,
     OUTAGE_FAILURES,
     FeedPaceSettings,
@@ -17,6 +21,7 @@ from odds_lambda.oddsportal_feeds import (
     FeedTier,
     InputPoint,
     Rank,
+    SiteCopies,
     Window,
     WindowClosed,
     next_decision_window,
@@ -145,6 +150,77 @@ class TestFeedQueue:
 
         assert await time.run(scenario()) == [("kept", 105)]
 
+    async def test_a_throttled_queue_waits_longer_until_a_feed_is_served(
+        self, time: VirtualTime, queue: FeedQueue
+    ) -> None:
+        granted: list[float] = []
+
+        async def scenario() -> None:
+            for answer in ("429", "429", "notFound", "served", "served"):
+                await queue.slot((FeedTier.ROUTINE,), Window(START, after(9000)))
+                granted.append((time.now() - START).total_seconds())
+                queue.record_response(served=answer == "served", throttled=answer == "429")
+
+        await time.run(scenario())
+
+        gaps = [later - earlier for earlier, later in itertools.pairwise(granted)]
+        assert gaps == [210, 420, 420, 105]
+
+    async def test_refused_pages_thin_the_feeds_out_but_never_stop_them(
+        self, time: VirtualTime, queue: FeedQueue
+    ) -> None:
+        async def pages() -> None:
+            for _ in range(60):
+                queue.slow_down()
+                await time.sleep(60)
+
+        async def scenario() -> list[tuple[str, float | None]]:
+            feeds = [(f"feed {i}", (FeedTier.ROUTINE, i), HOUR) for i in range(20)]
+            ended, _ = await asyncio.gather(serve(queue, feeds), pages())
+            return ended
+
+        granted = [at for _, at in await time.run(scenario()) if at is not None]
+        assert len(granted) >= 8
+
+    async def test_an_answer_to_an_older_request_does_not_end_a_slowdown(
+        self, time: VirtualTime, queue: FeedQueue
+    ) -> None:
+        async def scenario() -> float:
+            await queue.slot((FeedTier.ROUTINE,), HOUR)
+            await time.sleep(5)
+            queue.slow_down()
+            queue.record_response(served=True)
+            await queue.slot((FeedTier.ROUTINE,), HOUR)
+            return (time.now() - START).total_seconds()
+
+        assert await time.run(scenario()) == 210
+
+    async def test_no_slot_is_granted_while_the_site_asks_for_no_requests(
+        self, time: VirtualTime
+    ) -> None:
+        hold = SiteHold(time.now)
+        queue = FeedQueue(INTERVAL, clock=time.now, hold=hold)
+
+        async def scenario() -> float:
+            await queue.slot((FeedTier.DECISION,), HOUR)
+            hold.ask(timedelta(minutes=20))
+            # Not even a feed served meanwhile shortens it.
+            queue.record_response(served=True)
+            await queue.slot((FeedTier.DECISION,), HOUR)
+            return (time.now() - START).total_seconds()
+
+        assert await time.run(scenario()) == 1200
+
+    async def test_a_long_wait_the_site_asks_for_is_an_outage_to_its_end(
+        self, time: VirtualTime
+    ) -> None:
+        hold = SiteHold(time.now)
+        queue = FeedQueue(INTERVAL, clock=time.now, hold=hold)
+        hold.ask(OUTAGE_AGE)
+        time.moment += OUTAGE_AGE / 2
+
+        assert "asks for no requests" in (queue.outage() or "")
+
     async def test_an_outage_needs_both_time_and_failures_and_ends_with_one_feed(
         self, time: VirtualTime, queue: FeedQueue
     ) -> None:
@@ -218,3 +294,68 @@ class TestNextDecisionWindow:
 
     def test_no_window_is_left_after_the_last_point(self) -> None:
         assert next_decision_window([point(60)], KICKOFF, to_kickoff(60), None, INTERVAL) is None
+
+
+class TestSiteCopies:
+    FRESH, USABLE = timedelta(minutes=30), timedelta(hours=6)
+
+    async def _get(self, copies: SiteCopies, fetch: AsyncMock) -> object:
+        return await copies.get("page", fetch, fresh=self.FRESH, usable=self.USABLE)
+
+    async def test_a_fresh_copy_is_not_fetched_again(self) -> None:
+        time = VirtualTime(START)
+        copies = SiteCopies(time.now)
+        fetch = AsyncMock(side_effect=["first", "second"])
+
+        assert await self._get(copies, fetch) == "first"
+        time.moment += self.FRESH / 2
+        assert await self._get(copies, fetch) == "first"
+        time.moment += self.FRESH
+        assert await self._get(copies, fetch) == "second"
+
+    async def test_runs_that_start_together_share_one_request(self) -> None:
+        copies = SiteCopies(VirtualTime(START).now)
+        fetch = AsyncMock(return_value="page")
+
+        await asyncio.gather(*(self._get(copies, fetch) for _ in range(3)))
+
+        fetch.assert_awaited_once()
+
+    async def test_a_refused_page_is_left_alone_for_a_while(self) -> None:
+        time = VirtualTime(START)
+        copies = SiteCopies(time.now)
+        fetch = AsyncMock(side_effect=["first", OddsPortalUnavailable("refused"), "second"])
+        await self._get(copies, fetch)
+        time.moment += self.FRESH
+
+        assert [await self._get(copies, fetch) for _ in range(2)] == ["first", "first"]
+        time.moment += COPY_RETRY
+        assert await self._get(copies, fetch) == "second"
+
+    async def test_an_older_copy_serves_when_the_site_refuses_until_it_is_too_old(self) -> None:
+        time = VirtualTime(START)
+        copies = SiteCopies(time.now)
+        fetch = AsyncMock(
+            side_effect=[
+                "first",
+                OddsPortalUnavailable("refused"),
+                OddsPortalUnavailable("refused"),
+            ]
+        )
+        await self._get(copies, fetch)
+
+        time.moment += self.USABLE / 2
+        assert await self._get(copies, fetch) == "first"
+        time.moment += self.USABLE
+        with pytest.raises(OddsPortalUnavailable, match="refused"):
+            await self._get(copies, fetch)
+
+    async def test_a_page_that_cannot_be_read_is_never_hidden_by_an_older_copy(self) -> None:
+        time = VirtualTime(START)
+        copies = SiteCopies(time.now)
+        fetch = AsyncMock(side_effect=["first", OddsPortalError("format changed")])
+        await self._get(copies, fetch)
+        time.moment += self.FRESH
+
+        with pytest.raises(OddsPortalError, match="format changed"):
+            await self._get(copies, fetch)
