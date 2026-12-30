@@ -18,8 +18,10 @@ from pathlib import Path
 import pytest
 import yaml
 from odds_analytics.holdout import Preregistration
-from odds_lambda.candidate_rules.registry import RULES
+from odds_core.candidates import RuleCandidate
+from odds_lambda.candidate_rules.registry import RULES, resolve_rule
 from odds_lambda.candidate_rules.rules import RuleParams
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
 ALL_FILES = sorted((ROOT / "candidates" / "preregistrations").glob("*.yaml"))
@@ -335,6 +337,17 @@ ROUND_TWO: dict[int, tuple[str, str, str, set[str], int, set[str]]] = {
 }
 
 
+# Files whose rule is registered without a param value their grid sets: the exchange-reversal
+# spread gate reads the exchange lay, which the rule does not declare yet.
+PENDING_PARAMS = {988}
+
+
+def round_two_param(path: Path) -> object:
+    if load(path).issue in PENDING_PARAMS:
+        return pytest.param(path, marks=pytest.mark.xfail(strict=True, raises=ValidationError))
+    return path
+
+
 class TestRoundTwoPreregistrationFiles:
     def test_every_file_belongs_to_a_round(self) -> None:
         assert len(FILES) + len(ROUND_TWO_FILES) == len(ALL_FILES)
@@ -355,7 +368,9 @@ class TestRoundTwoPreregistrationFiles:
         assert len(cells) == count
         assert all(cell.keys() == params | BASE for cell in cells)
 
-    @pytest.mark.parametrize("path", ROUND_TWO_FILES, ids=lambda p: p.stem)
+    @pytest.mark.parametrize(
+        "path", [round_two_param(p) for p in ROUND_TWO_FILES], ids=lambda p: p.stem
+    )
     def test_every_cell_is_params_the_rule_takes(self, path: Path) -> None:
         prereg = load(path)
         spec = RULES.get(prereg.rule)
@@ -365,4 +380,35 @@ class TestRoundTwoPreregistrationFiles:
                 continue
             RuleParams.model_validate(
                 {k: v for k, v in cell.items() if k in RuleParams.model_fields}
+            )
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            p
+            for p in ROUND_TWO_FILES
+            if load(p).rule in RULES and load(p).issue not in PENDING_PARAMS
+        ],
+        ids=lambda p: p.stem,
+    )
+    def test_every_cell_resolves_as_a_candidate_of_its_pool(self, path: Path) -> None:
+        prereg = load(path)
+        for cell in prereg.candidate_cells():
+            resolve_rule(
+                RuleCandidate.model_validate(
+                    {
+                        "name": prereg.name,
+                        "description": "d",
+                        "kind": "rule",
+                        "books": prereg.books,
+                        "market": prereg.market,
+                        "leagues": prereg.leagues,
+                        "version": 1,
+                        "issue": prereg.issue,
+                        "start_date": "2026-12-01",
+                        "status": "active",
+                        "rule": prereg.rule,
+                        "params": cell,
+                    }
+                )
             )

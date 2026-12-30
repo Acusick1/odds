@@ -680,6 +680,12 @@ class TestEstimateBasis:
             ("favourite_price", EstimateBasis.EXCHANGE),
             ("crowded_gap", EstimateBasis.EXCHANGE),
             ("last_result_overreaction", None),
+            ("capped_gap", EstimateBasis.EXCHANGE),
+            ("polymarket_lead_gap", EstimateBasis.EXCHANGE),
+            ("persistent_gap", EstimateBasis.EXCHANGE),
+            ("exchange_reversal", EstimateBasis.EXCHANGE),
+            ("retail_drift", EstimateBasis.EXCHANGE),
+            ("sibling_lag", EstimateBasis.EXCHANGE),
         ],
     )
     def test_each_rule_declares_the_fair_price_of_its_estimate(
@@ -688,7 +694,7 @@ class TestEstimateBasis:
         assert RULES[rule].estimate_basis is basis
 
     def test_every_rule_is_covered(self) -> None:
-        assert len(RULES) == 11
+        assert len(RULES) == 17
 
     def test_a_bound_model_rule_keeps_its_basis(self) -> None:
         spec = RULES["retail_ev_model"]
