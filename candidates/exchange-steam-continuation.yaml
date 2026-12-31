@@ -9,7 +9,7 @@ issue: 771
 start_date: 2026-11-13
 status: active
 rule: exchange_steam
-rule_sha256: 29dbb59f39da2ac4efa08fd9256b5dbac0636443b22a9a482fa01ff735c0bdd0
+rule_sha256: 7b25830a783df1878b81a1513e53de69ea3669ab0dadbb4a946cc02f97d7d22c
 params:
   min_rise: 0.025
   lookbacks:
