@@ -37,7 +37,7 @@ A change of status goes through a pull request. The [version](../foundations/glo
 
 ## When the registry is read
 
-The scheduler reads the registry once, when it starts, and keeps it until it stops. It also keeps running the rule code and the run-candidates job it imported then, so a change to the checkout under it, such as a branch switch or a pull, takes effect only at the next scheduler restart, which `deploy.sh` makes ([deploy](../scheduling/howto-run-scheduler-service.md#redeploy)).
+The scheduler reads the registry once, when it starts, and keeps it until it stops. It also keeps running the rule code and the run-candidates job it imported then, so a change to the checkout under it, such as a branch switch or a pull, takes effect only at the next scheduler restart, such as the one `deploy.sh` makes ([deploy](../scheduling/howto-run-scheduler-service.md#redeploy)).
 
 `odds_lambda.candidate_rules.snapshot.registry_snapshot` reads the registry on its first call in a process and returns the same `odds_lambda.candidate_rules.snapshot.RegistrySnapshot` on every later call. `odds_lambda.candidate_rules.snapshot.load_snapshot` loads it with `odds_core.candidates.load_candidates` and validates each rule candidate with `odds_lambda.candidate_rules.pinning.validate_candidate_rules`, hashing its rule then ([rule pinning](candidate-rules.md#rule-pinning)). A registry that cannot be read raises `ValueError` and is not kept, so the next call reads the files again. An invalid candidate does not raise: its error is kept in `odds_lambda.candidate_rules.snapshot.RegistrySnapshot.invalid`.
 

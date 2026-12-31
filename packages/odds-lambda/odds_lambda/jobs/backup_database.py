@@ -1,171 +1,135 @@
-"""Nightly backup of the production database, copied off the host with rclone (#734).
+"""Nightly pgBackRest backup of the production database (ADR-0032).
 
-``scripts/backup-prod-db.sh nightly`` takes and checks the dump; this job uploads it to
-``settings.backup.remote`` and prunes nightly dumps beyond the retention, on the remote and
-locally. Only ``odds-nightly-*`` dumps are pruned, so hand-labelled dumps such as
-``pre-deploy-*`` are never touched.
+pgBackRest runs inside the compose ``postgres`` container, stores the backup in the off-host
+object store and expires old ones by the retention in ``deployment/postgres/pgbackrest.conf``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import os
-import re
-import signal
-from collections.abc import Iterable
+import json
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import structlog
 from odds_core.alerts import job_alert_context
-from odds_core.config import BackupConfig, get_settings
+from odds_core.config import get_settings
+from odds_core.database import async_session_maker
 
+from odds_lambda.health_readers import archiving_enabled
 from odds_lambda.scheduling.jobs import JobContext
 
 logger = structlog.get_logger()
 
 JOB_NAME = "backup-database"
-LABEL = "nightly"
-
-# How long a cancelled command gets to exit on SIGTERM before it is killed.
-STOP_GRACE = timedelta(seconds=10)
-
-_NIGHTLY_NAME = re.compile(rf"^odds-{LABEL}-(\d{{8}}T\d{{4}}Z)\.dump$")
-
-
-@dataclass(frozen=True)
-class NightlyDump:
-    name: str
-    taken_at: datetime
+STANZA = "odds"
+# The oldest the full backup under an incremental may be before the next run takes a full.
+FULL_EVERY = timedelta(days=7)
+# Cancelling the job stops only the local client, so the container stops an overlong backup
+# itself, before the job's own timeout.
+BACKUP_TIMEOUT = timedelta(minutes=115)
 
 
-def parse_nightly(name: str) -> NightlyDump | None:
-    """The nightly dump a file name denotes, or ``None`` for any other file."""
-    match = _NIGHTLY_NAME.match(name)
-    if match is None:
-        return None
-    taken_at = datetime.strptime(match.group(1), "%Y%m%dT%H%MZ").replace(tzinfo=UTC)
-    return NightlyDump(name=name, taken_at=taken_at)
+# The status codes of a stanza that was read: ok, and no valid backups.
+READABLE = frozenset({0, 2})
 
 
-def select_kept(dumps: Iterable[NightlyDump], *, daily: int, weekly: int) -> set[str]:
-    """Names of the dumps the retention keeps: the newest dump of each of the ``daily`` most
-    recent UTC days that have one, and of each of the ``weekly`` most recent ISO weeks.
+class BackupType(StrEnum):
+    FULL = "full"
+    INCREMENTAL = "incr"
 
-    Periods are counted among those holding a dump, so a run of failed nights never prunes the
-    last good dumps.
+
+@dataclass(frozen=True, slots=True)
+class Backup:
+    label: str
+    full: bool
+    started_at: datetime
+
+
+def parse_backups(info: str) -> list[Backup]:
+    """The stanza's backups, oldest first, from ``pgbackrest info --output=json``.
+
+    A backup that found invalid page checksums is left out: it is not one to rely on.
+    pgBackRest exits 0 when it cannot read the repository, so its status is checked here.
     """
-    newest_first = sorted(dumps, key=lambda d: d.taken_at, reverse=True)
-    kept: set[str] = set()
-    for limit, period in (
-        (daily, lambda d: d.taken_at.date()),
-        (weekly, lambda d: d.taken_at.isocalendar()[:2]),
-    ):
-        seen: set[object] = set()
-        for dump in newest_first:
-            key = period(dump)
-            if key in seen:
-                continue
-            if len(seen) == limit:
-                break
-            seen.add(key)
-            kept.add(dump.name)
-    return kept
+    stanzas: list[dict[str, Any]] = json.loads(info)
+    states = [state["status"] for s in stanzas for state in (s, *s.get("repo", []))]
+    if any(status["code"] not in READABLE for status in states):
+        messages = dict.fromkeys(status["message"] for status in states)
+        raise RuntimeError(f"pgbackrest info: {'; '.join(messages)}")
+    return [
+        Backup(
+            label=backup["label"],
+            full=backup["type"] == BackupType.FULL,
+            started_at=datetime.fromtimestamp(backup["timestamp"]["start"], UTC),
+        )
+        for stanza in stanzas
+        for backup in stanza["backup"]
+        if not backup.get("error")
+    ]
 
 
-def _nightly(names: Iterable[str]) -> list[NightlyDump]:
-    return [dump for name in names if (dump := parse_nightly(name)) is not None]
+def next_type(backups: list[Backup], today: date) -> BackupType:
+    """A full when the newest is a week old or missing. Whole days, so that a run a moment earlier
+    in the night than last week's does not wait another day."""
+    fulls = [backup.started_at.date() for backup in backups if backup.full]
+    if not fulls or today - max(fulls) >= FULL_EVERY:
+        return BackupType.FULL
+    return BackupType.INCREMENTAL
 
 
-def _remote_path(remote: str, name: str) -> str:
-    return f"{remote}{name}" if remote.endswith(":") else f"{remote.rstrip('/')}/{name}"
-
-
-async def _run(*args: str, env: dict[str, str] | None = None) -> str:
-    """Run a command and return its stdout; raise with its stderr when it fails."""
+async def pgbackrest(root: Path, *args: str) -> str:
+    """Run pgBackRest in the compose ``postgres`` container and return its stdout."""
     process = await asyncio.create_subprocess_exec(
-        *args,
+        *("docker", "compose", "exec", "-T", "-u", "postgres", "postgres"),
+        *("timeout", str(int(BACKUP_TIMEOUT.total_seconds()))),
+        *("pgbackrest", f"--stanza={STANZA}", "--log-level-console=off"),
+        *("--log-level-stderr=warn", *args),
+        cwd=root,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        env=env,
-        start_new_session=True,
     )
     try:
         stdout, stderr = await process.communicate()
     except asyncio.CancelledError:
-        # The scheduler's run timeout cancels the job; stop the dump or upload with it,
-        # including the script's pg_dump pipeline.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGTERM)
-        try:
-            await asyncio.wait_for(process.wait(), STOP_GRACE.total_seconds())
-        except TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+        process.kill()
+        await process.wait()
         raise
     if process.returncode != 0:
         raise RuntimeError(
-            f"{Path(args[0]).name} {args[1]} exited {process.returncode}: "
-            f"{stderr.decode().strip()[-500:]}"
+            f"pgbackrest {args[-1]} exited {process.returncode}: {stderr.decode().strip()[-500:]}"
         )
     return stdout.decode()
 
 
-async def take_dump(script: Path, config: BackupConfig) -> Path:
-    """Run the backup script and return the dump it wrote."""
-    env = {**os.environ, "ODDS_BACKUP_DIR": str(config.dir)}
-    stdout = await _run(str(script), LABEL, env=env)
-    return Path(stdout.strip().splitlines()[-1])
-
-
-async def upload(dump: Path, remote: str) -> None:
-    await _run("rclone", "copyto", str(dump), _remote_path(remote, dump.name))
-
-
-async def prune_remote(remote: str, config: BackupConfig) -> list[str]:
-    listing = await _run("rclone", "lsf", "--files-only", remote)
-    dumps = _nightly(listing.splitlines())
-    kept = select_kept(dumps, daily=config.keep_daily, weekly=config.keep_weekly)
-    pruned = [dump.name for dump in dumps if dump.name not in kept]
-    for name in pruned:
-        await _run("rclone", "deletefile", _remote_path(remote, name))
-    return pruned
-
-
-def prune_local(config: BackupConfig) -> list[str]:
-    dumps = _nightly(path.name for path in config.dir.iterdir())
-    kept = select_kept(dumps, daily=config.keep_daily, weekly=config.keep_weekly)
-    pruned = [dump.name for dump in dumps if dump.name not in kept]
-    for name in pruned:
-        (config.dir / name).unlink()
-    return pruned
+async def list_backups(root: Path) -> list[Backup]:
+    return parse_backups(await pgbackrest(root, "--output=json", "info"))
 
 
 async def main(ctx: JobContext) -> None:
     settings = get_settings()
-    config = settings.backup
-    if config.remote is None:
-        logger.warning("backup_remote_not_configured", job=JOB_NAME)
-        return
     if settings.scheduler.dry_run:
-        logger.info("backup_dry_run_skipped", remote=config.remote)
+        logger.info("backup_dry_run_skipped")
         return
+    async with async_session_maker() as session:
+        if not await archiving_enabled(session):
+            logger.info("backup_skipped_no_archiving")
+            return
 
     async with job_alert_context(JOB_NAME):
-        dump = await take_dump(settings.project_root / "scripts" / "backup-prod-db.sh", config)
-        await upload(dump, config.remote)
-        pruned_remote = await prune_remote(config.remote, config)
-        pruned_local = prune_local(config)
-        logger.info(
-            "backup_completed",
-            dump=str(dump),
-            remote=config.remote,
-            pruned_remote=pruned_remote,
-            pruned_local=pruned_local,
-        )
+        root = settings.project_root
+        before = await list_backups(root)
+        backup_type = next_type(before, datetime.now(UTC).date())
+        await pgbackrest(root, f"--type={backup_type}", "backup")
+        known = {backup.label for backup in before}
+        new = [backup for backup in await list_backups(root) if backup.label not in known]
+        if not new:
+            raise RuntimeError("pgbackrest stored no usable backup: invalid page checksums")
+        logger.info("backup_completed", label=new[-1].label, type=backup_type)
 
 
 if __name__ == "__main__":

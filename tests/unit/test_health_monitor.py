@@ -152,6 +152,7 @@ class TestHealthMonitor:
                             patch.object(monitor, "check_job_heartbeats", return_value=[]),
                             patch.object(monitor, "check_event_identity", return_value=[]),
                             patch.object(monitor, "check_unsettled_events", return_value=[]),
+                            patch.object(monitor, "check_wal_archiving", return_value=None),
                             patch.object(monitor, "check_candidate_registry", return_value=[]),
                             patch.object(
                                 monitor, "check_persistent_unmatched_outcomes", return_value=[]
@@ -198,6 +199,7 @@ class TestHealthMonitor:
                             patch.object(monitor, "check_job_heartbeats", return_value=[]),
                             patch.object(monitor, "check_event_identity", return_value=[]),
                             patch.object(monitor, "check_unsettled_events", return_value=[]),
+                            patch.object(monitor, "check_wal_archiving", return_value=None),
                             patch.object(monitor, "check_candidate_registry", return_value=[]),
                             patch.object(
                                 monitor, "check_persistent_unmatched_outcomes", return_value=[]
@@ -432,6 +434,7 @@ class TestCheckScheduleChains:
                 ("check_job_heartbeats", []),
                 ("check_event_identity", []),
                 ("check_unsettled_events", []),
+                ("check_wal_archiving", None),
                 ("check_candidate_registry", []),
                 ("check_persistent_unmatched_outcomes", []),
                 ("purge_old_heartbeats", 0),
@@ -472,6 +475,7 @@ class TestQuotaAlerts:
                 ("check_job_heartbeats", []),
                 ("check_event_identity", []),
                 ("check_unsettled_events", []),
+                ("check_wal_archiving", None),
                 ("check_candidate_registry", []),
                 ("check_persistent_unmatched_outcomes", []),
                 ("purge_old_heartbeats", 0),

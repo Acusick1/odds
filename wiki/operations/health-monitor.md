@@ -38,6 +38,7 @@ sources:
   - odds_lambda.candidate_registry_checks
   - odds_core.candidate_registry_models.CandidateRegistryCheck
   - odds_lambda.health_monitor.HealthMonitor.check_persistent_unmatched_outcomes
+  - odds_lambda.health_monitor.HealthMonitor.check_wal_archiving
   - odds_lambda.health_monitor.PersistentUnmatchedOutcome
   - odds_lambda.health_monitor.UNMATCHED_LOOKBACK
   - odds_lambda.health_readers.DeadChain
@@ -88,6 +89,7 @@ status: stable
 7. `odds_lambda.health_monitor.HealthMonitor.check_unsettled_events`: per configured league that the OddsPortal collector settles (`settled_here` in `odds_lambda.oddsportal_leagues.LEAGUE_SPECS`, the six football leagues), and per league in `odds_lambda.health_monitor.SETTLING_JOBS` (MLB and NBA) with one of the jobs that settle it bootstrapped on this host, current-season events still SCHEDULED or LIVE more than 24 h after kick-off (`odds_lambda.storage.unsettled_events.find_unsettled_events`), one warning `unsettled_events:<sport>` naming them, repeated once a day. The season starts on 1 August for football and NBA and on 1 January for MLB (`odds_core.time.season_start`). POSTPONED and CANCELLED events are not pending, so a postponed MLB event waiting on its replay stays quiet, and neither are UNMATCHED ones, the MLB events with no game in MLB's schedule, which no results job can settle ([results](../collection/results-jobs.md), [no game in the schedule](../storage/event-resolver.md#no-game-in-the-schedule)).
 8. `odds_lambda.health_monitor.HealthMonitor.check_candidate_registry`: leagues whose latest run-candidates run skipped an invalid candidate or could not read the registry ([Candidate check](#candidate-check)), each a warning naming the league and every skipped candidate with its reason.
 9. `odds_lambda.health_monitor.HealthMonitor.check_persistent_unmatched_outcomes`: upcoming events where one source's last two scrapes left the same outcome name unmatched, so that source's prices for it were dropped ([Unmatched-outcome check](#unmatched-outcome-check)), one warning `unmatched_outcomes` listing them.
+10. `odds_lambda.health_monitor.HealthMonitor.check_wal_archiving`: production's WAL not reaching the backup repository ([WAL archiving](../foundations/database-backup-job.md#wal-archiving)), critical `wal_archiving`.
 
 Then two retention sweeps run on every health check, the only ones in the system: `odds_lambda.health_monitor.HealthMonitor.purge_old_heartbeats` deletes `heartbeat:%` rows older than `heartbeat_retention_days` (7), and `odds_lambda.health_monitor.HealthMonitor.purge_old_job_runs` deletes [run records](../scheduling/local-scheduler.md#run-records) that started more than `odds_lambda.health_monitor.JOB_RUN_RETENTION` (30 days) ago.
 
@@ -182,7 +184,7 @@ A job inside [`odds_core.alerts.job_alert_context`](alerts.md#delivery) inserts 
 | fetch-odds (EPL) | yes | 49 h (48 h opening-tier interval plus 1 h; no overnight pause) |
 | fetch-odds (NBA) | yes | 35 h (24 h interval pushed to 10:00 UTC by the 00:00-10:00 quiet window, about 33 h, plus slack) |
 | fetch-scores (EPL) | yes | 13 h (12 h idle interval plus 1 h; no overnight pause) |
-| backup-database | yes, once the dump reached the remote | 26 h (daily cron plus slack; [backup job](../foundations/database-backup-job.md#missing-backups)) |
+| backup-database | yes, once a new backup is stored | 26 h (daily cron plus slack; [backup job](../foundations/database-backup-job.md#missing-backups)) |
 | agent-run | no: not wrapped in `odds_core.alerts.job_alert_context` (#438) | none |
 
 ## Failure handling

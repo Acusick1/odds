@@ -1,52 +1,55 @@
 ---
 type: reference
 title: Nightly database backup job
-description: What the backup-database job does each night, its settings, which dumps its retention keeps and prunes, and how a failed or missing backup is reported.
+description: What the backup-database job does each night, when it takes a full backup, how long backups are kept, and how a failed or missing backup or stopped WAL archiving is reported.
 sources:
   - odds_lambda.jobs.backup_database
-  - odds_core.config.BackupConfig
-  - scripts/backup-prod-db.sh
+  - odds_lambda.health_readers.archiving_enabled
+  - odds_lambda.health_readers.read_wal_archiving
+  - odds_lambda.health_readers.WalArchiving
+  - odds_lambda.health_readers.WAL_ARCHIVE_MAX_AGE
+  - deployment/postgres/pgbackrest.conf
 mentions:
   - odds_core.alerts.job_alert_context
   - odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats
+  - odds_lambda.health_monitor.HealthMonitor.check_wal_archiving
 status: draft
 ---
 
 # Nightly database backup job
 
-`backup-database` (`odds_lambda.jobs.backup_database.main`) dumps the production database every night and copies the dump off the production host with [rclone](https://rclone.org/docs/), to an S3-compatible object store. It is a global job (not `per_sport`) with the cron `0 5 * * *`, the `cron` field of its `odds_core.job_specs.JobSpec` record in `odds_core.job_specs.JOB_SPECS`, whose `heartbeats` entry allows 26 hours between runs, and it is among the default `odds_core.config.SchedulerConfig.bootstrap_jobs`, so the production scheduler runs it ([Where each job runs](../scheduling/job-deployment-matrix.md#where-each-job-runs)). Restoring a dump is on [Back up and restore](howto-back-up-production-database.md#restore-from-the-off-host-copy).
+`backup-database` (`odds_lambda.jobs.backup_database.main`) runs a [pgBackRest](https://pgbackrest.org/user-guide.html) backup of the production Postgres server every night, into the object store that also receives its write-ahead log (WAL) ([ADR-0032](../../docs/adr/0032-back-up-production-with-pgbackrest.md)). A backup and the WAL after it restore the server to any later moment, so the job bounds how much WAL a restore replays; it does not bound what a lost host loses. Restoring is on [Back up and restore](howto-back-up-production-database.md#restore).
+
+It is a global job (not `per_sport`) with the cron `0 5 * * *`, the `cron` field of its `odds_core.job_specs.JobSpec` record in `odds_core.job_specs.JOB_SPECS`, and it is among the default `odds_core.config.SchedulerConfig.bootstrap_jobs` ([Where each job runs](../scheduling/job-deployment-matrix.md#where-each-job-runs)).
 
 ## Flow
 
-1. **Gate.** With `BACKUP_REMOTE` unset the job logs `backup_remote_not_configured` and returns, writing no heartbeat and sending no alert. Under `SCHEDULER_DRY_RUN` (the deploy smoke) it logs `backup_dry_run_skipped` and returns.
-2. **Dump.** It runs `scripts/backup-prod-db.sh nightly` with `ODDS_BACKUP_DIR` set to the job's directory. The script writes and checks `odds-nightly-<UTC timestamp>.dump` and prints its path on stdout ([Back up](howto-back-up-production-database.md#back-up)).
-3. **Upload.** `rclone copyto` copies the dump to `<remote>/<file name>`, where `<remote>` is `BACKUP_REMOTE`.
-4. **Prune.** It lists the remote with `rclone lsf --files-only` and deletes, with `rclone deletefile`, every nightly dump the retention does not keep, then does the same in the local directory.
+1. **Gate.** Under `SCHEDULER_DRY_RUN` (the deploy smoke) it logs `backup_dry_run_skipped` and returns. On a server whose `archive_mode` is off (`odds_lambda.health_readers.archiving_enabled`), which is every one but [production](databases-and-environments.md#environments), it logs `backup_skipped_no_archiving` and returns. Neither writes a heartbeat.
+2. **Choose the type.** It lists the backups with `pgbackrest info`, and fails if the repository cannot be read. It takes a full backup when there is none or the newest full started at least 7 days ago, counted in UTC days (`odds_lambda.jobs.backup_database.FULL_EVERY`), and an incremental otherwise (`odds_lambda.jobs.backup_database.next_type`). An incremental stores what changed since the newest backup.
+3. **Back up.** It runs `pgbackrest backup` inside the compose `postgres` container. pgBackRest uploads the backup, then [expires](#retention) old ones.
+4. **Check.** It lists the backups again and fails unless a new one is there. A backup in which pgBackRest found invalid page checksums does not count (`odds_lambda.jobs.backup_database.parse_backups`).
 
-Steps 2 to 4 run inside `odds_core.alerts.job_alert_context("backup-database")`. A failed dump, upload or prune raises with the command's stderr, which sends the critical `job_failure:backup-database` and writes no heartbeat ([Alerts](../operations/alerts.md#delivery)). A run cancelled by the run timeout first sends the command's process group SIGTERM, then SIGKILL after `odds_lambda.jobs.backup_database.STOP_GRACE`, so no host-side dump or upload outlives it; the `pg_dump` inside the container ends when it next writes to the closed pipe. A clean run writes `heartbeat:backup-database`, so a heartbeat means a dump reached the remote. Nothing is pruned before the upload succeeds. The run must finish within the job's `odds_core.job_specs.JobSpec.timeout` (2 h) ([Local scheduler](../scheduling/local-scheduler.md#scheduling-primitives)).
+Steps 2 to 4 run inside `odds_core.alerts.job_alert_context("backup-database")`: a failure raises with pgBackRest's error, which sends the critical `job_failure:backup-database` and writes no heartbeat ([Alerts](../operations/alerts.md#delivery)), and a clean run writes `heartbeat:backup-database`.
 
-The job shells out to `rclone` on the scheduler's `PATH` and to `docker compose`, so it runs only on the production host, as the user of `odds-scheduler.service` ([scheduler service](../scheduling/howto-run-scheduler-service.md)). rclone reads its remotes from that user's `~/.config/rclone/rclone.conf`; no bucket or credential is in the repo or in `.env`.
+**When the scheduler stops.** The backup is a process of the container, so it finishes even when the scheduler that started it crashes or the job is cancelled; that run writes no heartbeat. The container ends a backup that runs longer than `odds_lambda.jobs.backup_database.BACKUP_TIMEOUT`, which is just under the job's `odds_core.job_specs.JobSpec.timeout` (2 h) ([Local scheduler](../scheduling/local-scheduler.md#scheduling-primitives)).
 
-## Settings
-
-`odds_core.config.BackupConfig`, the `odds_core.config.Settings.backup` section (`BACKUP_` prefix; [configuration](configuration.md#sections)):
-
-| Env name | Field | Default | Meaning |
-|---|---|---|---|
-| `BACKUP_REMOTE` | `remote` | unset | rclone destination, such as `r2:odds-backups`; a remote name ending in `:` takes the file at its root |
-| `ODDS_BACKUP_DIR` | `dir` | `~/backups` | local dump directory, shared with `scripts/backup-prod-db.sh` |
-| `BACKUP_KEEP_DAILY` | `keep_daily` | 14 | days whose newest nightly dump is kept |
-| `BACKUP_KEEP_WEEKLY` | `keep_weekly` | 8 | ISO weeks whose newest nightly dump is kept |
+The job shells out to `docker compose`, so it runs only on the production host, as the user of `odds-scheduler.service` ([scheduler service](../scheduling/howto-run-scheduler-service.md)).
 
 ## Retention
 
-`odds_lambda.jobs.backup_database.select_kept` keeps the newest dump of each of the `keep_daily` most recent UTC days that have a dump, and the newest dump of each of the `keep_weekly` most recent ISO weeks that have one; a dump kept by either rule stays. Periods are counted among those that hold a dump, so nights the job failed never push the last good dumps out. The same rule runs on the remote and in the local directory.
+`deployment/postgres/pgbackrest.conf` holds the retention, which pgBackRest applies after each backup: 56 days of full backups, the incrementals that depend on them, and the WAL since the oldest one kept. The newest full backup older than that also stays, so there is always one to restore any moment of the last 56 days from. Nights that failed never expire the last good backups.
 
-Only files named `odds-nightly-<YYYYmmddTHHMMZ>.dump` (`odds_lambda.jobs.backup_database.parse_nightly`) are candidates. A dump with any other label, such as `pre-deploy-*` (taken by `deploy.sh` after pulling and before it runs a pending migration, and never only because it recreates the Postgres container) or a hand-run `pre-<issue>`, are never pruned, and no job copies them off the host.
+The object store's credentials are in `.env.pgbackrest` on the production host ([set up](howto-back-up-production-database.md#set-up-the-repository)).
 
 ## Missing backups
 
-`backup-database` has a 26 h entry in `odds_core.config.AlertConfig.heartbeat_expectations`, so the hourly health check sends `missing_heartbeat:backup-database` when no run has reached the remote for a day plus slack (`odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats`, which reads the expectations through `odds_lambda.health_readers.heartbeat_expectations`; [Heartbeats](../operations/health-monitor.md#heartbeats)). Like every heartbeat expectation it stays silent until the job's first clean run, so a host where `BACKUP_REMOTE` was never set raises nothing.
+The job's `heartbeats` entry allows 26 hours between runs (`odds_core.config.AlertConfig.heartbeat_expectations`), so the hourly health check sends `missing_heartbeat:backup-database` after a day plus slack without a clean run (`odds_lambda.health_monitor.HealthMonitor.check_job_heartbeats`; [Heartbeats](../operations/health-monitor.md#heartbeats)). Like every heartbeat expectation it stays silent until the job's first clean run.
+
+## WAL archiving
+
+On a server that archives, the health check also reads `pg_stat_archiver` (`odds_lambda.health_readers.read_wal_archiving`, `odds_lambda.health_monitor.HealthMonitor.check_wal_archiving`) and sends the critical `wal_archiving` when the last attempt failed, or when nothing has been archived for `odds_lambda.health_readers.WAL_ARCHIVE_MAX_AGE` while Postgres was up. Production closes a WAL segment at least every 5 minutes while it writes (`archive_timeout` in `docker-compose.production.yml`).
+
+While uploads fail, a lost host loses everything written since the last archived segment, and the WAL collects in the data volume until they succeed. `/var/log/pgbackrest` in the container says why they fail.
 
 ## Related
 

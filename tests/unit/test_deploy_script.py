@@ -101,9 +101,14 @@ def host(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / "scripts").mkdir(parents=True)
     shutil.copy(DEPLOY, repo / "deploy.sh")
-    backup = repo / "scripts" / "backup-prod-db.sh"
-    backup.write_text('#!/usr/bin/env bash\necho "backup-prod-db.sh $*" >>"$SHIM_DIR/calls.log"\n')
-    backup.chmod(backup.stat().st_mode | stat.S_IXUSR)
+    restore_point = repo / "scripts" / "restore-point.sh"
+    restore_point.write_text(
+        "#!/usr/bin/env bash\n"
+        'echo "restore-point.sh $*" >>"$SHIM_DIR/calls.log"\n'
+        '[[ -z "${FAIL_RESTORE_POINT:-}" ]] || exit 1\n'
+        'echo "--type=name --target=$1-T --set=20261230F"\n'
+    )
+    restore_point.chmod(restore_point.stat().st_mode | stat.S_IXUSR)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("git", "uv", "sudo", "systemctl", "sleep", "docker"):
@@ -270,7 +275,7 @@ class TestDeploy:
         assert restarts == ["odds-scheduler", "odds-web"]
         assert not any(" stop " in c for c in calls(host))
 
-    def test_a_pending_migration_stops_both_services_before_it_and_dumps_first(
+    def test_a_pending_migration_stops_both_services_and_makes_a_restore_point_first(
         self, host: Path
     ) -> None:
         result = deploy(host, ALEMBIC_CURRENT="abc123")
@@ -280,8 +285,30 @@ class TestDeploy:
         stops = [i for i, c in enumerate(log) if " stop " in c]
         assert [log[i].split()[-1] for i in stops] == ["odds-scheduler", "odds-web"]
         upgrade = next(i for i, c in enumerate(log) if c == "uv run alembic upgrade head")
-        backup = next(i for i, c in enumerate(log) if c.startswith("backup-prod-db.sh"))
-        assert max(stops) < backup < upgrade
+        assert max(stops) < log.index("restore-point.sh pre-deploy-def5678") < upgrade
+
+    def test_a_failed_restore_point_aborts_before_the_migration(self, host: Path) -> None:
+        result = deploy(host, ALEMBIC_CURRENT="abc123", FAIL_RESTORE_POINT="1")
+
+        assert result.returncode != 0
+        assert "uv run alembic upgrade head" not in calls(host)
+        assert "FAILED with odds-scheduler odds-web STOPPED" in result.stderr
+        assert "--target=" not in result.stderr
+
+    @pytest.mark.parametrize("failing", ["alembic upgrade head", "odds_web.grants"])
+    def test_a_failure_in_or_after_the_migration_names_the_restore_point(
+        self, host: Path, failing: str
+    ) -> None:
+        result = deploy(host, ALEMBIC_CURRENT="abc123", FAIL_UV=failing)
+
+        assert result.returncode != 0
+        assert "--target=pre-deploy-def5678-T --set=20261230F" in result.stderr
+
+    def test_a_failure_with_no_pending_migration_names_no_restore_point(self, host: Path) -> None:
+        result = deploy(host, WANTED_HASH="h2", FAIL_UV="odds_web.grants")
+
+        assert result.returncode != 0
+        assert "--target=" not in result.stderr
 
     def test_applies_the_grants_then_checks_the_role_after_the_migration_and_before_any_restart(
         self, host: Path
@@ -453,7 +480,7 @@ class TestPostgresDefinition:
         assert max(stops) < recreate < log.index("uv run alembic current")
         assert recreate < log.index("uv run python -m odds_web.role_check")
         assert [c.split()[-1] for c in log if " restart " in c] == ["odds-scheduler", "odds-web"]
-        assert not any(c.startswith("backup-prod-db.sh") for c in log)
+        assert not any(c.startswith("restore-point.sh") for c in log)
 
     def test_a_recreate_and_a_pending_migration_stop_each_service_once(self, host: Path) -> None:
         result = deploy(host, WANTED_HASH="h2", ALEMBIC_CURRENT="abc123")
@@ -461,7 +488,7 @@ class TestPostgresDefinition:
         assert result.returncode == 0, result.stderr
         log = calls(host)
         assert [c.split()[-1] for c in log if " stop " in c] == ["odds-scheduler", "odds-web"]
-        assert log.index(RECREATE) < log.index("backup-prod-db.sh pre-deploy-def5678")
+        assert log.index(RECREATE) < log.index("restore-point.sh pre-deploy-def5678")
 
     def test_a_failed_recreate_reports_both_services_stopped_and_the_old_definition(
         self, host: Path
@@ -549,8 +576,8 @@ class TestReexecAfterPull:
 
         assert result.returncode == 1
         assert "git checkout abc1234" in result.stderr
-        assert "def5678" not in result.stderr
-        assert "backup-prod-db.sh pre-deploy-def5678" in calls(host)
+        assert "git checkout def5678" not in result.stderr
+        assert "restore-point.sh pre-deploy-def5678" in calls(host)
 
     def test_a_preflight_failure_after_the_re_exec_says_the_checkout_is_already_pulled(
         self, host: Path

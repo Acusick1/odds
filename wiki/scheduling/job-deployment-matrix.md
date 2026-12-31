@@ -37,7 +37,7 @@ The production host's `.env` holds the overrides. The committed [schedule profil
 | `run-candidates` | yes | every configured league (NBA and the five football leagues other than the EPL have no candidates, so they only settle bets) | self-scheduling, at the next decision time of an active rule candidate, at most 30 min apart ([run-candidates job](../evaluation/run-candidates-job.md#next-run)) |
 | `fetch-espn-games` | yes | EPL (games table), NBA (creates and settles events, [NBA schedule](../collection/polymarket-odds-snapshots.md#nba-schedule-from-espn)) and the five other football leagues (creates events, [ESPN football schedule](../collection/espn-football-schedule.md)) | cron `0 6 * * *` |
 | `fetch-mlb-probables` | yes | MLB | cron `0 6 * * *` |
-| `backup-database` | yes; does nothing until `BACKUP_REMOTE` is set | global | cron `0 5 * * *` |
+| `backup-database` | yes; does nothing on a server that does not archive its WAL | global | cron `0 5 * * *` |
 | `fetch-injuries` | yes | NBA (allowlist; the only league with the report) | self-scheduling, every 6 h plus runs 2 h and 30 min before each kick-off, dormant with no stored event in 28 days ([NBA injury job](../collection/nba-injuries-and-stats.md#the-fetch-injuries-job)) |
 | `agent-run` | no | every configured league | event proximity |
 

@@ -14,7 +14,7 @@
 # Recreating Postgres restarts the database, so both services are stopped before it.
 # When the database is not at the migration head, both services are stopped before
 # the migration runs, because a migration may drop or rewrite what the running code
-# reads, and the database is dumped (scripts/backup-prod-db.sh) before migrating.
+# reads, and a restore point is made (scripts/restore-point.sh) before migrating.
 # Every failure after that stop says which services are down.
 #
 # After each restart it checks that the service is active, started after this
@@ -106,6 +106,7 @@ migration_committed=0
 grants_applied=0
 postgres_recreated=0
 previous_revision=""
+restore_point=""
 report_services_down() {
     local status=$? stopped=()
     (( scheduler_down == 1 )) && stopped+=("$SERVICE")
@@ -125,7 +126,9 @@ report_services_down() {
             echo "To bring the OLD code back (do not just start the services: the checkout holds the new code):"
             if (( migration_committed == 1 )); then
                 echo "  uv run alembic downgrade $previous_revision   # run first: the downgrade lives in the new code"
-                echo "  (rows the migration deleted do not come back; restore the pre-deploy dump in \${ODDS_BACKUP_DIR:-~/backups} for those)"
+            fi
+            if [[ -n "$restore_point" ]]; then
+                echo "  (rows the migration deleted do not come back; to restore the database to before it: $restore_point)"
             fi
             echo "  git checkout $previous_head && uv sync"
             if (( postgres_recreated == 1 )); then
@@ -205,10 +208,11 @@ fi
 if ! grep -q "(head)" <<<"$current_output"; then
     previous_revision="$(grep -oE '^[0-9a-z]+' <<<"$current_output" | head -1)"
     stop_services "migration pending (database at '${previous_revision:-no revision}')"
-    # Dump with the scheduler stopped, so the archive is the exact state the
-    # migration starts from. A failed dump aborts before the migration.
-    echo "==> backing up the database"
-    ./scripts/backup-prod-db.sh "pre-deploy-$(git rev-parse --short HEAD)"
+    # With the scheduler stopped, the restore point is the exact state the migration
+    # starts from. A failure here aborts before the migration.
+    echo "==> creating a restore point"
+    restore_point="$(./scripts/restore-point.sh "pre-deploy-$(git rev-parse --short HEAD)")"
+    echo "$restore_point"
 fi
 echo "==> alembic upgrade head"
 uv run alembic upgrade head
