@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -362,33 +362,6 @@ class BetfairConfig(ConfigSection):
         return self
 
 
-class BackupConfig(ConfigSection):
-    """Nightly production database backup and its off-host copy."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    env_prefix = "BACKUP_"
-
-    remote: str | None = Field(
-        default=None,
-        description="rclone destination for nightly dumps, e.g. 'r2:odds-backups'; unset skips the job",
-    )
-    dir: Path = Field(
-        default=Path.home() / "backups",
-        validation_alias="ODDS_BACKUP_DIR",
-        description="Local directory scripts/backup-prod-db.sh writes dumps to",
-    )
-    keep_daily: int = Field(default=14, ge=1, description="Days whose newest nightly dump is kept")
-    keep_weekly: int = Field(
-        default=8, ge=0, description="ISO weeks whose newest nightly dump is kept"
-    )
-
-    @field_validator("dir", mode="after")
-    @classmethod
-    def _expand_home(cls, value: Path) -> Path:
-        return value.expanduser()
-
-
 class LoggingConfig(ConfigSection):
     """Logging configuration."""
 
@@ -442,7 +415,6 @@ class Settings(BaseSettings):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     polymarket: PolymarketConfig = Field(default_factory=PolymarketConfig)
     betfair: BetfairConfig = Field(default_factory=BetfairConfig)
-    backup: BackupConfig = Field(default_factory=BackupConfig)
     agent: AgentConfig = Field(default_factory=AgentConfig)
 
     @property

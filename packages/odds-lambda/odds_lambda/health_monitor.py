@@ -57,6 +57,7 @@ from odds_lambda.health_readers import (
     heartbeat_expectations,
     heartbeat_late,
     last_heartbeats,
+    read_wal_archiving,
     source_freshness,
 )
 from odds_lambda.mlb_game_resolver import MLB_SPORT_KEY
@@ -110,6 +111,7 @@ CHECK_HEALTH_JOB = "check-health"
 # How far back the unmatched-outcome check reads a source's row issues.
 UNMATCHED_LOOKBACK = timedelta(hours=72)
 UNMATCHED_ALERT_TYPE = "unmatched_outcomes"
+WAL_ARCHIVING_ALERT_TYPE = "wal_archiving"
 
 
 class ScheduleReader(Protocol):
@@ -763,6 +765,11 @@ class HealthMonitor:
 
         return dead_chains(expected, next_runs, outstanding, self.settings, now)
 
+    async def check_wal_archiving(self, now: datetime) -> str | None:
+        """Why production's WAL is not reaching the backup repository, or ``None``."""
+        archiving = await read_wal_archiving(self.session)
+        return archiving.problem(now) if archiving is not None else None
+
     async def purge_old_heartbeats(self) -> int:
         """Delete heartbeat rows older than the configured retention period.
 
@@ -807,6 +814,7 @@ class HealthMonitor:
         7. League events unsettled long after kick-off
         8. Candidates the latest run-candidates run of a league skipped as invalid
         9. Outcome names a source left unmatched in its last two scrapes of an event
+        10. WAL not reaching the backup repository, on a server that archives it
 
         Returns:
             HealthStatus with metrics and alerts sent
@@ -953,6 +961,16 @@ class HealthMonitor:
                     context={"event_ids": [found.event_id for found in unmatched]},
                 ):
                     alerts_sent.append(UNMATCHED_ALERT_TYPE)
+
+            # Check 10: WAL reaches the backup repository
+            if problem := await self.check_wal_archiving(moment):
+                issues_detected.append(problem)
+                if await self._send_alert(
+                    alert_type=WAL_ARCHIVING_ALERT_TYPE,
+                    severity="critical",
+                    message=f"🚨 {problem}",
+                ):
+                    alerts_sent.append(WAL_ARCHIVING_ALERT_TYPE)
 
             # Housekeeping: purge old heartbeat rows and job runs
             await self.purge_old_heartbeats()

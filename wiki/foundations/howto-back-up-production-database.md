@@ -1,70 +1,86 @@
 ---
 type: howto
 title: Back up and restore the production database
-description: How to set up the nightly off-host copy, dump the production database before a write, check that a dump restores, and restore one from the host or the off-host copy.
+description: How to set up the backup repository, make a restore point before a write, check that production restores, and restore it in place or on a new host.
 sources:
-  - scripts/backup-prod-db.sh
+  - scripts/restore-point.sh
   - scripts/restore-check.sh
   - deploy.sh
-  - docker-compose.yml
+  - docker-compose.production.yml
+  - .env.pgbackrest.example
 mentions:
-  - odds_core.config.BackupConfig
+  - odds_lambda.jobs.backup_database.main
 status: draft
 ---
 
 # Back up and restore the production database
 
-Production is the Compose Postgres on the production host ([Databases and environments](databases-and-environments.md#environments)). Run the steps on that host, or on its replacement when restoring there. Its data cannot be recreated from the repo. The [nightly backup job](database-backup-job.md) dumps it every night and copies the dump to an object store off the host, once its remote is set up. Every write that is not routine collection is also preceded by a dump on the host: [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) takes one itself before a pending migration, and anything else is dumped by hand.
+Production is the Compose Postgres on the production host ([Databases and environments](databases-and-environments.md#environments)), and its data cannot be recreated from the repo. Run these steps on that host, or on its replacement when restoring there, from the repo root.
 
-## Set up the off-host copy
+[pgBackRest](https://pgbackrest.org/user-guide.html) keeps backups and the write-ahead log (WAL) in an object store off the host, so production can be restored to any moment they cover. The [nightly job](database-backup-job.md) takes the backups. Every write that is not routine collection is preceded by a **restore point**, a named moment to go back to: [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) makes one itself before a pending migration, and you make one before anything else.
 
-Once, on the production host. Until these steps are done the nightly job does nothing.
+## Make a restore point
 
-1. **Create the bucket and a token.** In Cloudflare R2 or Backblaze B2, create a private bucket and an API token with read and write access to that bucket only.
-2. **Install rclone** where the scheduler service finds it: `sudo -v ; curl https://rclone.org/install.sh | sudo bash` installs `/usr/bin/rclone` ([rclone install](https://rclone.org/install/)).
-3. **Add the remote** as the service's user, `rclone config`, with the provider's S3 settings ([R2](https://rclone.org/s3/#cloudflare-r2), [B2](https://rclone.org/s3/#backblaze-b2)). The credentials stay in `~/.config/rclone/rclone.conf`. Check it with `rclone lsf <remote>:<bucket>`.
-4. **Point the job at it.** Add `BACKUP_REMOTE=<remote>:<bucket>` to `.env`, which `odds_core.config.Settings` reads into `odds_core.config.BackupConfig` ([add a setting](howto-add-setting.md)), then `sudo systemctl restart odds-scheduler`.
-5. **Run it once.** `uv run odds scheduler run-once backup-database`, then `rclone lsf <remote>:<bucket>` lists the `odds-nightly-*.dump` it uploaded.
+1. **Run the script before the write.** `./scripts/restore-point.sh <label>`, with a label naming what is about to write, such as `pre-712` for a PR's data fix. It takes seconds, whatever the size of the database.
+   - It exits non-zero, and you must not write, unless a backup exists and the WAL holding the restore point is in the object store.
+2. **Keep the line it prints,** the options that [restore](#restore) production to this point.
 
-## Back up
+`deploy.sh` runs it before every pending migration, with the services stopped ([Redeploy](../scheduling/howto-run-scheduler-service.md#redeploy)). A deploy that only recreates the Postgres container or applies the `odds_web` role's grants makes none.
 
-1. **Run the script on the production host before the write.** From the repo root: `./scripts/backup-prod-db.sh <label>`, with a label naming what is about to write, such as `pre-712` for a PR's data fix.
-   - It runs `pg_dump -Fc` inside the compose `postgres` service and writes `odds-<label>-<UTC timestamp>.dump` to `$ODDS_BACKUP_DIR`, default `~/backups` (`scripts/backup-prod-db.sh`).
-   - It reads the archive back with `pg_restore --list` before giving it its final name, so a listed `.dump` is readable; a failed run leaves no file and exits non-zero.
-   - It takes about 30 s and the dump is about 100 MB at the time of writing. The nightly job prunes only its own `nightly` dumps, so delete labelled dumps by hand.
-2. **Check the printed path,** then make the write.
+## Check that production restores
 
-`deploy.sh` runs the script with the label `pre-deploy-<short sha of the HEAD it pulled>` after stopping the scheduler, which stops the OddsPortal collector with it, and the web UI and before `alembic upgrade head`, so the dump is the exact state the migration starts from. A failed dump aborts the deploy before the migration, with the scheduler and the web UI stopped. A deploy with no pending migration takes no dump, though it still applies the `odds_web` role's grants (privileges and the role's statistics functions, no rows), and neither does building or recreating the Postgres container, which keeps its data volume.
+`./scripts/restore-check.sh` restores the newest backup and all archived WAL into a throwaway container and compares its row counts of `events`, `odds_snapshots`, `prices`, `candidate_decisions` and `bets` with production's. With the options a restore point printed after it, it restores to that point.
 
-## Check a dump restores
-
-`./scripts/restore-check.sh <file>.dump` restores the dump into a throwaway Postgres container of the compose `postgres` image without owners or grants (the scratch server has no `odds_agent` role) and prints its row counts of `events`, `odds_snapshots`, `prices`, `candidate_decisions` and `bets` beside production's. It publishes no port, removes the container on exit and only reads production. Production keeps collecting after a dump is taken, so its counts exceed the dump's by the rows written since; a nightly dump checked the next morning differs by those rows only.
-
-## Restore from the off-host copy
-
-When the host's dumps are lost, fetch one first, on the production host or a replacement with the repo and rclone set up as in [Set up the off-host copy](#set-up-the-off-host-copy):
-
-1. **List the dumps.** `rclone lsf <remote>:<bucket>`; the newest `odds-nightly-*.dump` is last night's.
-2. **Copy one down.** `rclone copyto <remote>:<bucket>/<file>.dump ~/backups/<file>.dump`.
-3. **Check it,** with `./scripts/restore-check.sh ~/backups/<file>.dump` ([Check a dump restores](#check-a-dump-restores)), then restore it as below. On a new host, start the database (`docker compose up -d postgres`) and restore into the empty `odds` database.
+- It leaves rows newer than the restored copy out of production's counts, so the counts differ only by rows deleted since, and it exits non-zero when they do.
+- It needs free disk for a second copy of the database, and reads all of it from the object store.
+- The container archives nothing, publishes no port and is removed on exit. Production and the repository are only read.
 
 ## Restore
 
-The dump holds the schema of the code that was running when it was taken: restore it under that code, not the new code.
+A restore replaces the whole Postgres server, with every database and role in it. To recover a few rows, restore into a scratch server on another port and copy them from there.
 
-1. **Stop everything that writes.** `sudo systemctl stop odds-scheduler`, and end any agent session, whose MCP server holds connections to the database.
-2. **Restore over the database.** From the repo root:
+When a deploy failed with only the web UI down, the scheduler is already running on the new code and schema: do not restore.
 
+> [!WARNING]
+> Everything written after the moment you restore to is lost from production. If any of it matters, [make a restore point](#make-a-restore-point) first, so you can come back.
+
+1. **Stop everything that writes.** `sudo systemctl stop odds-scheduler odds-web`, and end any agent session, whose MCP server holds connections to the database.
+2. **Stop Postgres.** `docker compose stop postgres`.
+3. **Restore the files.** `--delta` rewrites only those that differ:
+
+   ```bash
+   docker compose run --rm -T -u postgres --entrypoint pgbackrest postgres --stanza=odds --delta \
+     <options the restore point printed> restore
    ```
-   docker compose exec -T postgres pg_restore -U postgres -d odds --clean --if-exists --single-transaction < ~/backups/<file>.dump
-   ```
 
-   `--clean --if-exists` drops each object before recreating it, and `--single-transaction` leaves the database untouched if the restore fails.
+   - For a moment without a restore point, the options are `--type=time --target='<YYYY-MM-DD HH:MM:SS+00>' --target-action=promote`. If production has been restored since that moment, add `--target-timeline=<n>`, or the restore silently follows the newer history. `<n>` is the first 8 hex digits, in decimal, of the WAL names `pgbackrest --stanza=odds info` shows for the backup before that moment.
+   - For the newest state, give none.
+4. **Start Postgres.** `docker compose up -d --wait postgres`. It replays the WAL up to the target, then accepts writes. If Compose calls the container unhealthy, replay is still running: follow it with `docker compose logs -f postgres`.
+5. **Check it is ready.** `docker compose exec -T postgres psql -U postgres -d odds -Atc 'select pg_is_in_recovery()'` prints `f`, and `docker compose exec -T -u postgres postgres pgbackrest --stanza=odds check` succeeds, so the restored server archives.
+6. **Take a backup.** `uv run odds scheduler run-once backup-database`. A restore starts a new timeline, and `scripts/restore-point.sh` refuses until a backup of it exists.
+7. **Check out the matching code,** the code that was running at that moment. For a `pre-deploy-*` restore point the failed `deploy.sh` printed the commands.
+   - If the service units name a [schedule profile](configuration.md#schedule-profiles), that commit must hold the file, or the services will not start.
+   - `uv run alembic current` then names that commit's newest revision.
+8. **Start the services.** `sudo systemctl start odds-scheduler odds-web`, then `uv run odds scheduler list-jobs`.
 
-   > [!WARNING]
-   > This replaces the production data with the dump. Everything written since the dump is lost, so take a fresh dump first if any of it matters.
-3. **Check out the matching code.** For a `pre-deploy-*` dump that is the commit before the deploy, which a failed `deploy.sh` prints when the scheduler is down: `git checkout <previous head> && uv sync` (if the service units name a [schedule profile](configuration.md#schedule-profiles), that commit must hold the file, or the services will not start), then `docker compose up -d --wait postgres` and `uv run python -m odds_web.grants` when it also printed those steps (Postgres had been recreated, the grants had been applied). When only the web UI is down the scheduler is already on the new code and schema, so do not restore. Check `uv run alembic current` names the revision the dump was taken at.
-4. **Start the scheduler.** `sudo systemctl start odds-scheduler`, then `uv run odds scheduler list-jobs`.
+### On a new host
+
+1. **Set up the checkout** and its `.env`, with `COMPOSE_FILE` as in `.env.example`, and the repository's credentials ([step 2](#set-up-the-repository)).
+2. **Restore into the empty volume,** without starting Postgres first: step 3 above for the newest state, without `--delta`.
+3. **Continue from step 4 above.**
+
+> [!WARNING]
+> Never start a second server that archives while the old host still runs: both would write WAL to the same repository.
+
+## Set up the repository
+
+Once, for a new object store or production host.
+
+1. **Create the bucket and a token.** In Cloudflare R2, create a private bucket and an API token with read and write access to that bucket only.
+2. **Fill in the credentials.** Copy `.env.pgbackrest.example` to `.env.pgbackrest`, mode 600, on the production host.
+3. **Select the production Compose file.** Set `COMPOSE_FILE` in `.env` as `.env.example` shows, then, on a running host, `./deploy.sh`, which recreates Postgres with archiving on.
+4. **Create the stanza** straight away, for a new bucket only: `docker compose exec -T -u postgres postgres pgbackrest --stanza=odds stanza-create`. Until it exists, archiving fails and the WAL collects on disk.
+5. **Take the first backup.** `uv run odds scheduler run-once backup-database`, then [check that it restores](#check-that-production-restores).
 
 ## Related
 

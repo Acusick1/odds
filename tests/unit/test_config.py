@@ -35,7 +35,6 @@ POLLUTED_ENV_FILE = (
     "LOG_LEVEL=DEBUG\n"
     "POLYMARKET_ENABLED=false\n"
     "BETFAIR_LOOKAHEAD_HOURS=1\n"
-    "BACKUP_REMOTE=r2:leaked\n"
     "AGENT_MODEL=leaked-model\n"
 )
 
@@ -489,11 +488,6 @@ ENV_VAR_MAPPING: list[EnvCase] = [
     EnvCase("BETFAIR_CERT_PEM_SSM_PARAM", "betfair.cert_pem_ssm_param", "/bf/cert", "/bf/cert"),
     EnvCase("BETFAIR_KEY_PEM_SSM_PARAM", "betfair.key_pem_ssm_param", "/bf/key", "/bf/key"),
     EnvCase("BETFAIR_LOOKAHEAD_HOURS", "betfair.lookahead_hours", "72", 72),
-    EnvCase("BACKUP_REMOTE", "backup.remote", "r2:odds-backups", "r2:odds-backups"),
-    EnvCase("ODDS_BACKUP_DIR", "backup.dir", "/srv/backups", Path("/srv/backups")),
-    EnvCase("BACKUP_DIR", "backup.dir", "/srv/dumps", Path("/srv/dumps")),
-    EnvCase("BACKUP_KEEP_DAILY", "backup.keep_daily", "3", 3),
-    EnvCase("BACKUP_KEEP_WEEKLY", "backup.keep_weekly", "2", 2),
     EnvCase("AGENT_MODEL", "agent.model", "claude-opus-4-1", "claude-opus-4-1"),
 ]
 

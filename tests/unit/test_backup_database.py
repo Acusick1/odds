@@ -1,9 +1,9 @@
-"""The nightly off-host backup job: retention, upload, and failure reporting (#734)."""
+"""The nightly pgBackRest job: which backup it takes, and how it reports failure."""
 
 from __future__ import annotations
 
 import asyncio
-import stat
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,95 +11,53 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from odds_core.config import AlertConfig, BackupConfig
+from odds_core.config import AlertConfig
+from odds_core.job_specs import JOB_SPECS
 from odds_lambda.health_monitor import HealthMonitor
 from odds_lambda.jobs import backup_database
-from odds_lambda.jobs.backup_database import NightlyDump, parse_nightly, select_kept
+from odds_lambda.jobs.backup_database import Backup, BackupType, next_type, parse_backups
 from odds_lambda.scheduling.jobs import JobContext, get_job_cron
 
-START = datetime(2026, 11, 1, 5, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
-# Stands in for scripts/backup-prod-db.sh: writes a dump named as the real script does.
-FAKE_BACKUP_SCRIPT = """#!/usr/bin/env bash
-set -euo pipefail
-target="$ODDS_BACKUP_DIR/odds-$1-$FAKE_STAMP.dump"
-echo dump >"$target"
-echo "wrote $target" >&2
-echo "$target"
+# Stands in for `docker compose exec ... timeout N pgbackrest ...` over a JSON repository.
+FAKE_DOCKER = """#!/usr/bin/env python3
+import json, os, pathlib, sys, time
+args = sys.argv[1:]
+repo = pathlib.Path(os.environ["FAKE_REPO"])
+backups = json.loads(repo.read_text())
+with open(os.environ["FAKE_CALLS"], "a") as calls:
+    calls.write(" ".join(args) + "\\n")
+if args[-1] == "info":
+    unreadable = os.environ.get("FAKE_UNREADABLE")
+    status = {"code": 99, "message": "other"} if unreadable else {"code": 0, "message": "ok"}
+    repo_status = {"code": 99, "message": "HostConnectError"} if unreadable else status
+    print(json.dumps([{
+        "name": "odds", "backup": [] if unreadable else backups,
+        "status": status, "repo": [{"status": repo_status}],
+    }]))
+    sys.exit()
+if os.environ.get("FAKE_HANG"):
+    time.sleep(60)
+if os.environ.get("FAKE_FAIL"):
+    sys.exit("ERROR: [050]: unable to acquire lock")
+kind = next(a.split("=")[1] for a in args if a.startswith("--type="))
+backups.append({
+    "label": f"new-{kind}", "type": kind, "error": bool(os.environ.get("FAKE_CORRUPT")),
+    "timestamp": {"start": int(time.time()), "stop": int(time.time())},
+})
+repo.write_text(json.dumps(backups))
 """
 
-# Stands in for rclone with a local directory as the remote.
-FAKE_RCLONE = """#!/usr/bin/env bash
-set -euo pipefail
-case "$1" in
-    copyto) [[ -z "${FAKE_RCLONE_FAIL:-}" ]] || { echo "upload refused" >&2; exit 1; }; cp "$2" "$3" ;;
-    lsf) ls -p "$3" | grep -v /$ || true ;;
-    deletefile) rm "$2" ;;
-    *) exit 2 ;;
-esac
-"""
 
-
-def _nightly(taken_at: datetime) -> NightlyDump:
-    return NightlyDump(name=f"odds-nightly-{taken_at:%Y%m%dT%H%MZ}.dump", taken_at=taken_at)
-
-
-def _executable(path: Path, body: str) -> Path:
-    path.write_text(body)
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
-class TestParseNightly:
-    def test_reads_the_timestamp_of_a_nightly_dump(self) -> None:
-        dump = parse_nightly("odds-nightly-20261101T0500Z.dump")
-
-        assert dump == NightlyDump("odds-nightly-20261101T0500Z.dump", START)
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "odds-pre-deploy-abc1234-20261101T0500Z.dump",
-            "odds-nightly-20261101T0500Z.dump.partial",
-            "odds-pre-712-20261029T1030Z.dump",
-        ],
-    )
-    def test_ignores_every_other_file(self, name: str) -> None:
-        assert parse_nightly(name) is None
-
-
-class TestSelectKept:
-    def test_keeps_the_newest_dump_of_each_recent_day(self) -> None:
-        dumps = [_nightly(START - timedelta(days=n)) for n in range(20)]
-
-        kept = select_kept(dumps, daily=14, weekly=0)
-
-        assert kept == {d.name for d in dumps[:14]}
-
-    def test_keeps_one_dump_per_day(self) -> None:
-        early = _nightly(START)
-        late = _nightly(START + timedelta(hours=3))
-
-        assert select_kept([early, late], daily=14, weekly=8) == {late.name}
-
-    def test_keeps_the_newest_dump_of_each_recent_week(self) -> None:
-        dumps = [_nightly(START - timedelta(days=n)) for n in range(90)]
-
-        kept = select_kept(dumps, daily=14, weekly=8)
-
-        weekly = {d.name for d in dumps[14:] if d.name in kept}
-        weeks = {d.taken_at.isocalendar()[:2] for d in dumps if d.name in kept}
-        assert len(kept) == 14 + len(weekly)
-        assert len(weeks) == 8
-        # 2026-11-01 is a Sunday, so the newest dump of each earlier week is a Sunday too.
-        assert all(d.taken_at.weekday() == 6 for d in dumps[14:] if d.name in weekly)
-
-    def test_counts_only_days_that_have_a_dump(self) -> None:
-        dumps = [_nightly(START - timedelta(days=30 + n)) for n in range(20)]
-
-        kept = select_kept(dumps, daily=14, weekly=0)
-
-        assert kept == {d.name for d in dumps[:14]}
+def _entry(label: str, kind: str, age: timedelta, *, error: bool = False) -> dict[str, object]:
+    started = int((NOW - age).timestamp())
+    return {
+        "label": label,
+        "type": kind,
+        "error": error,
+        "timestamp": {"start": started, "stop": started + 60},
+    }
 
 
 @pytest.fixture
@@ -111,157 +69,174 @@ def alerts() -> Iterator[SimpleNamespace]:
         yield SimpleNamespace(failure=failure, record=record)
 
 
+class Host:
+    def __init__(self, root: Path, settings: SimpleNamespace, archiving: AsyncMock) -> None:
+        self.root, self.settings, self.archiving = root, settings, archiving
+
+    def store(self, *backups: dict[str, object]) -> None:
+        (self.root / "repo.json").write_text(json.dumps(backups))
+
+    def labels(self) -> list[str]:
+        return [b["label"] for b in json.loads((self.root / "repo.json").read_text())]
+
+    def calls(self) -> list[str]:
+        log = self.root / "calls.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+
 @pytest.fixture
-def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A repo with a fake backup script, a fake rclone on PATH, and local and remote dirs."""
-    root = tmp_path / "repo"
-    (root / "scripts").mkdir(parents=True)
-    _executable(root / "scripts" / "backup-prod-db.sh", FAKE_BACKUP_SCRIPT)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _executable(bin_dir / "rclone", FAKE_RCLONE)
-    monkeypatch.setenv("PATH", f"{bin_dir}:{Path('/usr/bin')}:{Path('/bin')}")
-    monkeypatch.setenv("FAKE_STAMP", f"{START:%Y%m%dT%H%MZ}")
-    local = tmp_path / "backups"
-    remote = tmp_path / "remote"
-    local.mkdir()
-    remote.mkdir()
-    settings = SimpleNamespace(
-        project_root=root,
-        backup=BackupConfig(remote=str(remote), dir=local),
-        scheduler=SimpleNamespace(dry_run=False),
-    )
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
+    """An archiving server whose `docker` is a fake pgBackRest with an empty repository."""
+    docker = tmp_path / "docker"
+    docker.write_text(FAKE_DOCKER)
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("FAKE_REPO", str(tmp_path / "repo.json"))
+    monkeypatch.setenv("FAKE_CALLS", str(tmp_path / "calls.log"))
+    settings = SimpleNamespace(project_root=tmp_path, scheduler=SimpleNamespace(dry_run=False))
+    archiving = AsyncMock(return_value=True)
     monkeypatch.setattr(backup_database, "get_settings", lambda: settings)
-    return SimpleNamespace(local=local, remote=remote, settings=settings)
+    monkeypatch.setattr(backup_database, "archiving_enabled", archiving)
+    host = Host(tmp_path, settings, archiving)
+    host.store()
+    return host
 
 
-def _files(path: Path) -> set[str]:
-    return {p.name for p in path.iterdir()}
+class TestNextType:
+    @pytest.mark.parametrize(
+        ("days", "expected"),
+        [(1, BackupType.INCREMENTAL), (6, BackupType.INCREMENTAL), (7, BackupType.FULL)],
+    )
+    def test_a_full_is_due_seven_days_after_the_last(self, days: int, expected: BackupType) -> None:
+        # Started a minute later in the night than this run.
+        started = NOW.replace(hour=5, minute=1) - timedelta(days=days)
+
+        assert next_type([Backup("a", True, started)], NOW.date()) is expected
+
+    def test_an_incremental_does_not_put_off_the_next_full(self) -> None:
+        backups = [
+            Backup("a", True, NOW - timedelta(days=8)),
+            Backup("b", False, NOW - timedelta(days=1)),
+        ]
+
+        assert next_type(backups, NOW.date()) is BackupType.FULL
+
+    def test_an_empty_repository_gets_a_full(self) -> None:
+        assert next_type([], NOW.date()) is BackupType.FULL
+
+
+class TestParseBackups:
+    def test_leaves_out_a_backup_with_invalid_pages(self) -> None:
+        good, bad = (
+            _entry("a", "full", timedelta(days=2)),
+            _entry("b", "full", timedelta(1), error=True),
+        )
+
+        assert [
+            b.label
+            for b in parse_backups(
+                json.dumps([{"backup": [good, bad], "status": {"code": 0, "message": "ok"}}])
+            )
+        ] == ["a"]
+
+    def test_a_repository_without_a_stanza_has_no_backups(self) -> None:
+        assert parse_backups("[]") == []
 
 
 class TestBackupJob:
     def test_runs_nightly_from_cron(self) -> None:
         assert get_job_cron("backup-database") is not None
 
-    async def test_uploads_the_dump_and_records_a_heartbeat(
-        self, host: SimpleNamespace, alerts: SimpleNamespace
+    def test_the_container_stops_a_backup_before_the_job_times_out(self) -> None:
+        timeout = JOB_SPECS["backup-database"].timeout
+
+        assert timeout is not None
+        assert backup_database.BACKUP_TIMEOUT < timeout
+
+    async def test_takes_an_incremental_and_records_a_heartbeat(
+        self, host: Host, alerts: SimpleNamespace
     ) -> None:
+        host.store(_entry("old", "full", timedelta(days=1)))
+
         await backup_database.main(JobContext())
 
-        dump = f"odds-nightly-{START:%Y%m%dT%H%MZ}.dump"
-        assert _files(host.local) == {dump}
-        assert _files(host.remote) == {dump}
+        assert host.labels() == ["old", "new-incr"]
         assert [c.kwargs["alert_type"] for c in alerts.record.call_args_list] == [
             "heartbeat:backup-database"
         ]
         alerts.failure.assert_not_called()
 
-    async def test_prunes_old_nightly_dumps_but_not_labelled_ones(
-        self, host: SimpleNamespace, alerts: SimpleNamespace
+    async def test_takes_a_full_when_the_last_is_a_week_old(
+        self, host: Host, alerts: SimpleNamespace
     ) -> None:
-        old = [_nightly(START - timedelta(days=n)).name for n in range(1, 20)]
-        hand = "odds-pre-deploy-abc1234-20260101T0000Z.dump"
-        for directory in (host.local, host.remote):
-            for name in [*old, hand]:
-                (directory / name).write_text("old")
-        host.settings.backup = BackupConfig(
-            remote=str(host.remote), dir=host.local, keep_daily=3, keep_weekly=0
-        )
+        host.store(_entry("old", "full", timedelta(days=7)))
 
         await backup_database.main(JobContext())
 
-        expected = {_nightly(START).name, *old[:2], hand}
-        assert _files(host.local) == expected
-        assert _files(host.remote) == expected
+        assert host.labels() == ["old", "new-full"]
 
-    async def test_failed_upload_alerts_and_writes_no_heartbeat(
-        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    async def test_a_failed_backup_alerts_and_writes_no_heartbeat(
+        self, host: Host, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("FAKE_RCLONE_FAIL", "1")
+        monkeypatch.setenv("FAKE_FAIL", "1")
 
-        with pytest.raises(RuntimeError, match="upload refused"):
+        with pytest.raises(RuntimeError, match="unable to acquire lock"):
             await backup_database.main(JobContext())
 
         alerts.failure.assert_awaited_once()
         assert alerts.failure.call_args.args[0] == "backup-database"
         alerts.record.assert_not_called()
-        assert _files(host.remote) == set()
 
-    async def test_failed_dump_alerts(
-        self, host: SimpleNamespace, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    async def test_a_backup_with_invalid_pages_alerts(
+        self, host: Host, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _executable(
-            host.settings.project_root / "scripts" / "backup-prod-db.sh",
-            "#!/usr/bin/env bash\necho 'pg_dump: connection refused' >&2\nexit 1\n",
-        )
+        monkeypatch.setenv("FAKE_CORRUPT", "1")
 
-        with pytest.raises(RuntimeError, match="connection refused"):
+        with pytest.raises(RuntimeError, match="invalid page checksums"):
             await backup_database.main(JobContext())
 
-        alerts.failure.assert_awaited_once()
         alerts.record.assert_not_called()
 
-    @pytest.mark.parametrize("trap", ["", "trap '' TERM\n"], ids=["terminated", "killed"])
-    async def test_timeout_stops_the_dump_and_its_children(
-        self,
-        host: SimpleNamespace,
-        alerts: SimpleNamespace,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        trap: str,
+    async def test_an_unreadable_repository_is_an_error_not_an_empty_one(
+        self, host: Host, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(backup_database, "STOP_GRACE", timedelta(seconds=0.5))
-        pid_file = tmp_path / "child.pid"
-        _executable(
-            host.settings.project_root / "scripts" / "backup-prod-db.sh",
-            f"#!/usr/bin/env bash\n{trap}sleep 60 &\necho $! >{pid_file}\nwait\n",
-        )
+        monkeypatch.setenv("FAKE_UNREADABLE", "1")
+
+        with pytest.raises(RuntimeError, match="HostConnectError"):
+            await backup_database.main(JobContext())
+
+        assert not any(call.endswith(" backup") for call in host.calls())
+        alerts.failure.assert_awaited_once()
+
+    async def test_cancelling_the_job_ends_its_command(
+        self, host: Host, alerts: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FAKE_HANG", "1")
 
         with pytest.raises(TimeoutError):
-            async with asyncio.timeout(1):
+            async with asyncio.timeout(2):
                 await backup_database.main(JobContext())
 
-        stat_file = Path("/proc") / pid_file.read_text().strip() / "stat"
-        for _ in range(50):
-            if not stat_file.exists() or stat_file.read_text().split()[2] == "Z":
-                break
-            await asyncio.sleep(0.1)
-        else:
-            pytest.fail("the dump's child process outlived the timeout")
+        assert host.labels() == []
+        alerts.record.assert_not_called()
 
-    async def test_does_nothing_until_a_remote_is_configured(
-        self, host: SimpleNamespace, alerts: SimpleNamespace
+    async def test_a_server_that_does_not_archive_is_left_alone(
+        self, host: Host, alerts: SimpleNamespace
     ) -> None:
-        host.settings.backup = BackupConfig(dir=host.local)
+        host.archiving.return_value = False
 
         await backup_database.main(JobContext())
 
-        assert _files(host.local) == set()
+        assert host.calls() == []
         alerts.record.assert_not_called()
-        alerts.failure.assert_not_called()
 
-    async def test_dry_run_takes_no_dump(
-        self, host: SimpleNamespace, alerts: SimpleNamespace
-    ) -> None:
+    async def test_dry_run_takes_no_backup(self, host: Host, alerts: SimpleNamespace) -> None:
         host.settings.scheduler.dry_run = True
 
         await backup_database.main(JobContext())
 
-        assert _files(host.local) == set()
+        assert host.calls() == []
         alerts.record.assert_not_called()
-
-
-class TestRemotePath:
-    @pytest.mark.parametrize(
-        ("remote", "expected"),
-        [
-            ("r2:odds-backups", "r2:odds-backups/f.dump"),
-            ("r2:odds-backups/", "r2:odds-backups/f.dump"),
-            ("local:", "local:f.dump"),
-        ],
-    )
-    def test_joins_the_file_name(self, remote: str, expected: str) -> None:
-        assert backup_database._remote_path(remote, "f.dump") == expected
 
 
 class TestStaleBackup:

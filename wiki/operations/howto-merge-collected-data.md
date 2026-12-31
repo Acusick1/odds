@@ -43,7 +43,7 @@ Run the steps on the production host, from the repo root, unless one says otherw
    The merge refuses two that differ.
    - If production is behind, [deploy](../scheduling/howto-run-scheduler-service.md#redeploy) it, then go on.
    - If the dump is behind, [bring it up to date](#bring-an-older-dump-up-to-date), then restore the new file instead.
-4. **Back up production.** `./scripts/backup-prod-db.sh pre-merge` ([back up](../foundations/howto-back-up-production-database.md#back-up)).
+4. **Make a restore point.** `./scripts/restore-point.sh pre-merge` ([restore points](../foundations/howto-back-up-production-database.md#make-a-restore-point)).
 5. **Dry-run.** It does the whole merge, rolling each [event](../foundations/glossary.md#event) back, so its counts are the real ones:
 
    ```bash

@@ -42,7 +42,7 @@ A game that fails is listed with its error and the others go ahead. `odds_lambda
 `odds events sync-mlb-seasons --season YEAR [--season YEAR ...] [--apply]` (`odds_cli.commands.events.sync_mlb_seasons`) runs `odds_lambda.mlb_season_load.load_seasons` and prints the report. Without `--apply` each game is rolled back, so the counts are what an apply would do.
 
 > [!WARNING]
-> `--apply` creates and settles events in the database `DATABASE_URL` names. On the production host that is the production database: run `./scripts/backup-prod-db.sh <label>` first ([back up production](../foundations/howto-back-up-production-database.md)).
+> `--apply` creates and settles events in the database `DATABASE_URL` names. On the production host that is the production database: run `./scripts/restore-point.sh <label>` first ([back up production](../foundations/howto-back-up-production-database.md)).
 
 ## Related
 

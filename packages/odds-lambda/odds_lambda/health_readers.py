@@ -16,7 +16,7 @@ from odds_core.job_specs import JOB_SPECS, heartbeat_name
 from odds_core.models import AlertHistory
 from odds_core.sports import SportKey
 from odds_core.vocabulary import Market
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import col
 
@@ -41,6 +41,8 @@ HEARTBEAT_PREFIX = "heartbeat:"
 # The collector records a heartbeat every ten minutes.
 COLLECTOR_HEARTBEAT_HOURS = 1.0
 SCHEDULE_OVERDUE_GRACE = timedelta(minutes=15)
+# Production closes a WAL segment at least every 5 minutes (``archive_timeout``).
+WAL_ARCHIVE_MAX_AGE = timedelta(minutes=30)
 
 
 def collection_sources() -> tuple[CollectionSource, ...]:
@@ -227,3 +229,49 @@ def dead_chains(
         if next_run is None or next_run < now - SCHEDULE_OVERDUE_GRACE:
             dead.append(DeadChain(job_name, next_run))
     return dead
+
+
+@dataclass(frozen=True, slots=True)
+class WalArchiving:
+    """What ``pg_stat_archiver`` says of a server that archives its WAL."""
+
+    last_archived: datetime | None
+    # When the wait for the next segment began: the last one, or a later server start or reset of
+    # the statistics.
+    waiting_since: datetime
+    last_failed: datetime | None
+    failed_wal: str | None
+
+    def problem(self, now: datetime) -> str | None:
+        """Why the WAL is not reaching the object store, or ``None`` when it is."""
+        if self.last_failed is not None and (
+            self.last_archived is None or self.last_failed > self.last_archived
+        ):
+            return f"WAL archiving is failing on {self.failed_wal}"
+        if now - self.waiting_since > WAL_ARCHIVE_MAX_AGE:
+            return f"no WAL archived since {self.waiting_since:%Y-%m-%d %H:%M} UTC"
+        return None
+
+
+async def archiving_enabled(session: AsyncSession) -> bool:
+    """Whether the server archives its WAL, which only production does."""
+    mode = await session.execute(text("select current_setting('archive_mode')"))
+    return mode.scalar_one() != "off"
+
+
+async def read_wal_archiving(session: AsyncSession) -> WalArchiving | None:
+    """The state of WAL archiving, or ``None`` on a server that does not archive."""
+    if not await archiving_enabled(session):
+        return None
+    row = (
+        await session.execute(
+            text(
+                "select last_archived_time, "
+                "greatest(last_archived_time, stats_reset, pg_postmaster_start_time()), "
+                "last_failed_time, last_failed_wal from pg_stat_archiver"
+            )
+        )
+    ).one()
+    return WalArchiving(
+        last_archived=row[0], waiting_since=row[1], last_failed=row[2], failed_wal=row[3]
+    )

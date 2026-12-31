@@ -219,11 +219,11 @@ fi
 
 banner "odds-web host setup"
 
-stage "Back up the production database"
+stage "Create a restore point for the production database"
 say "The next stage writes to the production database (a new role and its grants)."
-say "Backups go to \${ODDS_BACKUP_DIR:-~/backups}; the script checks pg_restore can read the dump."
-confirm "Run ./scripts/backup-prod-db.sh odds-web-role now?" || exit 1
-./scripts/backup-prod-db.sh odds-web-role
+say "The script checks that a backup exists and that the restore point is in the object store."
+confirm "Run ./scripts/restore-point.sh odds-web-role now?" || exit 1
+./scripts/restore-point.sh odds-web-role
 
 stage "Create the odds_web role and apply its grants"
 say "Creates the login role odds_web with a generated password, then applies its grants"

@@ -119,7 +119,7 @@ An answer that cannot be read or stored fails that request alone. A crash is res
 
 ## The service
 
-`odds-oddsportal.service` is part of `odds-scheduler.service`: it starts, stops and restarts with it, also when the scheduler crashes. A crash of the collector leaves the scheduler running. `deploy.sh` checks before it changes anything that the unit is installed and wanted by the scheduler's, and after the restart that it stays up. The AWS collector has a unit of the same name ([the AWS collector](../operations/aws-collector.md)).
+`odds-oddsportal.service` is part of `odds-scheduler.service`: it starts, stops and restarts with it, also when the scheduler crashes. A crash of the collector leaves the scheduler running. `deploy.sh` checks before it changes anything that the unit is installed and wanted by the scheduler's, and after the scheduler's restart that it stays up. The AWS collector has a unit of the same name ([the AWS collector](../operations/aws-collector.md)).
 
 ## Related
 
