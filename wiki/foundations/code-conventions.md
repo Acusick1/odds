@@ -4,7 +4,6 @@ title: Code conventions and lint gates
 description: The pre-commit hooks and lint workflow, review-only conventions (async DB, model types, job entry points), and logging setup.
 sources:
   - odds_core.logging_setup.configure_logging
-  - odds_lambda.lambda_handler.lambda_handler
   - odds_cli.main.callback
   - .pre-commit-config.yaml
   - scripts.check_candidate_versions.check
@@ -56,9 +55,9 @@ Ruff's `ANN` rules require an annotation on every argument and return value. `te
 
 ## Logging
 
-structlog configured by `odds_core.logging_setup.configure_logging(settings, json_output)`. Console output is human-readable; the file handler rotates at 10 MB with 5 backups; `json_output=True` renders JSON. An invalid `LOG_LEVEL` falls back to INFO, and an uncreatable log directory falls back to console-only. Config: `LOG_LEVEL`, `LOG_FILE` ([Configuration](configuration.md)).
+structlog configured by `odds_core.logging_setup.configure_logging(settings)`. Console output is human-readable; the file handler rotates at 10 MB with 5 backups. An invalid `LOG_LEVEL` falls back to INFO, and an uncreatable log directory falls back to console-only. Config: `LOG_LEVEL`, `LOG_FILE` ([Configuration](configuration.md)).
 
-Only two callers configure logging: the CLI callback (`odds_cli.main.callback`, text) and the Lambda module (`odds_lambda.lambda_handler`, JSON). The MCP server is launched with `fastmcp run` and standalone scripts never call it, so they get structlog defaults and no log file ([odds-mcp server](../agent/mcp-server.md)).
+Only the CLI callback configures logging (`odds_cli.main.callback`). The MCP server is launched with `fastmcp run` and standalone scripts never call it, so they get structlog defaults and no log file ([odds-mcp server](../agent/mcp-server.md)).
 
 ## Related
 

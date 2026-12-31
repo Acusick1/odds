@@ -1,7 +1,7 @@
 ---
 type: reference
 title: Databases and environments
-description: The session factory and engine (NullPool in Lambda, pool sizes), the test, local, dev and production databases and the Neon archive, which variable points where, and the --db override.
+description: The session factory and engine (pool sizes, the `NullPool` switch), the test, local, dev and production databases and the Neon archive, which variable points where, and the --db override.
 sources:
   - odds_core.database
   - odds_core.database.async_session_maker
@@ -16,11 +16,9 @@ sources:
   - docker-compose.production.yml
   - deployment/postgres/Dockerfile
   - deployment/postgres/pgbackrest.conf
-  - deployment/aws/terraform/terraform.tfvars.example
   - odds_cli.commands.copy_from_prod.copy_from_production
   - .env.example
   - odds_lambda.copy_from_production
-  - .github/workflows/deploy-prod.yml
 status: stable
 ---
 
@@ -32,7 +30,7 @@ All code gets sessions from one module-level function: `odds_core.database.async
 
 `odds_core.database` builds the engine on the first session, not at import, and builds a new one whenever `DATABASE_URL` or `DATABASE_POOL_SIZE` in `odds_core.config.get_settings()` differs from the engine's (`odds_core.database.get_engine`). The engine it replaces is dropped without being disposed. `tests/migration/conftest.py` replaces the module attribute `odds_core.database.async_session_maker` with a `NullPool` factory, which does not reach modules that already did `from odds_core.database import async_session_maker`. `odds_lambda.ingestion.OddsIngestionService` and `odds_lambda.event_sync.EventSyncService` bind `odds_core.database.async_session_maker` as their default `session_factory` when the module is imported, so the same applies to them unless a factory is passed; `odds_lambda.ingestion.OddsIngestionService.ingest_sport` opens one such session per kept game.
 
-- If `AWS_LAMBDA_FUNCTION_NAME` is set when the engine is built: `NullPool`. Each handler call runs `asyncio.run`, which makes a new event loop, and pooled asyncpg connections bound to an old loop fail. The switch keys on that env var, not on the scheduler backend.
+- If `AWS_LAMBDA_FUNCTION_NAME` is set when the engine is built: `NullPool`, for a process that calls `asyncio.run` repeatedly: each call makes a new event loop, and pooled asyncpg connections bound to an old loop fail. Nothing in the repo sets the variable.
 - Otherwise: `pool_size=DatabaseConfig.pool_size` (default 5, env `DATABASE_POOL_SIZE`) with hardcoded `max_overflow=10`, so a process opens up to `DATABASE_POOL_SIZE + 10` connections. No `pool_pre_ping` is set, so stale connections in a long-lived local process are not probed.
 - Sessions use `expire_on_commit=False`.
 
@@ -44,10 +42,10 @@ All code gets sessions from one module-level function: `odds_core.database.async
 |---|---|---|
 | Test | in-process PostgreSQL (py-pglite) on automatically allocated TCP ports | `tests/conftest.py` shares ready-before-socket startup across ordinary and legacy databases ([startup contract](test-suite.md#unit-and-integration-databases)), creates tables once per session, truncates all tables before each test, clears the candidate registry snapshot (and offers an empty registry directory to write candidates into), disables Discord alerts and the dead-man's switch ping, and holds the shared fixtures (Gamma EPL and NBA event builders, a recorded MLB Stats API schedule, a mocked Odds API events response, and mocked session and API client factories among them). Used by `tests/unit` and `tests/integration` ([Test suite](test-suite.md)). |
 | Local | `odds` in Docker Compose `postgres:15`, host port 5433 | `docker compose up -d postgres`; `postgres/postgres` (`docker-compose.yml`) |
-| Dev | remote managed Postgres, a Neon dev branch | CI/CD only, via `secrets.DATABASE_URL` |
+| Dev | remote managed Postgres, a Neon dev branch | CI only, whose `secrets.DATABASE_URL` names it although its tests run on py-pglite; no workflow migrates it |
 | Production | `odds` in the production host's Docker Compose `postgres:15`, host port 5433 | written by the production host's scheduler and by the agent as `odds_agent` ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)), read by the web UI as `odds_web` ([ADR-0020](../../docs/adr/0020-read-only-web-ui-on-the-production-host.md)) |
 | AWS collector | `odds` in the Compose `postgres:15` of a temporary VM | exists only while the production host is unreachable and starts empty; its dumps go to S3 ([AWS collector](../operations/aws-collector.md)) |
-| Neon archive | remote managed Postgres, the Neon main branch | frozen; the database the AWS Lambdas wrote to. Its EPL and MLB data was merged into production on 2026-10-17 (#483). |
+| Neon archive | remote managed Postgres, the Neon main branch | frozen; what was collected before production moved to its host ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)). Its EPL and MLB data was merged into production on 2026-10-17 (#483). |
 
 Production is the Compose Postgres of a single local host, which its own processes reach through a local `DATABASE_URL`. A development machine never points `DATABASE_URL` at it ([AGENTS.md](../../AGENTS.md#constraints)).
 
@@ -57,12 +55,12 @@ The `postgres` service sets `shm_size: 1g` (`docker-compose.yml`). Docker's defa
 
 `docker-compose.production.yml` adds [pgBackRest](https://pgbackrest.org/) and WAL archiving to the service ([ADR-0032](../../docs/adr/0032-back-up-production-with-pgbackrest.md)). Only a production host whose `.env` sets `COMPOSE_FILE` to both files uses it; every other database, the AWS collector's included, runs the stock image without archiving. It takes the repository's bucket, endpoint and keys from `.env.pgbackrest` (`.env.pgbackrest.example`) and its other settings from `deployment/postgres/pgbackrest.conf`, which is built into the image with the CA certificates it verifies the store against. The image tag is a digest of `deployment/postgres`, so an edit there changes the definition; `tests/unit/test_production_compose.py` fails until the tag matches. When uploads fail, Postgres keeps running and its WAL collects in the data volume until they succeed; `/var/log/pgbackrest` in the container says why. Stopping the container during such a failure ends in a kill after Docker's grace period, because Postgres waits for a last archive attempt.
 
-`.env.example` defines `LOCAL_DATABASE_URL`, `DEV_DATABASE_URL`, `PROD_DATABASE_URL` and sets `DATABASE_URL=${DEV_DATABASE_URL}`, so a fresh copy points at the shared dev database (`odds_core.config.DatabaseConfig.local_url` and `odds_core.config.DatabaseConfig.prod_url` read the first and third). Writing `${LOCAL_DATABASE_URL}` as the value of `DATABASE_URL` expands to an empty string, because the template defines `LOCAL_DATABASE_URL` below `DATABASE_URL`. The template's optional variables, the list settings included, are commented out so a copy keeps the code defaults ([List fields](configuration.md#list-fields-and-the-template)), and the configuration unit tests load it with and without its commented assignments enabled. The comments in its database section document how to provision the restricted `odds_web` role (`python -m odds_web.grants` applies its grants) and the restricted `odds_agent` role behind `odds_core.config.DatabaseConfig.agent_url`: `SELECT` everywhere, `INSERT, UPDATE` on `bets`, `briefs` and `agent_wakeups`, and write access to the APScheduler tables ([agent runtime](../agent/agent-run-job.md)). The full variable list, the backup and agent settings included, is in the template; other variables: [Configuration](configuration.md#sections); the Odds API keys, and the `ODDS_API_ACQUISITION_KEY_INDEX` a backfill needs before it runs: [keys](../collection/odds-api-client.md#retry-and-keys). On machines that already have a `.env`, `PROD_DATABASE_URL` names the Neon archive, not the production database. The Lambda function gets `DATABASE_URL` from Terraform, which takes the dev or production Neon connection string per environment (`deployment/aws/terraform/terraform.tfvars.example`; the provider is not verifiable from the repo beyond that template).
+`.env.example` defines `LOCAL_DATABASE_URL`, `DEV_DATABASE_URL`, `PROD_DATABASE_URL` and sets `DATABASE_URL=${DEV_DATABASE_URL}`, so a fresh copy points at the shared dev database (`odds_core.config.DatabaseConfig.local_url` and `odds_core.config.DatabaseConfig.prod_url` read the first and third). Writing `${LOCAL_DATABASE_URL}` as the value of `DATABASE_URL` expands to an empty string, because the template defines `LOCAL_DATABASE_URL` below `DATABASE_URL`. The template's optional variables, the list settings included, are commented out so a copy keeps the code defaults ([List fields](configuration.md#list-fields-and-the-template)), and the configuration unit tests load it with and without its commented assignments enabled. The comments in its database section document how to provision the restricted `odds_web` role (`python -m odds_web.grants` applies its grants) and the restricted `odds_agent` role behind `odds_core.config.DatabaseConfig.agent_url`: `SELECT` everywhere, `INSERT, UPDATE` on `bets`, `briefs` and `agent_wakeups`, and write access to the APScheduler tables ([agent runtime](../agent/agent-run-job.md)). The full variable list, the backup and agent settings included, is in the template; other variables: [Configuration](configuration.md#sections); the Odds API keys, and the `ODDS_API_ACQUISITION_KEY_INDEX` a backfill needs before it runs: [keys](../collection/odds-api-client.md#retry-and-keys). On machines that already have a `.env`, `PROD_DATABASE_URL` names the Neon archive, not the production database.
 
-- Production migrates only through [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) on the production host, which pulls the code, loads the scheduler unit's [schedule profile](configuration.md#schedule-profiles) if it sets one, and runs `alembic upgrade head` before restarting the scheduler and the web UI ([migrations](howto-database-migration.md)). `.github/workflows/deploy-prod.yml` applies Terraform and migrates the Neon archive, and must not be run ([Where each job runs](../scheduling/job-deployment-matrix.md#dormant-aws-rules)).
+- Production migrates only through [deploy.sh](../scheduling/howto-run-scheduler-service.md#redeploy) on the production host, which pulls the code, loads the scheduler unit's [schedule profile](configuration.md#schedule-profiles) if it sets one, and runs `alembic upgrade head` before restarting the scheduler and the web UI ([migrations](howto-database-migration.md)).
 - The [nightly backup job](database-backup-job.md) backs production up to an object store off the host, which also receives its WAL as it is written. `deploy.sh` makes a restore point before every pending migration, and `scripts/restore-point.sh` makes one before any other write ([Back up and restore](howto-back-up-production-database.md)). Most of what production holds, such as co-timed retail and exchange prices, candidate decisions and bets, has no historical source, so a backup is the only way to recover it.
 - On the production host `DATABASE_URL` is the production database, because its local Compose Postgres is production.
-- `tests/migration` connects to whatever `DATABASE_URL` points at. A bare `uv run pytest` excludes it, and only the deploy workflows run it, by path ([Test suite](test-suite.md#migration-tests)).
+- `tests/migration` connects to whatever `DATABASE_URL` points at. A bare `uv run pytest` excludes it and no workflow runs it; run it by path, against the local database only ([Test suite](test-suite.md#migration-tests)).
 
 ### The agent database role
 
@@ -96,4 +94,3 @@ The Compose Postgres preloads the `pg_stat_statements` extension (`shared_preloa
 - [Copy production data locally](howto-copy-production-data.md)
 - [Set up and run locally](howto-develop-locally.md)
 - [Storage layer](../storage/storage-layer.md)
-- [AWS infrastructure](../operations/aws-infrastructure.md)

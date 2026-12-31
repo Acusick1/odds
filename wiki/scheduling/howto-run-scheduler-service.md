@@ -16,8 +16,6 @@ status: stable
 
 Run the [local scheduler](local-scheduler.md) and the [OddsPortal collector](../collection/oddsportal-collector.md) on the production host under systemd and redeploy them with a script that proves changed jobs run before restarting. The scheduler runs every scheduled job, the collector sends every OddsPortal request, and their Postgres is the production database ([Where each job runs](job-deployment-matrix.md), [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)).
 
-The AWS rules must stay disabled, or both hosts collect. `odds scheduler list-jobs --backend aws` shows their state ([Deployed state](job-deployment-matrix.md#deployed-state)).
-
 ## Install the unit
 
 1. **Edit `odds-scheduler.service` and `odds-oddsportal.service`** (repo root): set `User`, `WorkingDirectory` (the repo root) and the absolute `uv` path in `ExecStart` (`uv run odds scheduler start` and `uv run odds scrape collect`). systemd needs an absolute executable path; `which uv` shows it.

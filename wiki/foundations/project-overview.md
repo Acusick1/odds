@@ -28,7 +28,7 @@ Profit. Any approach can be a [candidate](glossary.md#candidate) (rules, models,
 
 ## What runs where
 
-The production host runs the local scheduler and production database ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)). The [deployment matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) owns the operational job list and [dormant AWS rules](../scheduling/job-deployment-matrix.md#dormant-aws-rules); the [local scheduler](../scheduling/local-scheduler.md#scheduling-primitives) describes execution.
+The production host runs the local scheduler and production database ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)). The [deployment matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) owns the operational job list; the [local scheduler](../scheduling/local-scheduler.md#scheduling-primitives) describes execution.
 
 ## The three pivots
 

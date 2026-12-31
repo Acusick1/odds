@@ -33,25 +33,17 @@ def _print_scheduled_jobs(con: Console, jobs: list[ScheduledJob]) -> None:
         con.print("[yellow]No jobs currently scheduled[/yellow]")
         return
     jobs = sorted(jobs, key=lambda j: (j.next_run_time is None, j.next_run_time))
-    # The raw EventBridge schedule expression is only populated by the AWS
-    # backend; show the column only when present so local listings stay clean.
-    show_schedule = any(job.schedule_expression for job in jobs)
     table = Table(show_header=True, header_style="bold cyan")
     table.add_column("Job Name", style="white")
     table.add_column("Next Run Time", style="yellow")
     table.add_column("Status", style="green")
-    if show_schedule:
-        table.add_column("Schedule", style="cyan")
     for job in jobs:
         next_run = (
             job.next_run_time.strftime("%Y-%m-%d %H:%M:%S UTC")
             if job.next_run_time
             else "[dim]Not scheduled[/dim]"
         )
-        row = [job.job_name, next_run, job.status.value]
-        if show_schedule:
-            row.append(job.schedule_expression or "[dim]—[/dim]")
-        table.add_row(*row)
+        table.add_row(job.job_name, next_run, job.status.value)
     con.print(table)
     con.print(f"[dim]Total: {len(jobs)} jobs[/dim]")
 
@@ -108,9 +100,8 @@ def start_local(
     ),
 ) -> None:
     """
-    Start local scheduler for testing (APScheduler backend).
+    Start the local scheduler (APScheduler backend).
 
-    Simulates AWS Lambda + EventBridge behavior locally using APScheduler.
     Fixed-schedule jobs listed in ``JobSpec.cron`` have their cron re-applied
     at bootstrap; self-scheduling jobs keep a pending run, or run their
     bootstrap function when they have none.
@@ -134,7 +125,7 @@ def start_local(
     effective_bootstrap = (db is None) if bootstrap is None else bootstrap
 
     console.print("[bold blue]Starting local scheduler...[/bold blue]")
-    console.print("[dim]Backend: APScheduler (local testing mode)[/dim]")
+    console.print("[dim]Backend: APScheduler[/dim]")
     if db is not None:
         console.print(f"[dim]Database override: {db}[/dim]")
     console.print(f"[dim]Bootstrap: {'enabled' if effective_bootstrap else 'disabled'}[/dim]")
@@ -268,7 +259,6 @@ def run_once(
     """
     Execute a single job once and exit.
 
-    Works with either the local or AWS backend.
     Useful for:
     - Manual job execution
     - Testing individual jobs
@@ -543,23 +533,14 @@ def info() -> None:
     for sport, bookmakers in app_settings.data_collection.bookmakers.items():
         table.add_row(f"Bookmakers ({sport})", ", ".join(bookmakers))
 
-    if app_settings.scheduler.backend == "aws":
-        table.add_row("AWS Region", app_settings.aws.region or "[red]Not set[/red]")
-        table.add_row("Lambda ARN", app_settings.aws.lambda_arn or "[red]Not set[/red]")
-
     console.print(table)
 
     # Backend-specific info
     console.print("\n[bold]Backend Info:[/bold]")
     if app_settings.scheduler.backend == "local":
-        console.print("  • Uses APScheduler for local testing")
+        console.print("  • Uses APScheduler")
         console.print("  • Jobs self-schedule dynamically")
         console.print("  • Start with: [cyan]odds scheduler start[/cyan]")
-
-    elif app_settings.scheduler.backend == "aws":
-        console.print("  • Uses AWS Lambda + EventBridge")
-        console.print("  • Dynamic one-time schedules")
-        console.print("  • Deploy with: [cyan]terraform apply[/cyan]")
 
     if app_settings.scheduler.dry_run:
         console.print("\n[bold yellow]⚠ DRY-RUN MODE ENABLED[/bold yellow]")
@@ -567,18 +548,7 @@ def info() -> None:
 
 
 @app.command("list-jobs")
-def list_jobs(
-    backend: str | None = typer.Option(
-        None,
-        "--backend",
-        help=(
-            "Override the configured scheduler backend ('aws', 'local'). "
-            "Use '--backend aws' to query the live deployed EventBridge schedule "
-            "without editing .env (requires AWS_REGION, AWS_LAMBDA_ARN, AWS_RULE_PREFIX "
-            "and AWS credentials)."
-        ),
-    ),
-) -> None:
+def list_jobs() -> None:
     """
     List all currently scheduled jobs.
 
@@ -586,26 +556,16 @@ def list_jobs(
     - Job name
     - Next run time
     - Status
-    - Schedule (raw EventBridge expression, AWS backend only)
-
     """
-    app_settings = get_settings()
-    effective_backend = backend or app_settings.scheduler.backend
     console.print("[bold blue]Scheduled Jobs[/bold blue]")
-    console.print(f"[dim]Backend: {effective_backend}[/dim]\n")
+    console.print(f"[dim]Backend: {get_settings().scheduler.backend}[/dim]\n")
 
     try:
-        from odds_lambda.scheduling.backends import BackendUnavailableError, get_scheduler_backend
+        from odds_lambda.scheduling.backends import get_scheduler_backend
 
-        backend_instance = get_scheduler_backend(backend_type=backend)
-
-        jobs = asyncio.run(backend_instance.get_scheduled_jobs())
+        jobs = asyncio.run(get_scheduler_backend().get_scheduled_jobs())
 
         _print_scheduled_jobs(console, jobs)
-
-    except BackendUnavailableError as e:
-        console.print(f"[yellow]⚠ Not supported:[/yellow] {e}")
-        console.print(f"\n[dim]Backend {effective_backend} does not support job listing[/dim]")
 
     except Exception as e:
         console.print(f"[bold red]✗ Failed to list jobs:[/bold red] {e}")

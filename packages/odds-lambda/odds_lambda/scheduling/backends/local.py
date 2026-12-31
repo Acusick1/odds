@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 from odds_lambda.scheduling.backends.base import (
     BackendHealth,
     JobStatus,
-    RetryConfig,
     ScheduledJob,
     SchedulerBackend,
     ValidationResult,
@@ -116,8 +115,8 @@ class LocalSchedulerBackend(SchedulerBackend):
             await asyncio.Event().wait()
     """
 
-    def __init__(self, dry_run: bool = False, retry_config: RetryConfig | None = None) -> None:
-        super().__init__(dry_run=dry_run, retry_config=retry_config)
+    def __init__(self, dry_run: bool = False) -> None:
+        super().__init__(dry_run=dry_run)
         self._scheduler: AsyncScheduler | None = None
         self._configured_tasks: set[str] = set()
         logger.debug("local_scheduler_initialized", dry_run=self.dry_run)

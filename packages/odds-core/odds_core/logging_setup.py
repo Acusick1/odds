@@ -1,4 +1,4 @@
-"""Centralized logging configuration for CLI and Lambda environments."""
+"""Centralized logging configuration for the CLI."""
 
 import logging
 import logging.handlers
@@ -9,14 +9,12 @@ import structlog
 from odds_core.config import Settings
 
 
-def configure_logging(settings: Settings, json_output: bool = False) -> None:
+def configure_logging(settings: Settings) -> None:
     """
     Configure structlog and stdlib logging based on settings.
 
     Args:
         settings: Application settings containing logging configuration
-        json_output: If True, use JSON rendering (for Lambda). If False, use human-readable
-                    console output (for CLI)
 
     Note:
         This function is idempotent - safe to call multiple times.
@@ -30,7 +28,7 @@ def configure_logging(settings: Settings, json_output: bool = False) -> None:
         # If we can't create the directory, fall back to console-only logging
         print(f"Warning: Could not create log directory {log_path.parent}: {e}")
         print("Falling back to console-only logging")
-        _configure_console_only(settings, json_output)
+        _configure_console_only(settings)
         return
 
     # Parse log level (default to INFO if invalid)
@@ -63,24 +61,14 @@ def configure_logging(settings: Settings, json_output: bool = False) -> None:
         file_handler.setLevel(log_level)
 
         # Use ProcessorFormatter for plain text output to file
-        if json_output:
-            file_formatter = structlog.stdlib.ProcessorFormatter(
-                processors=shared_processors
-                + [
-                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.processors.JSONRenderer(),
-                ],
-                foreign_pre_chain=shared_processors,
-            )
-        else:
-            file_formatter = structlog.stdlib.ProcessorFormatter(
-                processors=shared_processors
-                + [
-                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=False),  # No colors for file
-                ],
-                foreign_pre_chain=shared_processors,
-            )
+        file_formatter = structlog.stdlib.ProcessorFormatter(
+            processors=shared_processors
+            + [
+                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+                structlog.dev.ConsoleRenderer(colors=False),  # No colors for file
+            ],
+            foreign_pre_chain=shared_processors,
+        )
         file_handler.setFormatter(file_formatter)
 
         # Console handler - colored output
@@ -88,24 +76,14 @@ def configure_logging(settings: Settings, json_output: bool = False) -> None:
         console_handler.setLevel(log_level)
 
         # Use ProcessorFormatter for colored output to console
-        if json_output:
-            console_formatter = structlog.stdlib.ProcessorFormatter(
-                processors=shared_processors
-                + [
-                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.processors.JSONRenderer(),
-                ],
-                foreign_pre_chain=shared_processors,
-            )
-        else:
-            console_formatter = structlog.stdlib.ProcessorFormatter(
-                processors=shared_processors
-                + [
-                    structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                    structlog.dev.ConsoleRenderer(colors=True),  # Colors for console
-                ],
-                foreign_pre_chain=shared_processors,
-            )
+        console_formatter = structlog.stdlib.ProcessorFormatter(
+            processors=shared_processors
+            + [
+                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+                structlog.dev.ConsoleRenderer(colors=True),  # Colors for console
+            ],
+            foreign_pre_chain=shared_processors,
+        )
         console_handler.setFormatter(console_formatter)
 
         # Configure root logger
@@ -118,7 +96,7 @@ def configure_logging(settings: Settings, json_output: bool = False) -> None:
     except (OSError, PermissionError) as e:
         print(f"Warning: Could not create log file {settings.logging.file}: {e}")
         print("Falling back to console-only logging")
-        _configure_console_only(settings, json_output)
+        _configure_console_only(settings)
         return
 
     # Configure structlog to use stdlib logging
@@ -134,13 +112,12 @@ def configure_logging(settings: Settings, json_output: bool = False) -> None:
     )
 
 
-def _configure_console_only(settings: Settings, json_output: bool) -> None:
+def _configure_console_only(settings: Settings) -> None:
     """
     Fallback configuration for console-only logging when file logging fails.
 
     Args:
         settings: Application settings containing logging configuration
-        json_output: If True, use JSON rendering. If False, use human-readable output
     """
     # Parse log level
     log_level_str = settings.logging.level.upper()
@@ -159,28 +136,18 @@ def _configure_console_only(settings: Settings, json_output: bool) -> None:
         structlog.processors.TimeStamper(fmt="iso", utc=True),
     ]
 
-    # Console handler with appropriate formatter
+    # Console handler - colored output
     console_handler = logging.StreamHandler()
     console_handler.setLevel(log_level)
 
-    if json_output:
-        console_formatter = structlog.stdlib.ProcessorFormatter(
-            processors=shared_processors
-            + [
-                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.processors.JSONRenderer(),
-            ],
-            foreign_pre_chain=shared_processors,
-        )
-    else:
-        console_formatter = structlog.stdlib.ProcessorFormatter(
-            processors=shared_processors
-            + [
-                structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-                structlog.dev.ConsoleRenderer(colors=True),
-            ],
-            foreign_pre_chain=shared_processors,
-        )
+    console_formatter = structlog.stdlib.ProcessorFormatter(
+        processors=shared_processors
+        + [
+            structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            structlog.dev.ConsoleRenderer(colors=True),
+        ],
+        foreign_pre_chain=shared_processors,
+    )
     console_handler.setFormatter(console_formatter)
 
     # Configure stdlib logging with console only

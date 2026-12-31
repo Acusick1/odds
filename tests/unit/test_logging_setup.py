@@ -36,7 +36,7 @@ def test_configure_logging_creates_log_directory(test_settings, temp_log_file):
     """Verify logs directory is created automatically."""
     assert not temp_log_file.parent.exists()
 
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     assert temp_log_file.parent.exists()
     assert temp_log_file.parent.is_dir()
@@ -46,7 +46,7 @@ def test_configure_logging_respects_log_level(test_settings, temp_log_file, capl
     """Verify DEBUG messages are filtered when LOG_LEVEL=INFO."""
     # Configure with INFO level
     test_settings.logging.level = "INFO"
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     # Get a logger and log at different levels
     logger = structlog.get_logger()
@@ -68,7 +68,7 @@ def test_configure_logging_respects_log_level(test_settings, temp_log_file, capl
 
 def test_configure_logging_writes_to_file(test_settings, temp_log_file):
     """Verify log messages are written to LOG_FILE."""
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     logger = structlog.get_logger()
     test_message = "test_message_unique_12345"
@@ -86,7 +86,7 @@ def test_configure_logging_writes_to_file(test_settings, temp_log_file):
 
 def test_configure_logging_console_output(test_settings, capsys):
     """Verify logs appear on console output."""
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     logger = structlog.get_logger()
     test_message = "console_test_message_67890"
@@ -104,9 +104,9 @@ def test_configure_logging_console_output(test_settings, capsys):
 def test_configure_logging_idempotent(test_settings):
     """Verify calling configure_logging multiple times is safe."""
     # Should not raise any exceptions
-    configure_logging(test_settings, json_output=False)
-    configure_logging(test_settings, json_output=False)
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
+    configure_logging(test_settings)
+    configure_logging(test_settings)
 
     # Logger should still work
     logger = structlog.get_logger()
@@ -118,7 +118,7 @@ def test_invalid_log_level_defaults_to_info(test_settings, temp_log_file, capsys
     test_settings.logging.level = "INVALID_LEVEL"
 
     # Should not raise exception, should default to INFO
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     # Capture warning message
     captured = capsys.readouterr()
@@ -129,28 +129,9 @@ def test_invalid_log_level_defaults_to_info(test_settings, temp_log_file, capsys
     logger.info("test after invalid level")
 
 
-def test_json_output_mode(test_settings, temp_log_file):
-    """Verify JSON output mode for Lambda."""
-    configure_logging(test_settings, json_output=True)
-
-    logger = structlog.get_logger()
-    logger.info("json_test", key="value", number=42)
-
-    # Flush handlers
-    for handler in logging.root.handlers:
-        handler.flush()
-
-    log_content = temp_log_file.read_text()
-
-    # JSON output should contain the event and structured data
-    # (exact format depends on JSONRenderer)
-    assert "json_test" in log_content
-    assert "key" in log_content or "value" in log_content
-
-
 def test_log_rotation_configuration(test_settings, temp_log_file):
     """Verify rotating file handler is configured."""
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     # Check that a RotatingFileHandler exists
     rotating_handlers = [
@@ -171,7 +152,7 @@ def test_permission_error_fallback_to_console(test_settings, capsys):
     test_settings.logging.file = "/root/impossible/path/log.txt"
 
     # Should not raise exception, should fall back to console
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     # Capture warning
     captured = capsys.readouterr()
@@ -198,7 +179,7 @@ def test_relative_path_handling(tmp_path):
                 logging=LoggingConfig(level="INFO", file="logs/relative.log"),
             )
 
-        configure_logging(settings, json_output=False)
+        configure_logging(settings)
 
         # Directory should be created relative to current working directory
         assert (tmp_path / "logs").exists()
@@ -215,7 +196,7 @@ def test_relative_path_handling(tmp_path):
 
 def test_timestamp_in_logs(test_settings, temp_log_file):
     """Verify logs include ISO format timestamps."""
-    configure_logging(test_settings, json_output=False)
+    configure_logging(test_settings)
 
     logger = structlog.get_logger()
     logger.info("timestamp test")

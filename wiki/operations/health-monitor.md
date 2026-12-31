@@ -105,7 +105,7 @@ The monitor is a [healthchecks.io](https://healthchecks.io/docs/) check (the fre
 
 ## Schedule chain check
 
-`odds_lambda.health_monitor.HealthMonitor.check_schedule_chains` catches a self-scheduling job whose chain has ended, before its data goes stale. It reads the schedules and outstanding jobs from the scheduler and passes them to `odds_lambda.health_readers.dead_chains`, the judgement the web UI's [status strip](odds-web.md#status-strip) also uses with its own read-only readers. It runs only when `odds_lambda.health_monitor.check_system_health` is given the local scheduler store (`SCHEDULER_BACKEND=local`); a `odds_lambda.health_monitor.HealthMonitor` built without one skips it. It covers every compound job that `odds_core.config.SchedulerConfig.bootstrap_jobs` expands to (`run-candidates` included), except:
+`odds_lambda.health_monitor.HealthMonitor.check_schedule_chains` catches a self-scheduling job whose chain has ended, before its data goes stale. It reads the schedules and outstanding jobs from the scheduler and passes them to `odds_lambda.health_readers.dead_chains`, the judgement the web UI's [status strip](odds-web.md#status-strip) also uses with its own read-only readers. `odds_lambda.health_monitor.check_system_health` gives the monitor the scheduler's store; a `odds_lambda.health_monitor.HealthMonitor` built without one skips the check. It covers every compound job that `odds_core.config.SchedulerConfig.bootstrap_jobs` expands to (`run-candidates` included), except:
 
 - check-health itself, which is running the check and books its next run when it ends;
 - cron jobs, which APScheduler re-fires on its own;

@@ -94,7 +94,6 @@ class TestBetfairDormancy:
         with (
             patch.object(fetch_betfair_exchange, "get_settings", return_value=settings),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
-            patch.object(fetch_betfair_exchange, "resolve_cert_paths", return_value=(None, None)),
             patch.object(
                 fetch_betfair_exchange, "shared_session", return_value=fake_betfair_session()
             ) as session,

@@ -1053,13 +1053,9 @@ async def check_system_health() -> HealthStatus:
         HealthStatus with results
     """
     settings = get_settings()
-    schedules: ScheduleReader | None = None
-    if settings.scheduler.backend == "local":
-        from odds_lambda.scheduling.backends.local import LocalSchedulerBackend
-
-        schedules = LocalSchedulerBackend()
+    from odds_lambda.scheduling.backends.local import LocalSchedulerBackend
 
     async with async_session_maker() as session:
         sa_event.listen(session.sync_session, "after_begin", _limit_statements)
-        monitor = HealthMonitor(session, settings, schedules)
+        monitor = HealthMonitor(session, settings, LocalSchedulerBackend())
         return await monitor.check_system_health()

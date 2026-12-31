@@ -99,13 +99,13 @@ class TestShouldSkipBook:
 
 class TestBetfairPreparation:
     @pytest.mark.asyncio
-    async def test_cert_failure_follows_prebooking_and_prevents_collection(self) -> None:
+    async def test_missing_credentials_follow_prebooking_and_prevent_collection(self) -> None:
         from odds_lambda.jobs.fetch_betfair_exchange import main
         from odds_lambda.scheduling.decision import ScheduleDecision
         from odds_lambda.scheduling.jobs import JobContext
 
         settings = SimpleNamespace(
-            betfair=SimpleNamespace(enabled=True, username="test", password="test", app_key="test"),
+            betfair=SimpleNamespace(enabled=True, username="test", password="test", app_key=None),
             scheduler=SimpleNamespace(dry_run=True),
         )
         decision = ScheduleDecision(
@@ -126,13 +126,9 @@ class TestBetfairPreparation:
             patch(
                 "odds_lambda.scheduling.collection.job_alert_context", new_callable=Mock
             ) as alerts,
-            patch(
-                "odds_lambda.jobs.fetch_betfair_exchange.resolve_cert_paths",
-                side_effect=ValueError("certificate unavailable"),
-            ),
             patch("odds_lambda.jobs.fetch_betfair_exchange.shared_session") as session,
         ):
-            with pytest.raises(ValueError, match="certificate unavailable"):
+            with pytest.raises(AssertionError):
                 await main(JobContext(sport="soccer_epl"))
         book.assert_awaited_once()
         alerts.assert_not_called()
@@ -144,7 +140,13 @@ class TestBetfairSharedLogin:
     def job(self) -> Iterator[SimpleNamespace]:
         settings = SimpleNamespace(
             betfair=SimpleNamespace(
-                enabled=True, username="u", password="p", app_key="k", lookahead_hours=168
+                enabled=True,
+                username="u",
+                password="p",
+                app_key="k",
+                cert_file="cert",
+                cert_key="key",
+                lookahead_hours=168,
             ),
             scheduler=SimpleNamespace(dry_run=False),
         )
@@ -173,14 +175,17 @@ class TestBetfairSharedLogin:
             patch(f"{module}.decide_collection_run", AsyncMock(return_value=decision)),
             patch("odds_lambda.scheduling.collection.self_schedule", new_callable=AsyncMock),
             patch("odds_lambda.scheduling.collection.job_alert_context", alert_context),
-            patch(f"{module}.resolve_cert_paths", return_value=("cert", "key")),
             patch(f"{module}.require_rows_for_games", new_callable=AsyncMock) as require_rows,
             patch(f"{module}.ingest_sport", new_callable=AsyncMock) as ingest,
-            patch("odds_lambda.betfair.session.BetfairExchangeClient", return_value=client),
+            patch(
+                "odds_lambda.betfair.session.BetfairExchangeClient", return_value=client
+            ) as client_class,
             patch("odds_lambda.betfair.session._sessions", weakref.WeakKeyDictionary()),
         ):
             ingest.side_effect = lambda cfg, **_: IngestionStats(sport=cfg.sport_key)
-            yield SimpleNamespace(client=client, ingest=ingest, require_rows=require_rows)
+            yield SimpleNamespace(
+                client=client, client_class=client_class, ingest=ingest, require_rows=require_rows
+            )
 
     async def test_two_leagues_runs_share_one_login(self, job: SimpleNamespace) -> None:
         await main(JobContext(sport="soccer_epl"))
@@ -189,6 +194,12 @@ class TestBetfairSharedLogin:
         assert job.client.login.call_count == 1
         assert job.ingest.await_count == 2
         job.client.logout.assert_not_called()
+
+    async def test_the_client_gets_the_configured_certificate(self, job: SimpleNamespace) -> None:
+        await main(JobContext(sport="soccer_epl"))
+
+        kwargs = job.client_class.call_args.kwargs
+        assert (kwargs["cert_file"], kwargs["cert_key"]) == ("cert", "key")
 
     async def test_a_login_that_never_succeeds_fails_the_run(self, job: SimpleNamespace) -> None:
         job.client.login.side_effect = LoginError({"loginStatus": "CERT_AUTH_REQUIRED"})

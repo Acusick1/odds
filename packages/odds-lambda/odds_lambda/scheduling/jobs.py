@@ -19,7 +19,7 @@ logger = structlog.get_logger()
 class JobContext:
     """Typed context passed to every job ``main()`` function.
 
-    Scheduler backends construct this from the event payload. Jobs that
+    Scheduler backends construct this from the schedule's payload. Jobs that
     require specific fields (e.g. ``sport``) assert them at the top of
     ``main()``. Adding new fields here is backward-compatible — all
     fields have defaults.
@@ -29,7 +29,7 @@ class JobContext:
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> JobContext:
-        """Construct a ``JobContext`` from a raw event/scheduler payload.
+        """Construct a ``JobContext`` from a raw scheduler payload.
 
         Known keys are mapped to dataclass fields; unknown keys are
         logged and ignored.
@@ -92,8 +92,8 @@ def sport_key_to_suffix(sport_key: str) -> str | None:
 def make_compound_job_name(base_job_name: str, sport: str | None) -> str:
     """Build the compound job name used for self-scheduling.
 
-    A per-sport job appends the sport suffix so the schedule id matches the
-    rule name (e.g. ``"fetch-odds"`` + ``"soccer_epl"`` -> ``"fetch-odds-epl"``).
+    A per-sport job appends the sport suffix, so each league has its own
+    schedule (e.g. ``"fetch-odds"`` + ``"soccer_epl"`` -> ``"fetch-odds-epl"``).
 
     Raises:
         ValueError: If a per-sport job is given no sport, since the bare name

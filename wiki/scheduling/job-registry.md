@@ -41,13 +41,13 @@ status: stable
 
 ## Compound job names
 
-`odds_lambda.scheduling.jobs._SPORT_SUFFIX_MAP` maps sport keys to `epl`, `mlb`, `nba`, `championship`, `laliga`, `seriea`, `bundesliga` and `ligue1`. `odds_lambda.scheduling.jobs.make_compound_job_name("fetch-odds", "soccer_epl")` returns `fetch-odds-epl`, the EventBridge rule suffix and APScheduler schedule id; `odds_lambda.scheduling.jobs.resolve_job_name` reverses it. An unknown sport suffix keeps the bare name; a per-league job given no sport raises `ValueError`.
+`odds_lambda.scheduling.jobs._SPORT_SUFFIX_MAP` maps sport keys to `epl`, `mlb`, `nba`, `championship`, `laliga`, `seriea`, `bundesliga` and `ligue1`. `odds_lambda.scheduling.jobs.make_compound_job_name("fetch-odds", "soccer_epl")` returns `fetch-odds-epl`, the name the job is scheduled under; `odds_lambda.scheduling.jobs.resolve_job_name` reverses it. An unknown sport suffix keeps the bare name; a per-league job given no sport raises `ValueError`.
 
 Heartbeat identifiers are separate from schedule ids. `odds_core.job_specs.heartbeat_name` preserves the bare `fetch-mlb-probables` and EPL `fetch-espn-games` identifiers; their schedules remain `fetch-mlb-probables-mlb` and `fetch-espn-games-epl`. NBA ESPN uses `fetch-espn-games-nba` for both.
 
 ## JobContext
 
-`odds_lambda.scheduling.jobs.JobContext` is the dataclass every `main(ctx)` receives; it carries only `sport`. `odds_lambda.scheduling.jobs.JobContext.from_payload` keeps known keys and drops unknown ones with a debug log, so a typo in an EventBridge payload is silent. `odds_lambda.scheduling.jobs.require_sport` returns `ctx.sport` or raises `ValueError`; every per-league `main` calls it first, so a run without a sport fails before it books anything. Jobs read dry-run from `settings.scheduler.dry_run`.
+`odds_lambda.scheduling.jobs.JobContext` is the dataclass every `main(ctx)` receives; it carries only `sport`. `odds_lambda.scheduling.jobs.JobContext.from_payload` keeps known keys and drops unknown ones with a debug log, so a typo in a payload is silent. `odds_lambda.scheduling.jobs.require_sport` returns `ctx.sport` or raises `ValueError`; every per-league `main` calls it first, so a run without a sport fails before it books anything. Jobs read dry-run from `settings.scheduler.dry_run`.
 
 ## Related
 

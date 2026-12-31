@@ -380,12 +380,12 @@ class TestCitations:
         assert "scripts/tool.sh" in linter.cites
 
     def test_root_and_nested_non_python_files_are_citations(self, repo: Path) -> None:
-        write_file(repo, "deployment/aws/Dockerfile.lambda", "FROM x\n")
-        put_a(repo, "`pyproject.toml` and `deployment/aws/Dockerfile.lambda`")
+        write_file(repo, "deployment/app/Dockerfile.web", "FROM x\n")
+        put_a(repo, "`pyproject.toml` and `deployment/app/Dockerfile.web`")
         linter = lint_repo(repo)
         assert linter.findings == []
         assert linter.cites["pyproject.toml"] == {"a"}
-        assert linter.cites["deployment/aws/Dockerfile.lambda"] == {"a"}
+        assert linter.cites["deployment/app/Dockerfile.web"] == {"a"}
 
     def test_bad_path_is_error(self, repo: Path) -> None:
         put_a(repo, "`packages/lib/missing.py` and `packages/missing.toml`")

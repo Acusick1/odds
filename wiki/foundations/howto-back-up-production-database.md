@@ -65,7 +65,7 @@ When a deploy failed with only the web UI down, the scheduler is already running
 
 ### On a new host
 
-1. **Set up the checkout** and its `.env`, with `COMPOSE_FILE` as in `.env.example`, and the repository's credentials ([step 2](#set-up-the-repository)).
+1. **Set up the checkout** and its `.env`, with `COMPOSE_FILE` set as `.env.example` shows, and the repository's credentials ([step 2](#set-up-the-repository)).
 2. **Restore into the empty volume,** without starting Postgres first: step 3 above for the newest state, without `--delta`.
 3. **Continue from step 4 above.**
 

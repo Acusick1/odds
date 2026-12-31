@@ -1,5 +1,5 @@
 """
-Health check job - standalone executable or Lambda handler.
+Health check job.
 
 This job:
 1. Checks system health metrics (stale data, failures, quota, quality)

@@ -1,14 +1,11 @@
 ---
 type: reference
 title: Where each job runs
-description: The production host and its job set, the per-job sport and schedule table, the dormant AWS rules, heartbeat writers, and how to check deployed AWS state.
+description: The production host and its job set, the per-job sport and schedule table, heartbeat writers, and how to see what is booked.
 sources:
   - odds_core.config.SchedulerConfig.bootstrap_jobs
   - odds_core.job_specs.JOB_SPECS
   - odds_lambda.scheduling.jobs.resolve_target_sports
-  - deployment/aws/terraform/eventbridge.tf
-  - deployment/aws/terraform/variables.tf
-  - scripts/verify-schedules.sh
 mentions:
   - odds_core.alerts.job_alert_context
 status: stable
@@ -16,7 +13,7 @@ status: stable
 
 # Where each job runs
 
-Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). While that host is unreachable, a temporary [AWS collector](../operations/aws-collector.md) can run the collection jobs instead. The AWS Lambdas and their EventBridge rules are dormant. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
+Every scheduled job runs on one host: the production host, under the [local scheduler](local-scheduler.md) managed by `odds-scheduler.service` ([Run the scheduler as a systemd service](howto-run-scheduler-service.md)). Its Postgres is the production database ([Databases and environments](../foundations/databases-and-environments.md#environments)). While that host is unreachable, a temporary [AWS collector](../operations/aws-collector.md) can run the collection jobs instead. The decision and its trade-offs are in [ADR-0008](../../docs/adr/0008-mini-pc-is-production.md). The registry itself is in [Job registry](job-registry.md).
 
 ## Where each job runs
 
@@ -48,29 +45,13 @@ No job collects OddsPortal. One service does, `odds-oddsportal.service`, part of
 
 Per-job pages: [fetch-odds](../collection/fetch-odds-job.md), [fetch-scores, update-status and the results jobs](../collection/results-jobs.md), [status lifecycle](../collection/event-status-lifecycle.md), [OddsPortal collector](../collection/oddsportal-collector.md), [Betfair](../collection/betfair-exchange.md), [health](../operations/health-monitor.md), [agent](../agent/agent-run-job.md), [ESPN games](../collection/epl-context-data.md), [MLB probables](../collection/mlb-probable-pitchers.md), [Polymarket odds snapshots](../collection/polymarket-odds-snapshots.md), [NBA injury reports](../collection/nba-injuries-and-stats.md#the-fetch-injuries-job), [run-candidates](../evaluation/run-candidates-job.md), [database backup](../foundations/database-backup-job.md).
 
-## Dormant AWS rules
-
-Terraform still declares the AWS jobs: in `deployment/aws/terraform/eventbridge.tf`, `local.sport_configs` (EPL only; MLB commented out) plus the always-created `update-status` and `check-health`, and in `deployment/aws/terraform/variables.tf` the `betfair_enabled` gate. No Terraform rule exists for `fetch-mlb-results`. The rules are disabled in the account, and the Lambdas, ECR images and Terraform state are left in place so the move can be reversed ([AWS infrastructure](../operations/aws-infrastructure.md)).
-
-> [!WARNING]
-> The Deploy to Production workflow (`deploy-prod.yml`) is disabled in GitHub; keep it disabled while AWS is dormant (`gh workflow list --all` shows the state). Its post-deploy invocations make every job reschedule itself, which re-enables every rule, so both hosts would collect and the Lambdas would write to the Neon archive ([CI/CD workflows](../operations/ci-cd-workflows.md#prod-deploy)).
-
-No code checks for a job enabled on both hosts, so a re-enabled rule double-fetches alongside the production host.
-
 ## Heartbeats
 
 Which jobs write a heartbeat is a property of [`odds_core.alerts.job_alert_context`](../operations/alerts.md#delivery), not of the registry, and a run that raises writes none. `update-status` writes one only on runs that execute (`odds_lambda.jobs.update_status.main`); skipped runs write none, and a failed booking alerts through `odds_core.alerts.send_scheduling_failure` (`odds_lambda.scheduling.helpers.book_next_run`). Producing a heartbeat is separate from the health check expecting one. The jobs the health check expects a heartbeat from, and how often, are in [Health monitor](../operations/health-monitor.md#heartbeats). All heartbeats land in the production database, which `check-health` reads; a stopped host is noticed only by the external [dead-man's switch](../operations/health-monitor.md#dead-mans-switch) that `check-health` pings. Every local run is bounded by `odds_lambda.scheduling.runner.JOB_TIMEOUT` or the job's `odds_core.job_specs.JobSpec.timeout` ([Local scheduler](local-scheduler.md#scheduling-primitives)).
 
-## Deployed state
+## What is booked
 
-Deployed AWS state cannot be verified from the repo. Only `terraform.tfvars.example` is committed, so the live account may have been applied with different gates. Terraform pre-creates the self-scheduling rules `DISABLED` and ignores `schedule_expression` and `state` on them ([Scheduler backends](scheduler-backends.md#rules-and-terraform)), so a plan shows neither real cadences nor whether a rule was re-enabled.
-
-Query the account with `odds scheduler list-jobs --backend aws` (needs `AWS_REGION`, `AWS_LAMBDA_ARN`, `AWS_RULE_PREFIX` and credentials). Every rule should be listed as cancelled (disabled). Compare it with `odds scheduler list-jobs` on the production host to find a job running in both places.
-
-- `scripts/verify-schedules.sh` fails disabled, placeholder-rate and past-year rules, so it fails every rule while AWS is dormant. #383 tracks the orphans from when the rules ran.
-- A Lambda payload for a per-league job without `sport` raises `ValueError` ([Lambda handler](scheduler-backends.md#lambda-handler)).
-
-[Debug the AWS self-scheduling jobs](howto-debug-aws-scheduler.md) covers the rule, target and permission commands.
+The schedule in force is in the production database, not in the repo. `odds scheduler list-jobs` on the production host lists each job's next run ([Local scheduler](local-scheduler.md#cli)). A collector on AWS keeps its own schedule in its own database, so nothing stops both hosts running the same job.
 
 ## Related
 

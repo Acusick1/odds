@@ -1,59 +1,20 @@
-# Terraform Remote State Bootstrap
+# AWS bootstrap
 
-Creates S3 bucket and DynamoDB table for storing Terraform state.
+Terraform for two permanent S3 buckets in `eu-west-1`:
 
-## One-Time Setup
+- `odds-scheduler-terraform-state` holds the Terraform state of the [AWS collector](../../collector/), which locks it with an S3 lock file (`use_lockfile`).
+- `odds-models-685946576110` holds old EPL model files. No code reads or writes it.
+
+Both are versioned, encrypted, closed to public access and protected with `prevent_destroy`.
+
+This directory's own state is `terraform.tfstate`, committed here because the state bucket cannot hold the state that creates it. It contains resource names and no secrets.
+
+## Change a bucket
 
 ```bash
-# 1. Create infrastructure (one time)
+terraform init
+terraform plan
 terraform apply
-
-# 2. In the main terraform project create backend configs
-cd ../terraform
-cat <<'EOF' > backend.dev.hcl
-bucket         = "odds-scheduler-terraform-state"
-key            = "dev/terraform.tfstate"
-region         = "eu-west-1"
-encrypt        = true
-dynamodb_table = "odds-scheduler-terraform-locks"
-EOF
-
-cat <<'EOF' > backend.prod.hcl
-bucket         = "odds-scheduler-terraform-state"
-key            = "prod/terraform.tfstate"
-region         = "eu-west-1"
-encrypt        = true
-dynamodb_table = "odds-scheduler-terraform-locks"
-EOF
-
-# 3. Initialize each environment when needed (run one command at a time)
-terraform init -backend-config=backend.dev.hcl
-# or
-terraform init -backend-config=backend.prod.hcl
-
-# 4. Commit bootstrap state (safe - no secrets)
-cd ../bootstrap
-git add terraform.tfstate
-git commit -m "Add remote state bootstrap"
 ```
 
-## What This Creates
-
-- **S3 Bucket** (`odds-scheduler-terraform-state`) - Stores state files
-- **DynamoDB Table** (`odds-scheduler-terraform-locks`) - Prevents concurrent modifications
-
-## Why Bootstrap?
-
-Terraform needs somewhere to store state. We use Terraform to create the S3 bucket for state storage, but keep this specific state file local (and commit it). The bootstrap state only contains resource names, no secrets.
-
-## Troubleshooting
-
-**Error acquiring lock:**
-```bash
-terraform force-unlock <lock-id>
-```
-
-**Backend config changed:**
-```bash
-terraform init -reconfigure
-```
+Commit the updated `terraform.tfstate` with the change.

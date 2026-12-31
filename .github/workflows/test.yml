@@ -3,11 +3,10 @@ name: Test
 on:
   push:
     branches-ignore: [main]
-  workflow_call:
   workflow_dispatch:
 
 # A newer push to the same branch supersedes a run still in progress. The event is in the group
-# so a manual ci-cd.yml run cannot cancel the push run, the only one a ruleset counts.
+# so a manual run cannot cancel the push run, the only one a ruleset counts.
 concurrency:
   group: test-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true

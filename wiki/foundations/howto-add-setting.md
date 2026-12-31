@@ -6,8 +6,6 @@ sources:
   - odds_core.config.Settings
   - odds_core.config.ConfigSection
   - .env.example
-  - deployment/aws/terraform/lambda.tf
-  - deployment/aws/terraform/variables.tf
 status: stable
 ---
 
