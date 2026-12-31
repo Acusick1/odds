@@ -1,13 +1,4 @@
-# S3 bucket for trained model artifacts (shared across environments)
-#
-# This bucket is shared infrastructure — both dev and prod Lambdas read from it.
-# Managed here (not per-environment) so that dev's terraform destroy doesn't delete it.
-
-import {
-  to = aws_s3_bucket.models
-  id = var.model_bucket_name
-}
-
+# Trained model files. No code reads or writes this bucket.
 resource "aws_s3_bucket" "models" {
   bucket = var.model_bucket_name
 

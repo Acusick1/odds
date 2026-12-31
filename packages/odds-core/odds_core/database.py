@@ -27,8 +27,7 @@ _binding: _Binding | None = None
 
 
 def _create_engine(config: DatabaseConfig) -> AsyncEngine:
-    # Lambda runs each invocation in a new event loop (asyncio.run), and asyncpg
-    # connections pooled on an earlier loop cannot be reused on it.
+    # Nothing runs on AWS Lambda; the branch is pinned by the candidate rule hashes.
     if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
         return create_async_engine(config.url, echo=False, future=True, poolclass=NullPool)
     return create_async_engine(

@@ -1197,9 +1197,6 @@ class TestBetfairJob:
         settings = MagicMock()
         settings.betfair.enabled = True
         monkeypatch.setattr(fetch_betfair_exchange, "get_settings", lambda: settings)
-        monkeypatch.setattr(
-            fetch_betfair_exchange, "resolve_cert_paths", lambda bf: ("cert", "key")
-        )
         session = fake_betfair_session()
         monkeypatch.setattr(fetch_betfair_exchange, "shared_session", lambda **_: session)
 

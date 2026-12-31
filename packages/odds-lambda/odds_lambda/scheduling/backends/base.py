@@ -12,10 +12,6 @@ class JobStatus(str, Enum):
     """Status of a scheduled job."""
 
     SCHEDULED = "scheduled"
-    RUNNING = "running"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
     UNKNOWN = "unknown"
 
 
@@ -26,8 +22,6 @@ class ScheduledJob:
     job_name: str
     next_run_time: datetime | None
     status: JobStatus = JobStatus.UNKNOWN
-    error_message: str | None = None
-    schedule_expression: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -39,17 +33,6 @@ class BackendHealth:
     checks_passed: tuple[str, ...]
     checks_failed: tuple[str, ...]
     details: dict | None = None
-
-
-@dataclass(slots=True, frozen=True)
-class RetryConfig:
-    """Retry configuration for scheduling operations (immutable)."""
-
-    max_attempts: int = 3
-    initial_delay_seconds: float = 1.0
-    max_delay_seconds: float = 60.0
-    exponential_base: float = 2.0
-    jitter: bool = True
 
 
 @dataclass(slots=True, frozen=True)
@@ -65,27 +48,23 @@ class SchedulerBackend(ABC):
     """
     Abstract interface for scheduling backends.
 
-    All scheduler implementations (AWS EventBridge, local APScheduler)
-    must implement this interface to provide a consistent API for job scheduling.
+    Every scheduler implementation must implement this interface to provide a consistent API for job scheduling.
 
     Features:
     - Dynamic job scheduling and cancellation
     - Health monitoring and status queries
     - Configuration validation
     - Dry-run mode for testing
-    - Retry configuration for resilience
     """
 
-    def __init__(self, dry_run: bool = False, retry_config: RetryConfig | None = None):
+    def __init__(self, dry_run: bool = False):
         """
         Initialize scheduler backend.
 
         Args:
             dry_run: If True, log operations without executing them
-            retry_config: Configuration for retry behavior (uses defaults if None)
         """
         self.dry_run = dry_run
-        self.retry_config = retry_config or RetryConfig()
 
     @abstractmethod
     async def schedule_next_execution(
@@ -100,10 +79,10 @@ class SchedulerBackend(ABC):
         Args:
             job_name: Identifier for the job (e.g., 'fetch-odds', 'fetch-scores')
             next_time: UTC datetime when job should execute next
-            payload: Extra fields merged into the event payload alongside ``{"job": job_name}``
+            payload: Extra fields merged into the job's context payload
 
         Raises:
-            SchedulingFailedError: If scheduling fails after retries
+            SchedulingFailedError: If scheduling fails
             BackendUnavailableError: If backend service is unavailable
         """
         ...
@@ -188,6 +167,6 @@ class SchedulerBackend(ABC):
         Return backend identifier for logging.
 
         Returns:
-            Backend name string (e.g., 'aws_eventbridge', 'local_apscheduler')
+            Backend name string (e.g., 'local_apscheduler')
         """
         ...

@@ -14,8 +14,6 @@ sources:
   - odds_core.sports.LEAGUE_TIMEZONES
   - odds_core.sports.game_day_window
   - odds_core.models.utc_now
-  - odds_lambda.scheduling.backends.aws.AWSEventBridgeBackend
-  - odds_lambda.scheduling.backends.aws._format_aws_schedule
   - odds_lambda.oddsportal_common.parse_odds_timestamp
   - odds_lambda.oddsportal_common.fix_odds_timestamp
   - odds_lambda.injury_fetcher._to_naive_et
@@ -58,10 +56,7 @@ Helpers in `odds_core.time`:
 
 ## Naive datetimes in current code
 
-Two helpers produce naive datetimes on purpose, by stripping the zone with `.replace(tzinfo=None)`, which the lint does not flag:
-
-- `odds_lambda.scheduling.backends.aws._format_aws_schedule` converts to UTC and then drops the zone, because EventBridge cron fields are UTC by definition. `odds_lambda.scheduling.backends.aws.AWSEventBridgeBackend._parse_schedule_expression` reads them back as UTC-aware datetimes ([Scheduler backends](../scheduling/scheduler-backends.md)).
-- `odds_lambda.injury_fetcher._to_naive_et` converts to naive Eastern time because the `nbainjuries` API requires it ([NBA feeds](../collection/nba-injuries-and-stats.md)).
+`odds_lambda.injury_fetcher._to_naive_et` produces a naive datetime on purpose, by stripping the zone with `.replace(tzinfo=None)`, which the lint does not flag: it converts to naive Eastern time because the `nbainjuries` API requires it ([NBA feeds](../collection/nba-injuries-and-stats.md)).
 
 OddsPortal odds-history stamps carry no zone and a wrong year. `odds_lambda.oddsportal_common.parse_odds_timestamp` reads them as UTC, and `odds_lambda.oddsportal_common.fix_odds_timestamp` repairs the year against the event's kick-off ([OddsPortal scraper](../collection/oddsportal-scraper.md)).
 

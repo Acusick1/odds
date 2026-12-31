@@ -15,7 +15,6 @@ sources:
   - odds_core.database
   - odds_core.alerts.alert_manager
   - odds_cli.db_override.override_database_url
-  - odds_lambda.scheduling.backends.aws
   - schedules/production.env
   - schedules/aws.env
 status: stable
@@ -36,8 +35,8 @@ Model and feature settings (`target_type`, `sharp_bookmakers`) are not here: the
 | `api` | `odds_core.config.APIConfig` | `ODDS_API_KEY`, `ODDS_API_KEYS`, `ODDS_API_KEY_INDEX_BY_SPORT`, `ODDS_API_ACQUISITION_KEY_INDEX` (unset by default; `odds backfill execute` and `odds backfill probe` need it), `ODDS_API_BASE_URL` | [Odds API client](../collection/odds-api-client.md) |
 | `database` | `odds_core.config.DatabaseConfig` | `DATABASE_URL`, `DATABASE_POOL_SIZE`; `AGENT_DATABASE_URL` as `agent_url` ([Database role](../agent/agent-run-job.md#database-role)), `WEB_DATABASE_URL` as `web_url` ([the web database role](databases-and-environments.md#the-web-database-role)), `PROD_DATABASE_URL` and `LOCAL_DATABASE_URL` as `prod_url` and `local_url` ([copy production data](howto-copy-production-data.md)) | [Databases and environments](databases-and-environments.md) |
 | `data_collection` | `odds_core.config.DataCollectionConfig` | `SPORTS` (default: EPL, MLB and NBA), `BOOKMAKERS`, `MARKETS`, `REGIONS` (bare) | [Sport, market and book keys](../collection/sport-and-market-keys.md) |
-| `scheduler` | `odds_core.config.SchedulerConfig` | `SCHEDULER_BACKEND` (`local` or `aws`), `_DRY_RUN`, `_LOOKAHEAD_DAYS`, `_BOOTSTRAP_JOBS` | [Local scheduler](../scheduling/local-scheduler.md) |
-| `aws` | `odds_core.config.AWSConfig` | `AWS_REGION`, `AWS_LAMBDA_ARN`, `AWS_RULE_PREFIX` | [Scheduler backends](../scheduling/scheduler-backends.md) |
+| `scheduler` | `odds_core.config.SchedulerConfig` | `SCHEDULER_BACKEND` (`local`, the only backend), `_DRY_RUN`, `_LOOKAHEAD_DAYS`, `_BOOTSTRAP_JOBS` | [Local scheduler](../scheduling/local-scheduler.md) |
+| `aws` | `odds_core.config.AWSConfig` | `AWS_REGION`, `AWS_LAMBDA_ARN`, `AWS_RULE_PREFIX`; no code reads the section | [Scheduler backends](../scheduling/scheduler-backends.md#selection) |
 | `data_quality` | `odds_core.config.DataQualityConfig` | `ENABLE_VALIDATION` (bare), read only in `odds_lambda.ingestion.OddsIngestionService.ingest_sport` (Odds API ingestion, which resolves each listed event, an `odds_core.api_models.ApiEvent`, through the event resolver and drops one of a league other than MLB listed under way that matches no stored event), whose `validate` argument overrides it (its `keep` argument narrows the listed games it resolves) | [Odds validation](../storage/odds-validator.md) |
 | `alerts` | `odds_core.config.AlertConfig` | `DISCORD_WEBHOOK_URL`, `ALERT_ENABLED`, `DEAD_MANS_SWITCH_URL` (see [dead-man's switch](../operations/health-monitor.md#dead-mans-switch)), thresholds (stale data uses `STALE_DATA_HOURS` as a floor, `STALE_CADENCE_MULTIPLIER` and `STALE_LAST_INTERVAL_MULTIPLIER` times each job's cadence, `STALE_REMINDER_MINUTES` between repeats, `BETFAIR_CLOSE_LOOKBACK_HOURS` for the missing-Betfair-close check, see [health monitor](../operations/health-monitor.md#stale-data-check) and [Betfair close check](../operations/health-monitor.md#betfair-close-check)), `HEARTBEAT_EXPECTATIONS` (bare, hours per compound job name such as `fetch-espn-games`, 2 to 49 by default) | [Alerts](../operations/alerts.md) |
 | `backup` | `odds_core.config.BackupConfig` | `BACKUP_REMOTE`, `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY`; `ODDS_BACKUP_DIR` as `dir`, shared with `scripts/backup-prod-db.sh` | [Nightly database backup job](database-backup-job.md) |
@@ -76,10 +75,7 @@ The production host has not adopted the profile: its `.env` sets its schedule, w
 
 ## Variables read outside Settings
 
-These are read with `os.getenv`. pydantic-settings reads `.env` relative to the working directory but never exports it to the process environment, so they must be exported in the shell:
-
-- `LAMBDA_ARN` and `RULE_PREFIX` on the deployed Lambdas (`odds_lambda.scheduling.backends.aws`, whose schedule expressions are UTC); a local `odds scheduler list-jobs --backend aws` uses the prefixed `AWS_LAMBDA_ARN` and `AWS_RULE_PREFIX` through `odds_core.config.AWSConfig`.
-- `AWS_LAMBDA_FUNCTION_NAME` (`odds_core.database`), which switches an engine built while it is set and non-empty to `NullPool` ([Engine creation](databases-and-environments.md#engine-creation)).
+pydantic-settings reads `.env` relative to the working directory but never exports it to the process environment, so a variable read with `os.getenv` must be exported in the shell. `odds_core.database` reads one, `AWS_LAMBDA_FUNCTION_NAME`, which switches an engine built while it is set and non-empty to `NullPool` ([Engine creation](databases-and-environments.md#engine-creation)).
 
 ## Related
 

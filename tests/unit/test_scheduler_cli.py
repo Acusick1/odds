@@ -24,22 +24,7 @@ def _render(jobs: list[ScheduledJob]) -> str:
 
 
 class TestPrintScheduledJobs:
-    """The Schedule column appears only when a job carries a raw expression."""
-
-    def test_schedule_column_shown_when_expression_present(self) -> None:
-        jobs = [
-            ScheduledJob(
-                job_name="fetch-odds-epl",
-                next_run_time=datetime(2026, 6, 1, 14, 0, tzinfo=UTC),
-                status=JobStatus.SCHEDULED,
-                schedule_expression="cron(0 14 1 6 ? 2026)",
-            )
-        ]
-        out = _render(jobs)
-        assert "Schedule" in out
-        assert "cron(0 14 1 6 ? 2026)" in out
-
-    def test_schedule_column_hidden_when_no_expression(self) -> None:
+    def test_lists_the_job_and_its_next_run(self) -> None:
         jobs = [
             ScheduledJob(
                 job_name="agent-run",
@@ -48,7 +33,8 @@ class TestPrintScheduledJobs:
             )
         ]
         out = _render(jobs)
-        assert "Schedule" not in out
+        assert "agent-run" in out
+        assert "2026-06-01 14:00:00 UTC" in out
 
     def test_empty_jobs_message(self) -> None:
         out = _render([])

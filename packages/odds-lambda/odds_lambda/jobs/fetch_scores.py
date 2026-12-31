@@ -68,7 +68,6 @@ async def main(ctx: JobContext) -> None:
         sports=sports,
     )
 
-    # Self-scheduling uses the sport-suffixed job name to match Terraform rules
     schedule_job_name = make_compound_job_name("fetch-scores", sport)
 
     schedule = partial(

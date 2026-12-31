@@ -1,7 +1,7 @@
 ---
 type: howto
 title: Add a league
-description: "Steps to add a league: SportKey, timezone, kick-off authority, suffix, overnight window, league spec and Betfair config with their event horizons, Odds API fetch plan, candidate markets, close and fallback, team aliases, job league allowlists, Terraform rules, heartbeat keys, the configured leagues, and what odds-web then shows."
+description: "Steps to add a league: SportKey, timezone, kick-off authority, suffix, overnight window, league spec and Betfair config with their event horizons, Odds API fetch plan, candidate markets, close and fallback, team aliases, job league allowlists, heartbeat keys, the configured leagues, and what odds-web then shows."
 sources:
   - odds_core.sports.SportKey
   - odds_core.sports.LEAGUE_TIMEZONES
@@ -24,7 +24,6 @@ sources:
   - odds_core.close.FallbackSpec
   - odds_core.team
   - odds_core.league_teams.LEAGUE_TEAMS
-  - deployment/aws/terraform/eventbridge.tf
 mentions:
   - odds_core.alerts.job_alert_context
   - odds_lambda.health_readers.collection_sources
@@ -38,7 +37,7 @@ The Odds API books and markets are config (`bookmakers`, a per-league map, and `
 1. Add the league to `odds_core.sports.SportKey`, its timezone to `odds_core.sports.LEAGUE_TIMEZONES` and its kick-off sources, best first, to `odds_lambda.storage.event_kickoff.KICKOFF_AUTHORITY`.
    - It becomes the `sport` argument of jobs, MCP tools and CLI commands ([sport-and-market-keys](sport-and-market-keys.md#sport-keys)); the timezone sets its game day ([timezones](../foundations/timezones.md)) and the order which source may move its kick-offs ([kick-off authority](../storage/kickoff-authority.md#authority-order)).
 2. Add a suffix in `odds_lambda.scheduling.jobs._SPORT_SUFFIX_MAP` (a single word such as `laliga`; no suffix may end another).
-   - The suffix names EventBridge rules, heartbeat keys, the league filter `odds_mcp.server.get_scheduled_jobs` applies to job names, and the league of each odds-web status chip; without one, compound job names stay bare ([job-registry](../scheduling/job-registry.md#compound-job-names)).
+   - The suffix names scheduled jobs, heartbeat keys, the league filter `odds_mcp.server.get_scheduled_jobs` applies to job names, and the league of each odds-web status chip; without one, compound job names stay bare ([job-registry](../scheduling/job-registry.md#compound-job-names)).
 3. Add an entry to `odds_lambda.scheduling.decision.OVERNIGHT_WINDOWS`.
    - The decision engine skips runs inside the window ([decision-engine](../scheduling/decision-engine.md#overnight-windows)).
 4. If OddsPortal covers it, add an `odds_lambda.oddsportal_leagues.LeagueSpec` to `odds_lambda.oddsportal_leagues.LEAGUE_SPECS`, with its `listing_path`, `sport_key`, `sport_title`, the `market` to keep fresh, any `decision_only` markets and `settled_here` when OddsPortal's results pages settle the league. Each market is a key of `odds_lambda.oddsportal_client.FEED_MARKETS` (a market not in that table needs a new `odds_lambda.oddsportal_client.FeedMarketSpec` row first). Every request of every league shares [one slow pace](oddsportal-collector.md#pace).
@@ -64,16 +63,14 @@ The Odds API books and markets are config (`bookmakers`, a per-league map, and `
     - The stale-source check reads only `odds_lambda.jobs.fetch_odds.SOURCE`, so a league that polls at its cadence (as EPL does) is added to that source's `sports`; a league with sparse runs gets a source of its own, as NBA does, and is left out of the check ([fetch-odds job](fetch-odds-job.md)).
 11. Add the league to the `sports` allowlist of each `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS` whose job should run for it (the Betfair job's comes from `odds_lambda.betfair.constants.SPORT_CONFIG`, above).
     - A job with an allowlist skips every league not on it, so a new league gets none of those jobs until added; per-league jobs without an allowlist run for every league in `data_collection.sports` ([local-scheduler](../scheduling/local-scheduler.md#bootstrap-jobs-and-cron-table)).
-12. Skip the `sport_configs` local entry in `deployment/aws/terraform/eventbridge.tf` while AWS is dormant.
-    - Rules are created per `sport_configs` entry, and production runs on a single local host ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#dormant-aws-rules)).
-13. Add a heartbeat expectation for the league to the `heartbeats` of each record in `odds_core.job_specs.JOB_SPECS` that keys one per league, sized like the other leagues' entries for that job ([heartbeat table](../operations/health-monitor.md#heartbeats)).
+12. Add a heartbeat expectation for the league to the `heartbeats` of each record in `odds_core.job_specs.JOB_SPECS` that keys one per league, sized like the other leagues' entries for that job ([heartbeat table](../operations/health-monitor.md#heartbeats)).
     - Keys are compound names (`fetch-betfair-exchange-<suffix>`), and a key with no history is never alerted ([alerting-and-heartbeats](../operations/alerting-and-heartbeats.md#heartbeats)).
-14. Run `uv run pytest tests/unit/test_sport_registrations.py`.
+13. Run `uv run pytest tests/unit/test_sport_registrations.py`.
     - It fails naming the missing entry when a `SportKey` lacks a timezone, kick-off authority, candidate markets or canonical teams, a `fetch-odds` league lacks a plan, a candidate market lacks its `odds_core.close.CLOSES` entry, or a league a collector covers (`odds_lambda.health_readers.collection_sources`) lacks a suffix or, for a collector with an overnight pause, an overnight window.
-15. Add the league to `SPORTS` (a JSON array on `odds_core.config.DataCollectionConfig`) in `schedules/production.env` and, until the host adopts that [schedule profile](../foundations/configuration.md#schedule-profiles), in the production host's `.env`, and deploy ([configuration](../foundations/configuration.md#list-fields-and-the-template)).
+14. Add the league to `SPORTS` (a JSON array on `odds_core.config.DataCollectionConfig`) in `schedules/production.env` and, until the host adopts that [schedule profile](../foundations/configuration.md#schedule-profiles), in the production host's `.env`, and deploy ([configuration](../foundations/configuration.md#list-fields-and-the-template)).
     - Add the league's job names to `tests/unit/test_schedule_profile.py`, which checks the exact set each profile gives. The AWS profile takes its leagues from the production one.
     - The scheduler bootstraps each per-league job for it, and the OddsPortal collector covers it when it has a spec. The odds-web [status strip](../operations/odds-web.md#status-strip) then shows its job chips and a source chip per collected market, unknown until the first snapshot of that market is stored.
-16. Pass `--sport` and the league's market key (`1x2` or `h2h`) in every manual command and check the first fetch.
+15. Pass `--sport` and the league's market key (`1x2` or `h2h`) in every manual command and check the first fetch.
     - Several CLI defaults are NBA ([odds-cli](../foundations/odds-cli.md#sport-defaults)).
 
 ## Related

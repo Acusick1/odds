@@ -146,25 +146,6 @@ class ValidationBuilder:
         self._warnings.append(message)
         return self
 
-    def check_required(
-        self, value: Any, name: str, error_msg: str | None = None
-    ) -> ValidationBuilder:
-        """
-        Check if required value is present.
-
-        Args:
-            value: Value to check
-            name: Name of the value
-            error_msg: Optional custom error message
-
-        Returns:
-            Self for method chaining
-        """
-        if not value:
-            msg = error_msg or f"Missing required value: {name}"
-            self.add_error(msg)
-        return self
-
     def build(self) -> ValidationResult:
         """
         Build final ValidationResult.
