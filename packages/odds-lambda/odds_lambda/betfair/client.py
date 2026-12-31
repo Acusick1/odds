@@ -73,7 +73,7 @@ class BetfairExchangeClient:
 
     Login mode is determined by whether a cert path is provided:
         - ``cert_file`` and ``cert_key`` set → non-interactive cert login
-          (production: bypasses 2FA, suitable for unattended/Lambda use).
+          (production: bypasses 2FA, suitable for unattended use).
         - both unset → interactive login (development only; will prompt
           for 2FA if account has it enabled).
     """

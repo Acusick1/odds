@@ -1,7 +1,7 @@
 ---
 type: reference
 title: Test suite
-description: The test directories, pytest configuration, fixtures (py-pglite), markers, and which suites CI and the deploy workflows run.
+description: The test directories, pytest configuration, fixtures (py-pglite), markers, and which suites CI runs.
 sources:
   - pyproject.toml
   - tests/conftest.py
@@ -11,8 +11,6 @@ sources:
   - tests/integration/backfill_replay_helpers.py
   - tests/test_helpers.py
   - .github/workflows/test.yml
-  - .github/workflows/deploy-dev.yml
-  - .github/workflows/deploy-prod.yml
   - .github/workflows/live-api.yml
 mentions:
   - odds_core.config.APIConfig.keys
@@ -55,7 +53,7 @@ tests/fixtures/     sample Odds API JSON; trimmed FDUK CSVs (EPL and La Liga) an
 
 ## Migration tests
 
-`tests/migration` connects to whatever `DATABASE_URL` points at and replaces `odds_core.database.async_session_maker` with a `NullPool` session factory in `pytest_configure`. Only the deploy workflows run it, each after `terraform apply`: dev runs all of it, prod runs `test_schema_validation.py` and `test_cli_readonly.py` ([CI/CD workflows](../operations/ci-cd-workflows.md)). A bare `uv run pytest` does not collect it; it runs only when named by path, as in `uv run pytest tests/migration -v` ([Databases and environments](databases-and-environments.md#environments)).
+`tests/migration` connects to whatever `DATABASE_URL` points at and replaces `odds_core.database.async_session_maker` with a `NullPool` session factory in `pytest_configure`. It checks a migrated database: `test_schema_validation.py` compares the revision, tables, columns, keys and indexes with the code, `test_cli_readonly.py` runs two reading commands, and `test_cli_writes.py` stores a sample fetch. No workflow runs it. A bare `uv run pytest` does not collect it; it runs only when named by path, as in `uv run pytest tests/migration -v` ([Databases and environments](databases-and-environments.md#environments)).
 
 ## Related
 

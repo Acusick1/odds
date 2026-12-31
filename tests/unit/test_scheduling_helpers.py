@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from odds_lambda.scheduling.backends import ConfigurationError, get_scheduler_backend
+from odds_lambda.scheduling.backends.local import LocalSchedulerBackend
 from odds_lambda.scheduling.decision import ScheduleDecision
 from odds_lambda.scheduling.helpers import (
     apply_overnight_skip,
@@ -14,6 +16,27 @@ from odds_lambda.scheduling.helpers import (
     get_next_kickoff,
     self_schedule,
 )
+
+
+class TestGetSchedulerBackend:
+    @staticmethod
+    def _configured(name: str) -> MagicMock:
+        settings = MagicMock()
+        settings.scheduler.backend = name
+        return settings
+
+    def test_local_backend(self) -> None:
+        with patch("odds_core.config.get_settings", return_value=self._configured("local")):
+            backend = get_scheduler_backend(dry_run=True)
+        assert isinstance(backend, LocalSchedulerBackend)
+        assert backend.dry_run is True
+
+    def test_any_other_backend_is_a_configuration_error(self) -> None:
+        with (
+            patch("odds_core.config.get_settings", return_value=self._configured("aws")),
+            pytest.raises(ConfigurationError, match="Unknown scheduler backend: aws"),
+        ):
+            get_scheduler_backend()
 
 
 class TestApplyOvernightSkip:

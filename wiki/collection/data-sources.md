@@ -40,7 +40,7 @@ Pinnacle is no scoring reference: the [close](../foundations/glossary.md#close) 
 
 ## Deployed state
 
-The deployed schedule of each collector is not in the repo. `odds scheduler list-jobs --backend aws` lists what runs on AWS, and [job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) gives the design placement of every job.
+What a host has booked is in its database, not in the repo: `odds scheduler list-jobs` on the production host lists it, and [job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs) gives the jobs each host is meant to run.
 
 ## Related
 

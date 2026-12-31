@@ -62,7 +62,7 @@ Every tier in the system comes from `odds_lambda.tier_utils.snapshot_tier` or `o
 - **Validation**: `odds_lambda.storage.tier_validator.TierCoverageValidator` takes each snapshot's tier from `odds_lambda.storage.tier_validator.covered_tiers` against the event's current kick-off, and treats pregame and closing (`odds_lambda.storage.tier_validator.CRITICAL_TIERS`) as required; its discovery check matches the API's events for the league on a day of the league's calendar to stored events by their `odds_api` external ids ([Coverage and completeness checks](coverage-checks.md#tiercoveragevalidator)).
 - **ML sampling**: `odds_analytics.feature_groups.TierSampler` takes each snapshot's tier from `odds_analytics.feature_groups.tiers_of`, which applies `odds_lambda.tier_utils.snapshot_tiers` to the event's snapshots of the market, picks the latest snapshot, only of the sources whose last snapshot has a sharp book, whose tier is the `decision_tier` or any tier farther from kick-off, excludes IN_PLAY, and so falls back to farther tiers. The `raw` target's last snapshot is the decision snapshot's own source's latest CLOSING snapshot by the same tiers ([closing snapshot](../modelling/clv-target-functions.md#last-snapshot-of-a-raw-target), [Look-ahead bias](../modelling/look-ahead-bias.md), [Feature pipeline](../modelling/feature-pipeline.md)).
 
-Missing-tier diagnosis steps are in [Debug the AWS self-scheduling jobs](../scheduling/howto-debug-aws-scheduler.md).
+To find an event's missing tiers, use the [coverage checks](coverage-checks.md).
 
 ## Priority order
 

@@ -44,10 +44,8 @@ A collection job that has run cleanly can still have collected nothing. `odds_la
 ## Blind spots
 
 - All three mechanisms run on the host whose jobs they watch: the production host ([ADR-0008](../../docs/adr/0008-mini-pc-is-production.md)) or the temporary [AWS collector](aws-collector.md), each with its own webhook and ping URL. If that host or the scheduler stops, nothing on it raises an alert; the external [dead-man's switch](health-monitor.md#dead-mans-switch) that `check-health` pings through `odds_core.alerts.ping_dead_mans_switch` alerts instead, about 2 h after the last completed run, and only when `DEAD_MANS_SWITCH_URL` is set.
-- Delivery depends on the environment that runs the job: on the dormant AWS stack, see the alert variables per function on [aws-infrastructure](aws-infrastructure.md).
 - `fetch_logs` records no failed API call, and no check reads it for outages: a fetch-odds failure reaches Discord only through the job's own critical and the stale-data check ([fetch logs](../collection/odds-ingestion-service.md#fetch-logs)).
 - Discord is the only channel and a failed post is still recorded, so a failed delivery suppresses retries for the window ([alerts](alerts.md#delivery)).
-- The Lambda handler adds a second critical on top of the job's own ([lambda-handler](../scheduling/scheduler-backends.md#lambda-handler)).
 
 ## Related
 

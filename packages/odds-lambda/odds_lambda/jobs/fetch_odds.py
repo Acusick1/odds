@@ -1,5 +1,5 @@
 """
-Fetch odds job - standalone executable or Lambda handler.
+Fetch odds job.
 
 This job:
 1. Checks if odds fetch should execute (game-aware gating)
@@ -159,7 +159,6 @@ async def main(ctx: JobContext) -> None:
         sports=sports,
     )
 
-    # Self-scheduling uses the sport-suffixed job name to match Terraform rules
     schedule_job_name = make_compound_job_name("fetch-odds", sport)
 
     # Sync upcoming events first (free, 0 quota units).

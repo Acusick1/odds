@@ -996,7 +996,7 @@ async def get_scheduled_jobs(
     """List all currently scheduled jobs from the local APScheduler store.
 
     Reads the local Postgres-backed APScheduler store regardless of
-    ``SCHEDULER_BACKEND``; AWS EventBridge rules are not listed.
+    ``SCHEDULER_BACKEND``.
 
     Returns job name, next run time, and status for each job. Optionally
     filter by sport key — matches the registered sport suffix (e.g.

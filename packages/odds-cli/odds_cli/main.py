@@ -40,7 +40,7 @@ app.add_typer(fetch.app, name="fetch", help="Fetch odds data")
 app.add_typer(status.app, name="status", help="System status and monitoring")
 app.add_typer(backfill.app, name="backfill", help="Historical data backfill")
 app.add_typer(train.app, name="train", help="Train ML models from configuration")
-app.add_typer(scheduler.app, name="scheduler", help="Scheduler management (local testing)")
+app.add_typer(scheduler.app, name="scheduler", help="Scheduler management")
 app.add_typer(validate.app, name="validate", help="Validate data completeness")
 app.add_typer(quality.app, name="quality", help="Data quality coverage analysis")
 app.add_typer(copy_from_prod.app, name="copy", help="Copy data from production database")
@@ -70,7 +70,7 @@ def callback() -> None:
     """
     # Initialize logging for CLI (human-readable output)
     settings = get_settings()
-    configure_logging(settings, json_output=False)
+    configure_logging(settings)
 
 
 if __name__ == "__main__":

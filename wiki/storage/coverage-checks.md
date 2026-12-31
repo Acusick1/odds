@@ -54,7 +54,7 @@ A day is a calendar day in the league's timezone (`odds_core.sports.LEAGUE_TIMEZ
 
 ## Read-only diagnostics
 
-Safe against production: `scripts/check_games_in_database.py [N]` (next N scheduled events in the DB, not the league schedule). Workflow for a failing validation: [Debug the AWS self-scheduling jobs](../scheduling/howto-debug-aws-scheduler.md).
+Safe against production: `scripts/check_games_in_database.py [N]` (next N scheduled events in the DB, not the league schedule). When a validation fails because data is missing, `odds scheduler list-jobs` on the production host shows whether the collecting job is still booked ([Local scheduler](../scheduling/local-scheduler.md#cli)), and `odds validate game <event_id>` shows the tiers the event has.
 
 ## Related
 

@@ -22,7 +22,6 @@ def settings() -> Settings:
     found = get_settings().model_copy(deep=True)
     found.alerts.alert_enabled = True
     found.scheduler.dry_run = False
-    found.scheduler.backend = "aws"
     return found
 
 
@@ -86,15 +85,39 @@ async def _store_low_quota_and_errors(session: AsyncSession) -> None:
     await session.commit()
 
 
+def _empty_schedules() -> MagicMock:
+    return MagicMock(
+        get_scheduled_jobs=AsyncMock(return_value=[]),
+        get_outstanding_job_names=AsyncMock(return_value=set()),
+    )
+
+
 class TestHealthCheckQueries:
-    async def _run_job_check(self, engine: AsyncEngine, settings: Settings) -> HealthStatus:
+    async def _run_job_check(
+        self, engine: AsyncEngine, settings: Settings, schedules: MagicMock | None = None
+    ) -> HealthStatus:
         """The scheduled job's check, on its own session of the test database."""
         maker = async_sessionmaker(engine, expire_on_commit=False)
+        schedules = schedules or _empty_schedules()
         with (
+            patch(
+                "odds_lambda.scheduling.backends.local.LocalSchedulerBackend",
+                return_value=schedules,
+            ),
             patch.object(health_monitor, "async_session_maker", maker),
             patch.object(health_monitor, "get_settings", return_value=settings),
         ):
             return await health_monitor.check_system_health()
+
+    @pytest.mark.asyncio
+    async def test_looks_for_ended_job_chains(
+        self, test_engine: AsyncEngine, settings: Settings, sent_alerts: AsyncMock
+    ) -> None:
+        schedules = _empty_schedules()
+
+        await self._run_job_check(test_engine, settings, schedules)
+
+        schedules.get_scheduled_jobs.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_reads_no_table_totals_and_each_reported_number_once(

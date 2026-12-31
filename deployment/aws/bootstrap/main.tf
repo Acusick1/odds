@@ -87,37 +87,3 @@ resource "aws_s3_bucket_lifecycle_configuration" "terraform_state" {
     }
   }
 }
-
-# ============================================================================
-# DynamoDB Table for State Locking
-# ============================================================================
-
-resource "aws_dynamodb_table" "terraform_locks" {
-  name         = var.lock_table_name
-  billing_mode = "PAY_PER_REQUEST" # On-demand pricing - only pay when used
-
-  hash_key = "LockID"
-
-  attribute {
-    name = "LockID"
-    type = "S" # String
-  }
-
-  # Enable point-in-time recovery for backup capability
-  point_in_time_recovery {
-    enabled = true
-  }
-
-  # Prevent accidental deletion
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  tags = {
-    Name        = "Terraform State Lock Table"
-    Project     = "betting-odds-pipeline"
-    ManagedBy   = "terraform"
-    Purpose     = "terraform-state-locking"
-    Environment = "shared"
-  }
-}

@@ -21,16 +21,14 @@ sources:
   - odds_lambda.scheduling.helpers.get_next_kickoff
   - odds_lambda.scheduling.helpers.book_next_run
   - odds_lambda.storage.writers.OddsWriter.store_envelope
-  - odds_lambda.scheduling.backends.aws.AWSEventBridgeBackend
   - odds_core.config.SchedulerConfig
   - odds_core.job_specs.JOB_SPECS
-  - deployment/aws/terraform/eventbridge.tf
 status: stable
 ---
 
 # The fetch-odds job
 
-`odds_lambda.jobs.fetch_odds.main(ctx)` is the scheduled caller of [the ingestion service](odds-ingestion-service.md). It is in the default local scheduler `bootstrap_jobs` and runs on the production host as `fetch-odds-epl` and `fetch-odds-nba`; the `sports` allowlist of its `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS` (EPL and NBA only, so none of the five other football leagues) limits it to those two leagues to save Odds API quota, each on its own key (the other bootstrapped collectors, including `fetch-polymarket-odds` and `fetch-injuries`, and `fetch-mlb-results` spend none; [job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs), [odds-api-quota](odds-api-quota.md)). Its AWS rule (`odds_lambda.scheduling.backends.aws.AWSEventBridgeBackend`, a one-time cron in UTC) is dormant. The other leagues' crowded kick-offs are priced from the Odds API by [the OddsPortal collector](oddsportal-collector.md#crowded-kick-offs), not by this job, on the same key as EPL.
+`odds_lambda.jobs.fetch_odds.main(ctx)` is the scheduled caller of [the ingestion service](odds-ingestion-service.md). It is in the default local scheduler `bootstrap_jobs` and runs on the production host as `fetch-odds-epl` and `fetch-odds-nba`; the `sports` allowlist of its `odds_core.job_specs.JobSpec` record of `odds_core.job_specs.JOB_SPECS` (EPL and NBA only, so none of the five other football leagues) limits it to those two leagues to save Odds API quota, each on its own key (the other bootstrapped collectors, including `fetch-polymarket-odds` and `fetch-injuries`, and `fetch-mlb-results` spend none; [job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs), [odds-api-quota](odds-api-quota.md)). The other leagues' crowded kick-offs are priced from the Odds API by [the OddsPortal collector](oddsportal-collector.md#crowded-kick-offs), not by this job, on the same key as EPL.
 
 ## Flow
 
@@ -46,7 +44,7 @@ It requires `ctx.sport` (a missing league, or one with no entry in `odds_lambda.
 
 ## Failure behaviour
 
-- A raised run sends the `job_failure:fetch-odds-epl` critical once per outage (the first failure since its last heartbeat, then a reminder every `odds_core.config.AlertConfig.stale_reminder_minutes`, 360 min) through `odds_core.alerts.job_alert_context` and re-raises; a clean or gated run writes `heartbeat:fetch-odds-epl`, which `odds_core.config.AlertConfig.heartbeat_expectations` expects every 49 h for EPL (the 48 h opening-tier interval plus 1 h of slack) and every 35 h for `fetch-odds-nba` (its 24 h interval, pushed to 10:00 UTC by the quiet window for gaps of about 33 h, plus slack); EPL's run does not pause overnight, and NBA's cadence runs skip 00:00-10:00 UTC. The stale-source check leaves a source alone while that failure is recent ([health-monitor](../operations/health-monitor.md#stale-data-check)). On AWS the Lambda handler sends a second critical (#442; [lambda-handler](../scheduling/scheduler-backends.md#lambda-handler)).
+- A raised run sends the `job_failure:fetch-odds-epl` critical once per outage (the first failure since its last heartbeat, then a reminder every `odds_core.config.AlertConfig.stale_reminder_minutes`, 360 min) through `odds_core.alerts.job_alert_context` and re-raises; a clean or gated run writes `heartbeat:fetch-odds-epl`, which `odds_core.config.AlertConfig.heartbeat_expectations` expects every 49 h for EPL (the 48 h opening-tier interval plus 1 h of slack) and every 35 h for `fetch-odds-nba` (its 24 h interval, pushed to 10:00 UTC by the quiet window for gaps of about 33 h, plus slack); EPL's run does not pause overnight, and NBA's cadence runs skip 00:00-10:00 UTC. The stale-source check leaves a source alone while that failure is recent ([health-monitor](../operations/health-monitor.md#stale-data-check)).
 - On the local scheduler a run past `odds_lambda.scheduling.runner.JOB_TIMEOUT` is cancelled and alerted. A failed run is re-booked 15 minutes later only when it booked nothing, and the pre-schedule has already booked the next tier interval (30 minutes at the closing tier), so a failing API call is retried at the normal cadence, not every 15 minutes ([Local scheduler](../scheduling/local-scheduler.md#scheduling-primitives)).
 - A run without a league raises `ValueError`, and `odds scheduler run-once fetch-odds` fails the same way; use `fetch-odds-epl` or `fetch-odds-nba`.
 - A 401 or 429 fails the run with the response error; it does not try another key ([keys](odds-api-client.md#retry-and-keys)), and a league whose key index has no key fails before any request.
@@ -63,10 +61,9 @@ NBA games the Odds API lists resolve to the events OddsPortal and Betfair stored
 
 ## Log events
 
-`fetch_odds_job_started`, `fetch_odds_executing`, `fetch_odds_next_scheduled` (`odds_lambda.jobs.fetch_odds.main`), `job_scheduling_failed` (`odds_lambda.scheduling.helpers.book_next_run`), `odds_snapshot_stored` (`odds_lambda.storage.writers.OddsWriter.store_envelope`, one per envelope stored, for an integer event id, with its book count and the number of snapshots written) and `eventbridge_rule_updated` (`odds_lambda.scheduling.backends.aws.AWSEventBridgeBackend._schedule_with_retry`).
+`fetch_odds_job_started`, `fetch_odds_executing`, `fetch_odds_next_scheduled` (`odds_lambda.jobs.fetch_odds.main`), `job_scheduling_failed` (`odds_lambda.scheduling.helpers.book_next_run`) and `odds_snapshot_stored` (`odds_lambda.storage.writers.OddsWriter.store_envelope`, one per envelope stored, for an integer event id, with its book count and the number of snapshots written).
 
 ## Related
 
 - [Odds API ingestion service](odds-ingestion-service.md)
 - [Self-scheduling](../scheduling/self-scheduling.md)
-- [Debug the AWS self-scheduling jobs](../scheduling/howto-debug-aws-scheduler.md)

@@ -1,11 +1,13 @@
 ---
 type: reference
 title: AWS collector
-description: What the temporary AWS collector consists of — its Terraform directories, VM, permissions, secrets, setup, dumps and the order of teardown.
+description: What the temporary AWS collector consists of — its Terraform directories and their state bucket, VM, permissions, secrets, setup, dumps and the order of teardown.
 sources:
   - scripts.collector
   - deployment/collector/storage/main.tf
   - deployment/collector/vm/main.tf
+  - deployment/aws/bootstrap/main.tf
+  - deployment/aws/bootstrap/s3_models.tf
   - deployment/collector/setup.sh
   - deployment/collector/start.sh
   - deployment/collector/dump.sh
@@ -24,7 +26,7 @@ status: stable
 
 # AWS collector
 
-The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-scheduler.md), the [OddsPortal collector](../collection/oddsportal-collector.md) and the Compose Postgres while the production host is unreachable. The steps are in [Collect on AWS](howto-collect-on-aws.md), and the decision is [ADR-0030](../../docs/adr/0030-collect-on-aws-while-production-is-unreachable.md). It shares nothing with the dormant [Lambda stack](aws-infrastructure.md) but the bucket that holds Terraform state.
+The collector is one EC2 VM that runs the [local scheduler](../scheduling/local-scheduler.md), the [OddsPortal collector](../collection/oddsportal-collector.md) and the Compose Postgres while the production host is unreachable. The steps are in [Collect on AWS](howto-collect-on-aws.md), and the decision is [ADR-0030](../../docs/adr/0030-collect-on-aws-while-production-is-unreachable.md).
 
 ## Terraform
 
@@ -34,6 +36,10 @@ Two directories under `deployment/collector/` have their own state, so destroyin
 - `deployment/collector/vm/main.tf` holds the VM, its role and its security group, in the London region. The security group has no inbound rule; access is through Session Manager. The role can read only the collector's parameters. In the bucket it can read and write `dumps/` and write `usage/`, nothing else. A newer machine image does not replace a running VM.
 
 CI checks the formatting and validity of both directories ([CI/CD workflows](ci-cd-workflows.md)).
+
+### State bucket
+
+Both directories keep their state in the S3 bucket `odds-scheduler-terraform-state` in `eu-west-1`, locked by a lock file in the bucket (`use_lockfile`). `deployment/aws/bootstrap/main.tf` declares that bucket: versioned, encrypted, private and protected by `prevent_destroy`. Its directory is applied by hand and keeps its own state in a committed file, because the bucket cannot hold the state that creates it (`deployment/aws/bootstrap/README.md`). `deployment/aws/bootstrap/s3_models.tf` declares a second bucket there, which holds old EPL model files that no code reads. CI does not check this directory.
 
 ## Size
 

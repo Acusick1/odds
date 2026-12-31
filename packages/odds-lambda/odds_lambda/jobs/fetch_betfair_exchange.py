@@ -34,7 +34,6 @@ from odds_lambda.betfair import (
     doubleheader_game_number,
     resolve_teams,
 )
-from odds_lambda.betfair.cert_loader import resolve_cert_paths
 from odds_lambda.betfair.constants import BetfairMarketSpec
 from odds_lambda.betfair.kickoff import next_betfair_kickoff
 from odds_lambda.betfair.session import BetfairLoginFailed, shared_session
@@ -367,14 +366,11 @@ async def main(ctx: JobContext) -> None:
         )
 
     snapshot_time: datetime | None = None
-    cert_file: str | None = None
-    cert_key: str | None = None
 
     def prepare() -> None:
-        nonlocal snapshot_time, cert_file, cert_key
+        nonlocal snapshot_time
         snapshot_time = datetime.now(UTC)
         assert bf.username and bf.password and bf.app_key
-        cert_file, cert_key = resolve_cert_paths(bf)
 
     async def collect() -> CollectionResult:
         assert snapshot_time is not None
@@ -382,8 +378,8 @@ async def main(ctx: JobContext) -> None:
             username=bf.username,
             password=bf.password,
             app_key=bf.app_key,
-            cert_file=cert_file,
-            cert_key=cert_key,
+            cert_file=bf.cert_file,
+            cert_key=bf.cert_key,
         )
         try:
             stats = await session.run(

@@ -32,11 +32,11 @@ status: stable
 
 # Results and status jobs
 
-Three jobs, one command and [the OddsPortal collector](oddsportal-collector.md) move events to LIVE, FINAL, POSTPONED and CANCELLED ([event-status-lifecycle](event-status-lifecycle.md)). The three jobs are in the default local `bootstrap_jobs` and run on the production host ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)); their AWS rules are dormant.
+Three jobs, one command and [the OddsPortal collector](oddsportal-collector.md) move events to LIVE, FINAL, POSTPONED and CANCELLED ([event-status-lifecycle](event-status-lifecycle.md)). The three jobs are in the default local `bootstrap_jobs` and run on the production host ([job-deployment-matrix](../scheduling/job-deployment-matrix.md#where-each-job-runs)).
 
 ## update-status
 
-`odds_lambda.jobs.update_status.main(ctx)` flips SCHEDULED events whose `commence_time` has passed to LIVE. It is a global job (not per-league): one schedule `update-status` (on AWS the always-created rule `odds-update-status`). It runs for `data_collection.sports` when no league is given.
+`odds_lambda.jobs.update_status.main(ctx)` flips SCHEDULED events whose `commence_time` has passed to LIVE. It is a global job (not per-league): one schedule `update-status`. It runs for `data_collection.sports` when no league is given.
 
 1. `odds_lambda.jobs.update_status._status_decision` calls `odds_lambda.scheduling.decision.decide_backward_resilient` with a 4-hour window, 1 h active and 6 h idle intervals, counting only `{EventStatus.SCHEDULED}`.
 2. Pre-schedule under `update-status`, skip if idle.
